@@ -30,6 +30,11 @@ on:
         required: false
         default: 'cpu'
         type: string
+      qualification:
+        description: 'Collect 20 independent batches per recipe (real DA3 CPU, 3 images per batch)'
+        required: false
+        default: false
+        type: boolean
   schedule:
     - cron: "0 0 * * 0" # Weekly on Sunday 00:00 UTC
 
@@ -51,7 +56,7 @@ jobs:
   apex_matrix:
     name: Run (${{ matrix.workflow_version }} / ${{ matrix.zone }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.qualification && 150 || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -59,6 +64,20 @@ jobs:
         zone: [local]
 
     steps:
+      - name: Validate qualification inputs
+        if: inputs.qualification
+        env:
+          MODE: ${{ inputs.mode }}
+          BACKEND_ID: ${{ inputs.backend_id }}
+          DEVICE: ${{ inputs.device }}
+          SAMPLE_SIZE: ${{ inputs.sample_size }}
+        run: |
+          if [[ "${MODE}" != "real" || "${BACKEND_ID}" != "da3" ||
+                "${DEVICE}" != "cpu" || "${SAMPLE_SIZE}" != "3" ]]; then
+            echo "::error::APEX qualification requires a real DA3 CPU manual dispatch with three images per batch."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -66,7 +85,7 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-          cache: pip
+          cache: ${{ !inputs.qualification && 'pip' || '' }}
 
       - name: Install dependencies (core)
         run: |
@@ -87,6 +106,7 @@ jobs:
         if: github.event.inputs.mode == 'real' || github.event_name == 'schedule'
         env:
           BACKEND_ID: ${{ github.event.inputs.backend_id || 'da3' }}
+          APEX_QUALIFICATION: ${{ inputs.qualification || 'false' }}
         run: |
           set -euo pipefail
 
@@ -94,6 +114,11 @@ jobs:
             # DA3 owns its ML stack in the governed isolated runtime. Keeping
             # Torch out of the host environment avoids installing the CUDA
             # stack twice on CPU-only hosted runners.
+            if [[ "${APEX_QUALIFICATION}" == "true" ]]; then
+              # Bound temporary wheel storage without changing the installed closure.
+              export PIP_NO_CACHE_DIR=1
+              df -h "${GITHUB_WORKSPACE}"
+            fi
             ./scripts/setup/install_da3_runtime.sh --profile baseline
             DA3_PYTHON="${GITHUB_WORKSPACE}/.runtime/Depth-Anything-3/.venv-da3/bin/python"
             test -x "${DA3_PYTHON}"
@@ -106,12 +131,14 @@ jobs:
 
       - name: Run APEX Matrix
         id: run_apex
+        timeout-minutes: ${{ inputs.qualification && 120 || 30 }}
         env:
           APEX_ZONE: ${{ matrix.zone }}
           MODE: ${{ github.event.inputs.mode || 'synthetic' }}
           BACKEND_ID: ${{ github.event.inputs.backend_id || 'da3' }}
           SAMPLE_SIZE: ${{ github.event.inputs.sample_size || '3' }}
           DEVICE: ${{ github.event.inputs.device || 'cpu' }}
+          APEX_QUALIFICATION: ${{ inputs.qualification || 'false' }}
         run: |
           set -euo pipefail
           # Determine execution mode based on event type
@@ -135,7 +162,6 @@ jobs:
             --commit-sha "${{ env.APEX_COMMIT_SHA }}"
             --workflow-versions ${{ matrix.workflow_version }}
             --zones ${{ matrix.zone }}
-            --output-dir "${{ env.APEX_RESULTS_DIR }}"
             --ledger-db "${{ env.APEX_LEDGER_DB }}"
             --device "${DEVICE}"
             --backend-id "${BACKEND_ID}"
@@ -149,18 +175,57 @@ jobs:
             echo "🔸 Running in REAL mode (backend=${BACKEND_ID}, samples=${SAMPLE_SIZE})"
           fi
 
-          # Execute
-          "${CMD[@]}"
+          if [[ "${APEX_QUALIFICATION:-false}" != "true" ]]; then
+            "${CMD[@]}" --output-dir "${{ env.APEX_RESULTS_DIR }}"
+            exit
+          fi
+
+          qualification_dir="${{ env.APEX_RESULTS_DIR }}/qualification/${{ matrix.workflow_version }}"
+          mkdir -p "${qualification_dir}"
+
+          # Stage the locked model once so the timed batch vector never includes a model download.
+          model_repo="depth-anything/DA3METRIC-LARGE"
+          model_revision=$(python -c '
+          import sys
+          from transformation_portal.core.security.model_lock import resolve_model_lock_revision
+          print(resolve_model_lock_revision(sys.argv[1], None, strict=True))
+          ' "${model_repo}")
+          "${TRANSFORMATION_PORTAL_DA3_PYTHON}" - "${model_repo}" "${model_revision}" <<'PY'
+          import sys
+          from huggingface_hub import snapshot_download
+          snapshot_download(repo_id=sys.argv[1], revision=sys.argv[2])
+          PY
+          export HF_HUB_OFFLINE=1
+          printf '%s %s\n' "${model_repo}" "${model_revision}" > "${qualification_dir}/model-lock.txt"
+          {
+            printf 'runner_label=ubuntu-latest\n'
+            printf 'runner_image=%s\nrunner_image_version=%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+            printf 'da3_python=%s\nhf_hub_offline=%s\n' "${TRANSFORMATION_PORTAL_DA3_PYTHON}" "${HF_HUB_OFFLINE}"
+            uname -srm
+            lscpu
+            df -h "${qualification_dir}"
+          } > "${qualification_dir}/runner.txt"
+          cp "${TRANSFORMATION_PORTAL_DA3_PYTHON%/bin/python}/.tp-da3-runtime-authority.json" \
+            "${qualification_dir}/runtime-authority.json"
+          "${TRANSFORMATION_PORTAL_DA3_PYTHON}" -m pip list --format json > "${qualification_dir}/runtime-packages.json"
+
+          # Each invocation gets a fresh process, output tree, and batch measurement UUID.
+          for ((batch=1; batch<=20; batch++)); do
+            printf -v batch_dir '%s/batch-%02d' "${qualification_dir}" "${batch}"
+            mkdir "${batch_dir}"
+            echo "Collecting ${{ matrix.workflow_version }} batch ${batch}/20"
+            "${CMD[@]}" --output-dir "${batch_dir}"
+          done
 
       - name: Upload Results
         id: upload_results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: apex-results-${{ matrix.workflow_version }}-${{ matrix.zone }}
+          name: apex-results-${{ matrix.workflow_version }}-${{ matrix.zone }}${{ inputs.qualification && format('-{0}', github.run_attempt) || '' }}
           path: ${{ env.APEX_RESULTS_DIR }}/
           if-no-files-found: error
-          retention-days: 3
+          retention-days: ${{ inputs.qualification && 90 || 3 }}
 
   apex_gate:
     name: APEX Gate & Report
@@ -264,13 +329,14 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           path: apex_downloaded_results
-          pattern: apex-results-*
+          pattern: ${{ inputs.qualification && format('apex-results-*-{0}', github.run_attempt) || 'apex-results-*' }}
           merge-multiple: true
 
       - name: Check downloaded results
         id: results_check
         if: always()
         env:
+          APEX_QUALIFICATION: ${{ inputs.qualification || 'false' }}
           DOWNLOAD_OUTCOME: ${{ steps.download_results.outcome }}
           MATRIX_RESULT: ${{ needs.apex_matrix.result }}
           RUNNER_OUTCOME: ${{ steps.matrix_stages.outputs.runner_outcome }}
@@ -288,6 +354,9 @@ jobs:
             echo "evidence_complete=false" >> "$GITHUB_OUTPUT"
             echo "file_count=0" >> "$GITHUB_OUTPUT"
             echo "::warning::No APEX result artifacts downloaded (directory missing)."
+            if [[ "${APEX_QUALIFICATION:-false}" == "true" ]]; then
+              exit 1
+            fi
             exit 0
           fi
 
@@ -303,11 +372,25 @@ jobs:
           fi
 
           missing_results=()
-          for expected_result in observation_v1_local.json observation_v2_local.json; do
-            if [ ! -f "apex_downloaded_results/${expected_result}" ]; then
-              missing_results+=("${expected_result}")
+          if [[ "${APEX_QUALIFICATION:-false}" == "true" ]]; then
+            if [[ "${RUNNER_OUTCOME}" == "success" && "${UPLOAD_OUTCOME}" == "success" && "${DOWNLOAD_OUTCOME}" == "success" ]]; then
+              if ! python -m scripts.ci.apex.qualify_batches \
+                --input-dir apex_downloaded_results \
+                --run-id "${APEX_RUN_ID}" --commit-sha "${APEX_COMMIT_SHA}" \
+                --output apex-qualification.json; then
+                echo "evidence_complete=false" >> "$GITHUB_OUTPUT"
+                exit 1
+              fi
+            else
+              missing_results+=("qualification")
             fi
-          done
+          else
+            for expected_result in observation_v1_local.json observation_v2_local.json; do
+              if [ ! -f "apex_downloaded_results/${expected_result}" ]; then
+                missing_results+=("${expected_result}")
+              fi
+            done
+          fi
 
           if [[ "${RUNNER_OUTCOME}" == "success" && \
                 "${UPLOAD_OUTCOME}" == "success" && \
@@ -318,6 +401,9 @@ jobs:
           else
             echo "evidence_complete=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Incomplete APEX evidence (runner=${RUNNER_OUTCOME:-unknown}, upload=${UPLOAD_OUTCOME:-unknown}, download=${DOWNLOAD_OUTCOME:-unknown}, matrix=${MATRIX_RESULT}, missing=${missing_results[*]:-none})."
+            if [[ "${APEX_QUALIFICATION:-false}" == "true" ]]; then
+              exit 1
+            fi
           fi
 
       - name: Rebuild Ledger
@@ -539,8 +625,21 @@ jobs:
           steps.aggregate_stats.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: apex-ledger
+          name: apex-ledger${{ inputs.qualification && format('-{0}', github.run_attempt) || '' }}
           path: ${{ env.APEX_LEDGER_DB }}
+          retention-days: 90
+
+      - name: Upload Qualification Report
+        if: >-
+          inputs.qualification &&
+          steps.results_check.outputs.evidence_complete == 'true' &&
+          steps.rebuild_ledger.outcome == 'success' &&
+          steps.aggregate_stats.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apex-qualification-${{ github.run_attempt }}
+          path: apex-qualification.json
+          if-no-files-found: error
           retention-days: 90
 
   dashboard_deploy:
@@ -551,7 +650,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       needs.apex_gate.outputs.evidence_complete == 'true' &&
       (github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'real'))
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'real' && !inputs.qualification))
     permissions:
       contents: read
       pages: write
