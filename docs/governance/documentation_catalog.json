@@ -17273,7 +17273,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "1da11d820e89f98941d58eb984b40a82d9c1ba70",
+      "source_commit": "2d4e9eba5c2ffafb52d04a593e1afe1165ead122",
       "content_sha256": "3a1a266137cf5a96654379890a5929f887a5bde6b700816a547ca79d3ac6443d",
       "source_references": [
         "pyproject.toml",
@@ -17281,7 +17281,7 @@
         "tests/enforcement/test_ml_fast_collection_contract.py"
       ],
       "source_sha256": {
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9",
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1",
         ".github/workflows/build.yml": "0eeaf8d403a2f84532d2453eb8b36bcca13b4bb48b0e68b0506cc62bf9724ccc",
         "tests/enforcement/test_ml_fast_collection_contract.py": "866488e6395ea7e4268221abeaa1820ee0a5c81f77edc2a8e78f61d7d8f9ec22"
       },
