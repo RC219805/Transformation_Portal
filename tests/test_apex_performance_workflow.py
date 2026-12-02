@@ -13,8 +13,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.ci.apex.qualify_batches import MODEL_REPO, qualify_batches
-from scripts.ci.apex.rebuild_ledger import rebuild_ledger
 from transformation_portal.core.security.model_lock import resolve_model_lock_revision
 
 pytestmark = pytest.mark.unit
@@ -22,6 +20,7 @@ pytestmark = pytest.mark.unit
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "apex_performance.yml"
 DA3_PYTHON = ".runtime/Depth-Anything-3/.venv-da3/bin/python"
+MODEL_REPO = "depth-anything/DA3METRIC-LARGE"
 
 
 def _load_workflow() -> dict:
@@ -107,6 +106,7 @@ def _run_results_check(
     matrix_result: str = "success",
     qualification: bool = False,
     expected_exit: int = 0,
+    expected_diagnostic: str | None = None,
 ) -> dict[str, str]:
     workflow = _load_workflow()
     script = _step(workflow["jobs"]["apex_gate"], "Check downloaded results")["run"]
@@ -141,6 +141,8 @@ def _run_results_check(
     )
 
     assert completed.returncode == expected_exit, (completed.stdout, completed.stderr)
+    if expected_diagnostic is not None:
+        assert expected_diagnostic in completed.stdout, completed.stdout
     return _read_outputs(output_path)
 
 
@@ -408,7 +410,22 @@ def test_qualification_gate_checks_complete_vectors_and_rebuilds_all_capsules(
     assert len(report["fixture_sha256"]) == 3
 
     ledger = tmp_path / "qualification.db"
-    assert rebuild_ledger(qualification_results, ledger) == 0
+    rebuilt = subprocess.run(
+        [
+            sys.executable,
+            "scripts/apex_rebuild_ledger.py",
+            "--input-dir",
+            str(qualification_results),
+            "--ledger-db",
+            str(ledger),
+        ],
+        cwd=REPO_ROOT,
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert rebuilt.returncode == 0, (rebuilt.stdout, rebuilt.stderr)
     with sqlite3.connect(ledger) as connection:
         assert connection.execute("SELECT COUNT(*) FROM performance_capsules").fetchone() == (120,)
 
@@ -430,8 +447,19 @@ def test_qualification_rejects_incompatible_or_reused_batches(
     for capsule in payload["capsules"]:
         capsule[field] = value
     path.write_text(json.dumps(payload), encoding="utf-8")
-    with pytest.raises(ValueError, match=message):
-        qualify_batches(qualification_results, "123-1", "a" * 40)
+    tmp_path = qualification_results.parent
+    evidence = _run_results_check(
+        tmp_path,
+        runner_outcome="success",
+        upload_outcome="success",
+        download_outcome="success",
+        result_names=[],
+        qualification=True,
+        expected_exit=1,
+        expected_diagnostic=message,
+    )
+    assert evidence["evidence_complete"] == "false"
+    assert not (tmp_path / "apex-qualification.json").exists()
 
 
 def test_qualification_gate_refuses_partial_artifacts(tmp_path: Path) -> None:
