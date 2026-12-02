@@ -24,6 +24,7 @@ annotated-types==0.8.0
 anyio==4.15.1
     # via
     #   -c all.txt
+    #   fastapi
     #   starlette
 asyncpg==0.32.0
     # via
@@ -55,7 +56,7 @@ cloudpickle==3.1.2
     # via
     #   -c all.txt
     #   joblib
-fastapi==0.141.1
+fastapi==0.163.2
     # via
     #   -c all.txt
     #   -r base.in
@@ -131,6 +132,10 @@ opencv-python-headless==4.14.0.94 ; platform_system == "Linux"
     # via
     #   -c all.txt
     #   -r base.in
+opentelemetry-api==1.45.3
+    # via
+    #   -c all.txt
+    #   fastapi
 pillow==13.0.0
     # via
     #   -c all.txt
@@ -224,6 +229,7 @@ typing-extensions==4.16.0
     #   alembic
     #   anyio
     #   fastapi
+    #   opentelemetry-api
     #   pydantic
     #   pydantic-core
     #   referencing

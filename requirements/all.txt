@@ -16,6 +16,7 @@ annotated-types==0.8.0
     # via pydantic
 anyio==4.15.1
     # via
+    #   fastapi
     #   httpx
     #   starlette
 ast-serialize==0.12.1
@@ -89,7 +90,7 @@ docutils==0.23
     # via readme-renderer
 execnet==2.1.2
     # via pytest-xdist
-fastapi==0.141.1
+fastapi==0.163.2
     # via -r base.in
 filelock==4.2.4
     # via
@@ -209,6 +210,8 @@ opencv-python==4.14.0.94 ; platform_system != "Linux"
     # via -r base.in
 opencv-python-headless==4.14.0.94 ; platform_system == "Linux"
     # via -r base.in
+opentelemetry-api==1.45.3
+    # via fastapi
 packaging==26.3
     # via
     #   black
@@ -385,6 +388,7 @@ typing-extensions==4.16.0
     #   anyio
     #   fastapi
     #   mypy
+    #   opentelemetry-api
     #   pydantic
     #   pydantic-core
     #   pytest-asyncio
