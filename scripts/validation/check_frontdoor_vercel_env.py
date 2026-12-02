@@ -17,11 +17,11 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.parse
 from dataclasses import dataclass
 from typing import Iterable, List, Literal, Optional
-
 
 RequiredScope = Literal["all", "production", "optional"]
 
@@ -66,6 +66,11 @@ PUBLIC_ORIGIN_PATTERN = re.compile(
 PUBLIC_ORIGIN_MAX_HOST_LENGTH = 253
 PUBLIC_ORIGIN_MAX_PORT = 65535
 PUBLIC_ORIGIN_DEFAULT_PORT = 443
+PUBLIC_ORIGIN_NODE_TIMEOUT_SECONDS = 5
+PUBLIC_ORIGIN_NODE_CHECK = (
+    "try { process.exitCode = Number(new URL(process.argv[1]).origin !== process.argv[1]); } "
+    "catch { process.exitCode = 1; }"
+)
 PUBLIC_ORIGIN_FORM_DETAIL = (
     "TP_FRONTDOOR_PUBLIC_ORIGIN must be exactly https://<host>[:<port>] in lower case, "
     "as a browser sends it in the Origin header"
@@ -178,6 +183,22 @@ def _is_canonical_public_origin(value: str) -> bool:
         return False
     if port is not None and (int(port) > PUBLIC_ORIGIN_MAX_PORT or int(port) == PUBLIC_ORIGIN_DEFAULT_PORT):
         return False
+    # ASCII IDN labels need the same WHATWG URL check as the frontdoor.
+    # Python's built-in IDNA codec uses different rules for valid labels.
+    if any(label.startswith("xn--") for label in host.split(".")):
+        try:
+            result = subprocess.run(
+                ["node", "-e", PUBLIC_ORIGIN_NODE_CHECK, "--", value],
+                env={"PATH": os.environ.get("PATH", os.defpath)},
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=PUBLIC_ORIGIN_NODE_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return result.returncode == 0
     return True
 
 

@@ -9,7 +9,8 @@
     "https://a.b.c.example.co",
     "https://portal-1.example-site.com",
     "https://9lives.example.com",
-    "https://xn--bcher-kva.example"
+    "https://xn--bcher-kva.example",
+    "https://xn--fa-hia.example"
   ],
   "rejected": [
     { "value": "http://portal.example.com", "why": "scheme is not https" },
@@ -46,6 +47,8 @@
     { "value": "https://portal_app.example.com", "why": "underscore in a label" },
     { "value": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.com", "why": "label longer than 63 characters" },
     { "value": "https://b\u00fccher.example", "why": "Unicode host; the punycode form is the accepted one" },
+    { "value": "https://xn--a.example", "why": "punycode label decodes to a disallowed control character" },
+    { "value": "https://example.xn--9", "why": "truncated punycode label" },
     { "value": "https://\uff11\uff12\uff17.0.0.1", "why": "full-width digits" },
     { "value": "https://portal.example.com\u200b", "why": "trailing zero-width space" },
     { "value": "\ufeffhttps://portal.example.com", "why": "leading byte-order mark" },

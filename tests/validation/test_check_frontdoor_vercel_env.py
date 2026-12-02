@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -292,14 +294,30 @@ def test_vercel_env_public_origin_validator_matches_the_shared_vectors() -> None
     assert vectors["schema"] == "tp.frontdoor.public_origin_vectors.v1"
     assert vectors["accepted"] and vectors["rejected"] and vectors["trimmed"]
 
+    node_available = shutil.which("node") is not None
     for value in vectors["accepted"]:
-        assert module._is_canonical_public_origin(value) is True, value
+        assert module._is_canonical_public_origin(value) == (node_available or "xn--" not in value), value
     for vector in vectors["rejected"]:
         assert module._is_canonical_public_origin(vector["value"]) is False, vector["why"]
     for vector in vectors["trimmed"]:
         valid, detail, configured = module._evaluate_public_origin({"TP_FRONTDOOR_PUBLIC_ORIGIN": vector["value"]})
         assert (valid, configured) == (True, True), repr(vector["value"])
         assert detail == f"redirects and same-origin checks use {vector['origin']}"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("error", [FileNotFoundError(), subprocess.TimeoutExpired("node", 5)])
+def test_vercel_env_fails_closed_if_the_idn_url_parser_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    module = _load_module()
+
+    def unavailable(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(module.subprocess, "run", unavailable)
+    assert module._is_canonical_public_origin("https://xn--bcher-kva.example") is False
+    assert module._is_canonical_public_origin("https://portal.example.com") is True
 
 
 @pytest.mark.unit

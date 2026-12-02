@@ -71,6 +71,9 @@ non-default port, and nothing else. It prints the accepted origin so it can be
 reviewed, because a well-formed but wrong value sends browsers to that host.
 After every change, sign in once through the public hostname.
 
+- Internationalized domains must use ASCII `xn--` labels. The checker uses
+  Node.js to validate those labels against the frontdoor's URL parser. Keep
+  Node.js on `PATH` when checking one of these origins.
 - Scope the variable to the environment that serves that origin. On Vercel that
   is Production only: with it set, a preview or deployment URL redirects to the
   public origin and cannot sign in.
