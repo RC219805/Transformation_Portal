@@ -6230,8 +6230,8 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "e67b46f760c1deded1baacc9ceeca99bb8aefb8b",
-      "content_sha256": "6683fa979630b4fa515621a3de086fbafde0b24da37d8b86cf02431529a580d4",
+      "source_commit": "80084ff779b136f391ac00c820a47fd67556dbe5",
+      "content_sha256": "485605c2fd6127abb2cdfe2dd84dc0d18ec8c0c31d12314234bcc924265f344d",
       "source_references": [
         ".github/workflows/build.yml",
         ".github/workflows/security-unified.yml",
@@ -6239,7 +6239,7 @@
         ".github/workflows/submit-pypi.yml"
       ],
       "source_sha256": {
-        ".github/workflows/build.yml": "497b20b77aac177db2428c64e646202aa3b76756b10994037ae1ac8e53577aff",
+        ".github/workflows/build.yml": "0eeaf8d403a2f84532d2453eb8b36bcca13b4bb48b0e68b0506cc62bf9724ccc",
         ".github/workflows/security-unified.yml": "b7128236fe30645386bbcd7bdc59dbba50fa6292aba6dc25104383713e710735",
         ".github/workflows/ci.yml": "e1e99f594eb2280136ab40dd6e3cd7a43c5a369df28ea9daad8668dafa2c866d",
         ".github/workflows/submit-pypi.yml": "4a007353c33a6d49116aa95b1c0e70bf0db179f6c9531429b1dbb08a152c7b26"
