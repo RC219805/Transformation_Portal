@@ -294,9 +294,27 @@ def test_vercel_env_public_origin_validator_matches_the_shared_vectors() -> None
     assert vectors["schema"] == "tp.frontdoor.public_origin_vectors.v1"
     assert vectors["accepted"] and vectors["rejected"] and vectors["trimmed"]
 
-    node_available = shutil.which("node") is not None
+    node_supported = False
+    if node := shutil.which("node"):
+        probe = subprocess.run(
+            [
+                node,
+                "--input-type=module",
+                "-e",
+                "const { ensureSupportedNodeVersion } = await import(process.argv[1]); ensureSupportedNodeVersion();",
+                "--",
+                module.PUBLIC_ORIGIN_NODE_GUARD,
+            ],
+            env={},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+        node_supported = probe.returncode == 0
     for value in vectors["accepted"]:
-        assert module._is_canonical_public_origin(value) == (node_available or "xn--" not in value), value
+        assert module._is_canonical_public_origin(value) == (node_supported or "xn--" not in value), value
     for vector in vectors["rejected"]:
         assert module._is_canonical_public_origin(vector["value"]) is False, vector["why"]
     for vector in vectors["trimmed"]:
@@ -318,6 +336,25 @@ def test_vercel_env_fails_closed_if_the_idn_url_parser_is_unavailable(
     monkeypatch.setattr(module.subprocess, "run", unavailable)
     assert module._is_canonical_public_origin("https://xn--bcher-kva.example") is False
     assert module._is_canonical_public_origin("https://portal.example.com") is True
+
+
+@pytest.mark.unit
+def test_vercel_env_fails_closed_when_node_is_outside_the_frontdoor_range(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _load_module()
+    attempted = []
+
+    def unsupported(command, **_kwargs):
+        attempted.append(command[-1])
+        assert command[:3] == ["node", "--input-type=module", "-e"]
+        assert command[-2] == module.PUBLIC_ORIGIN_NODE_GUARD
+        assert command[3].index("ensureSupportedNodeVersion();") < command[3].index("new URL(value)")
+        return subprocess.CompletedProcess(command, 1)
+
+    monkeypatch.setattr(module.subprocess, "run", unsupported)
+    assert module._is_canonical_public_origin("https://xn--a.example") is False
+    assert module._is_canonical_public_origin("https://xn--bcher-kva.example") is False
+    assert module._is_canonical_public_origin("https://portal.example.com") is True
+    assert attempted == ["https://xn--a.example", "https://xn--bcher-kva.example"]
 
 
 @pytest.mark.unit

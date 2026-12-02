@@ -21,6 +21,7 @@ import subprocess
 import sys
 import urllib.parse
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Iterable, List, Literal, Optional
 
 RequiredScope = Literal["all", "production", "optional"]
@@ -67,8 +68,14 @@ PUBLIC_ORIGIN_MAX_HOST_LENGTH = 253
 PUBLIC_ORIGIN_MAX_PORT = 65535
 PUBLIC_ORIGIN_DEFAULT_PORT = 443
 PUBLIC_ORIGIN_NODE_TIMEOUT_SECONDS = 5
+PUBLIC_ORIGIN_NODE_GUARD = (
+    Path(__file__).resolve().parents[2] / "web" / "secure-landing" / "lib" / "runtime-guard.js"
+).as_uri()
 PUBLIC_ORIGIN_NODE_CHECK = (
-    "try { process.exitCode = Number(new URL(process.argv[1]).origin !== process.argv[1]); } "
+    "const { ensureSupportedNodeVersion } = await import(process.argv[1]); "
+    "ensureSupportedNodeVersion(); "
+    "const value = process.argv[2]; "
+    "try { process.exitCode = Number(new URL(value).origin !== value); } "
     "catch { process.exitCode = 1; }"
 )
 PUBLIC_ORIGIN_FORM_DETAIL = (
@@ -188,7 +195,7 @@ def _is_canonical_public_origin(value: str) -> bool:
     if any(label.startswith("xn--") for label in host.split(".")):
         try:
             result = subprocess.run(
-                ["node", "-e", PUBLIC_ORIGIN_NODE_CHECK, "--", value],
+                ["node", "--input-type=module", "-e", PUBLIC_ORIGIN_NODE_CHECK, "--", PUBLIC_ORIGIN_NODE_GUARD, value],
                 env={"PATH": os.environ.get("PATH", os.defpath)},
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
