@@ -690,7 +690,7 @@ class TestRootGovernanceMetadata:
             "Pillow>=13.0.0,<14",
             "certifi>=2026.10.19",
             "scikit-learn>=1.8.0,<2",
-            "fastapi>=0.136.1,<0.142",
+            "fastapi>=0.163.2,<0.164",
             "starlette>=1.3.1,<1.7",
             "uvicorn>=0.52.1,<0.53",
             "websockets>=17.0.1,<18",
@@ -707,6 +707,7 @@ class TestRootGovernanceMetadata:
         stale_dependency_ranges = {
             "Pillow>=10.0.0,<13",
             "scikit-learn>=1.0,<2",
+            "fastapi>=0.136.1,<0.142",
             "fastapi>=0.136.1,<0.139",
             "fastapi>=0.121.0,<0.137",
             "starlette>=1.3.1,<1.4",

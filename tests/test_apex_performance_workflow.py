@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -11,11 +13,14 @@ from pathlib import Path
 import pytest
 import yaml
 
+from transformation_portal.core.security.model_lock import resolve_model_lock_revision
+
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "apex_performance.yml"
 DA3_PYTHON = ".runtime/Depth-Anything-3/.venv-da3/bin/python"
+MODEL_REPO = "depth-anything/DA3METRIC-LARGE"
 
 
 def _load_workflow() -> dict:
@@ -99,11 +104,14 @@ def _run_results_check(
     download_outcome: str,
     result_names: list[str],
     matrix_result: str = "success",
+    qualification: bool = False,
+    expected_exit: int = 0,
+    expected_diagnostic: str | None = None,
 ) -> dict[str, str]:
     workflow = _load_workflow()
     script = _step(workflow["jobs"]["apex_gate"], "Check downloaded results")["run"]
     results_dir = tmp_path / "apex_downloaded_results"
-    results_dir.mkdir()
+    results_dir.mkdir(exist_ok=True)
     for result_name in result_names:
         (results_dir / result_name).write_text("{}\n", encoding="utf-8")
 
@@ -116,6 +124,11 @@ def _run_results_check(
             "MATRIX_RESULT": matrix_result,
             "RUNNER_OUTCOME": runner_outcome,
             "UPLOAD_OUTCOME": upload_outcome,
+            "APEX_QUALIFICATION": str(qualification).lower(),
+            "APEX_RUN_ID": "123-1",
+            "APEX_COMMIT_SHA": "a" * 40,
+            "PYTHONPATH": f"{REPO_ROOT / 'src'}{os.pathsep}{REPO_ROOT}",
+            "PATH": f"{Path(sys.executable).parent}{os.pathsep}{env['PATH']}",
         }
     )
     completed = subprocess.run(
@@ -127,7 +140,9 @@ def _run_results_check(
         text=True,
     )
 
-    assert completed.returncode == 0, completed.stderr
+    assert completed.returncode == expected_exit, (completed.stdout, completed.stderr)
+    if expected_diagnostic is not None:
+        assert expected_diagnostic in completed.stdout, completed.stdout
     return _read_outputs(output_path)
 
 
@@ -185,13 +200,13 @@ def test_dispatch_inputs_are_passed_as_environment_data() -> None:
     matrix = workflow["jobs"]["apex_matrix"]
     run_step = _step(matrix, "Run APEX Matrix")
 
-    assert set(run_step["env"]) >= {"MODE", "BACKEND_ID", "SAMPLE_SIZE", "DEVICE"}
+    assert set(run_step["env"]) >= {"MODE", "BACKEND_ID", "SAMPLE_SIZE", "DEVICE", "APEX_QUALIFICATION"}
     for job in workflow["jobs"].values():
         for step in job.get("steps", []):
             assert "${{ github.event.inputs." not in step.get("run", "")
 
 
-def test_matrix_dispatch_preserves_shell_metacharacters_as_literal_arguments(tmp_path: Path) -> None:
+def _render_matrix_run_script() -> str:
     workflow = _load_workflow()
     script = _step(workflow["jobs"]["apex_matrix"], "Run APEX Matrix")["run"]
     expressions = {
@@ -205,6 +220,11 @@ def test_matrix_dispatch_preserves_shell_metacharacters_as_literal_arguments(tmp
     }
     for expression, value in expressions.items():
         script = script.replace("${{ " + expression + " }}", value)
+    return script
+
+
+def test_matrix_dispatch_preserves_shell_metacharacters_as_literal_arguments(tmp_path: Path) -> None:
+    script = _render_matrix_run_script()
     fakebin = tmp_path / "bin"
     fakebin.mkdir()
     fake_python = fakebin / "python"
@@ -228,6 +248,232 @@ def test_matrix_dispatch_preserves_shell_metacharacters_as_literal_arguments(tmp
     arguments = capture.read_text().split("\0")
     for flag in ("--backend-id", "--sample-size", "--device"):
         assert arguments[arguments.index(flag) + 1] == malicious_value
+
+
+def test_qualification_inputs_checked_before_runtime_install(tmp_path: Path) -> None:
+    workflow = _load_workflow()
+    matrix = workflow["jobs"]["apex_matrix"]
+    validator = _step(matrix, "Validate qualification inputs")
+    assert workflow["on"]["workflow_dispatch"]["inputs"]["qualification"]["default"] == "false"
+    assert matrix["runs-on"] == "ubuntu-latest"
+    assert validator["if"] == "inputs.qualification"
+    assert matrix["steps"].index(validator) < matrix["steps"].index(_step(matrix, "Install dependencies (ML tier)"))
+
+    env = {**os.environ, "MODE": "real", "BACKEND_ID": "da3", "DEVICE": "cpu", "SAMPLE_SIZE": "20"}
+    rejected = subprocess.run(["bash", "-c", validator["run"]], cwd=tmp_path, env=env, capture_output=True, check=False)
+    assert rejected.returncode == 1
+    assert b"three images per batch" in rejected.stdout
+    env["SAMPLE_SIZE"] = "3"
+    accepted = subprocess.run(["bash", "-c", validator["run"]], cwd=tmp_path, env=env, capture_output=True, check=False)
+    assert accepted.returncode == 0
+
+
+def test_qualification_runs_twenty_separate_offline_batch_invocations(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_python = bin_dir / "python"
+    fake_python.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "if sys.argv[1] == '-c':\n"
+        "    print('0' * 40)\n"
+        "else:\n"
+        "    with open(os.environ['CAPTURE'], 'a', encoding='utf-8') as capture:\n"
+        "        capture.write(json.dumps([os.environ['HF_HUB_OFFLINE'], sys.argv[1:]]) + '\\n')\n",
+        encoding="utf-8",
+    )
+    fake_lscpu = bin_dir / "lscpu"
+    fake_lscpu.write_text("#!/bin/sh\necho 'Architecture: x86_64'\n", encoding="utf-8")
+    venv = tmp_path / "da3-venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / ".tp-da3-runtime-authority.json").write_text("{}", encoding="utf-8")
+    fake_da3 = venv / "bin" / "python"
+    fake_da3.write_text(
+        '#!/bin/sh\nif [ "$1" = "-" ]; then test "$2" = "depth-anything/DA3METRIC-LARGE"; ' "else printf '%s\\n' '[]'; fi\n",
+        encoding="utf-8",
+    )
+    for executable in (fake_python, fake_lscpu, fake_da3):
+        executable.chmod(0o755)
+    capture = tmp_path / "invocations.jsonl"
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "CAPTURE": str(capture),
+        "MODE": "real",
+        "BACKEND_ID": "da3",
+        "SAMPLE_SIZE": "3",
+        "DEVICE": "cpu",
+        "APEX_QUALIFICATION": "true",
+        "TRANSFORMATION_PORTAL_DA3_PYTHON": str(fake_da3),
+    }
+    result = subprocess.run(
+        ["bash", "-c", _render_matrix_run_script()], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    invocations = [json.loads(line) for line in capture.read_text(encoding="utf-8").splitlines()]
+    assert len(invocations) == 20
+    for index, (offline, argv) in enumerate(invocations, start=1):
+        assert offline == "1"
+        assert argv[0] == "scripts/apex_matrix_runner.py"
+        assert argv[argv.index("--sample-size") + 1] == "3"
+        assert argv[argv.index("--output-dir") + 1] == f"results/qualification/v1/batch-{index:02d}"
+    assert (tmp_path / "results" / "qualification" / "v1" / "runtime-authority.json").is_file()
+
+
+@pytest.fixture
+def qualification_results(tmp_path: Path) -> Path:
+    root = tmp_path / "apex_downloaded_results"
+    governance = json.loads((REPO_ROOT / "config" / "da3_runtime_identity_contract.json").read_text(encoding="utf-8"))
+    fixture_dir = REPO_ROOT / "tests" / "fixtures" / "apex_images"
+    revision = resolve_model_lock_revision(MODEL_REPO, None, strict=True)
+    for recipe in ("v1", "v2"):
+        directory = root / "qualification" / recipe
+        directory.mkdir(parents=True)
+        (directory / "runner.txt").write_text("runner_label=ubuntu-latest\nhf_hub_offline=1\n", encoding="utf-8")
+        (directory / "model-lock.txt").write_text(f"{MODEL_REPO} {revision}\n", encoding="utf-8")
+        (directory / "runtime-packages.json").write_text('[{"name":"torch","version":"2.13.0"}]', encoding="utf-8")
+        (directory / "runtime-authority.json").write_text(
+            json.dumps(
+                {
+                    "schema": "tp.da3.runtime-authority.v1",
+                    "platform_system": "Linux",
+                    "profile": "baseline",
+                    "python_version": "3.11",
+                    "cache_authority_enabled": False,
+                    "dependency_lock_sha256": governance["dependency_lock_sha256"],
+                    "source_revision": governance["source_revision"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        for index in range(1, 21):
+            batch = directory / f"batch-{index:02d}"
+            batch.mkdir()
+            observation = {
+                "run_spec": {
+                    "run_id": "123-1",
+                    "commit_sha": "a" * 40,
+                    "workflow_version": recipe,
+                    "zones": ["local"],
+                    "device": "cpu",
+                    "backend_id": "da3",
+                },
+                "zone": "local",
+                "phase_timings": {"authoritative_batch_total": 28.0},
+                "resource_metadata": {"recipe_sha256": "b" * 64},
+                "capsules": [
+                    {
+                        "image_id": source.stem,
+                        "image_path": source.name,
+                        "input_hash": hashlib.sha256(source.read_bytes()).hexdigest()[:16],
+                        "original_shape": [512, 512],
+                        "enforced_shape": [504, 504],
+                        "pixel_count": 504**2,
+                        "dimension_adjustment": "cropped",
+                        "backend_id": "da3",
+                        "model_variant": "da3-metric",
+                        "device": "cpu",
+                        "timings": {"total": 28.0},
+                        "config_hash": "b" * 64,
+                        "pipeline_version": "0.8.0",
+                        "workflow_version": recipe,
+                        "zone": "local",
+                        "schema_version": "2.1.0",
+                        "measurement_id": f"{recipe}-{index}",
+                        "measurement_unit": "batch_wall_seconds",
+                        "workload_id": ("c" if recipe == "v1" else "d") * 64,
+                    }
+                    for source in sorted(fixture_dir.glob("apex_test_*.jpg"))
+                ],
+            }
+            (batch / f"observation_{recipe}_local.json").write_text(json.dumps(observation), encoding="utf-8")
+    return root
+
+
+def test_qualification_gate_checks_complete_vectors_and_rebuilds_all_capsules(
+    tmp_path: Path, qualification_results: Path
+) -> None:
+    evidence = _run_results_check(
+        tmp_path,
+        runner_outcome="success",
+        upload_outcome="success",
+        download_outcome="success",
+        result_names=[],
+        qualification=True,
+    )
+    assert evidence["evidence_complete"] == "true"
+    report = json.loads((tmp_path / "apex-qualification.json").read_text(encoding="utf-8"))
+    assert report["budget_status"] == "unbound"
+    for recipe, digest in (("v1", "c"), ("v2", "d")):
+        assert report["recipes"][recipe]["independent_count"] == 20
+        assert report["recipes"][recipe]["workload_id"] == digest * 64
+    assert len(report["fixture_sha256"]) == 3
+
+    ledger = tmp_path / "qualification.db"
+    rebuilt = subprocess.run(
+        [
+            sys.executable,
+            "scripts/apex_rebuild_ledger.py",
+            "--input-dir",
+            str(qualification_results),
+            "--ledger-db",
+            str(ledger),
+        ],
+        cwd=REPO_ROOT,
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert rebuilt.returncode == 0, (rebuilt.stdout, rebuilt.stderr)
+    with sqlite3.connect(ledger) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM performance_capsules").fetchone() == (120,)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("measurement_id", "v1-19", "observed 19"),
+        ("workload_id", "e" * 64, "incompatible_workload_or_context"),
+        ("is_synthetic", True, "incompatible capsule"),
+        ("input_hash", "0" * 16, "checked-in qualification fixtures"),
+    ],
+)
+def test_qualification_rejects_incompatible_or_reused_batches(
+    qualification_results: Path, field: str, value: str | bool, message: str
+) -> None:
+    path = qualification_results / "qualification" / "v1" / "batch-20" / "observation_v1_local.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    for capsule in payload["capsules"]:
+        capsule[field] = value
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    tmp_path = qualification_results.parent
+    evidence = _run_results_check(
+        tmp_path,
+        runner_outcome="success",
+        upload_outcome="success",
+        download_outcome="success",
+        result_names=[],
+        qualification=True,
+        expected_exit=1,
+        expected_diagnostic=message,
+    )
+    assert evidence["evidence_complete"] == "false"
+    assert not (tmp_path / "apex-qualification.json").exists()
+
+
+def test_qualification_gate_refuses_partial_artifacts(tmp_path: Path) -> None:
+    outputs = _run_results_check(
+        tmp_path,
+        runner_outcome="success",
+        upload_outcome="success",
+        download_outcome="success",
+        result_names=["observation_v1_local.json", "observation_v2_local.json"],
+        qualification=True,
+        expected_exit=1,
+    )
+    assert outputs["evidence_complete"] == "false"
+    assert not (tmp_path / "apex-qualification.json").exists()
 
 
 def test_gate_exposes_each_transfer_stage_and_fail_closed_publishers() -> None:
@@ -265,6 +511,9 @@ def test_gate_exposes_each_transfer_stage_and_fail_closed_publishers() -> None:
     assert "steps.results_check.outputs.evidence_complete == 'true'" in ledger_upload["if"]
     assert "steps.rebuild_ledger.outcome == 'success'" in ledger_upload["if"]
     assert "steps.aggregate_stats.outcome == 'success'" in ledger_upload["if"]
+    assert ledger_upload["with"]["name"] == (
+        "apex-ledger${{ inputs.qualification && format('-{0}', github.run_attempt) || '' }}"
+    )
 
 
 @pytest.mark.parametrize(
