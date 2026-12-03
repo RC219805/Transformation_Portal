@@ -102,6 +102,7 @@ ROUTE_REGISTRY: dict[tuple[str, str], str] = {
     ("GET", "/v1/jobs/{job_id}/photographic-review/thumbnail"): "jobs",
     ("POST", "/v1/jobs/{job_id}/photographic-review/revisions"): "jobs",
     ("POST", "/v1/portal/events"): "portal_telemetry",
+    ("POST", "/v1/portal/output-directories"): "config",
     ("POST", "/v1/portal/rum"): "portal_telemetry",
     ("GET", "/v1/portal/video/dna-portal-video-2.mp4"): "portal_assets",
     ("GET", "/v1/presets"): "presets",

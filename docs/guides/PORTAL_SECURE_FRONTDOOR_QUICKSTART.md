@@ -210,7 +210,7 @@ Notes:
 - `TP_PORTAL_UPLOAD_STAGING_ENABLED=0` keeps `features.stagedUploads=false` on both bootstrap surfaces and returns typed `404 not found` from `POST /v1/uploads/staging`.
 - `TP_PORTAL_STAGED_UPLOADS_ROLLOUT_PERCENT=0` keeps the controls disabled even when the backend route is enabled.
 - `TP_PORTAL_UPLOAD_ROOT` must stay within `TP_ALLOWED_INPUT_ROOTS`. In pilot tenant mode, place staging under the intended tenant's workspace or CAS root so the returned input directory passes tenant admission.
-- A successful file or folder upload replaces Input Directory only. Output Directory must separately name an authorized destination; staging does not dispatch a job.
+- Applying a successful file or folder upload in managed Build sets Input Directory and provisions a fresh, authorized Output Directory. Staging and directory creation leave job dispatch to the operator.
 - `TP_PORTAL_MAX_UPLOAD_REQUEST_BYTES` is route-specific and does not change the existing `/v1/jobs` request-size ceiling.
 - Each multipart part's header block is capped at 16 KiB (not configurable). Larger or unparseable part headers return typed `400` with reason `invalid_multipart_payload`.
 - `TP_PORTAL_UPLOAD_TTL_SECONDS` is the age at which legacy TTL cleanup can remove an unreferenced staged batch. An input directory inside or above the batch protects it. After an interrupted staging operation leaves a batch without a receipt, legacy cleanup waits for both the TTL and one hour. The request-correlated upload ledger governs batches that carry its marker or lock identity.
@@ -301,7 +301,8 @@ Rollback disables new writes with `TP_PORTAL_UPLOAD_RECEIPTS_ENABLED=0` and
 restarts the serving process. Keep the additive schema, receipt reads and
 ownership-aware cleanup for outstanding attempts; no down-migration is required.
 A recovered receipt requires explicit operator acceptance before replacing the
-current input path. Never automatically repeat its POST.
+current input path and provisioning its output directory. Never automatically
+repeat the staging POST.
 
 Validate the restart/concurrency/fencing lane against a dedicated migrated
 `*_test` Postgres database:
@@ -530,13 +531,26 @@ enter a browser API key. Authentication failures continue to fail closed.
 
 The Paths step keeps module-specific guidance visible beside validation errors.
 Use server folders approved for the workspace; relative example defaults do not
-authorize access. When staged uploads are available, **Choose files** or
-**Choose folder** fills the input path after upload, leaving the output path
-unchanged. Select an approved writable output location separately, preferably
-a fresh folder for each run. V5, V6, and Unified photography require it to be
-separate from sources and manifest directories. Archive prompts distinguish the
-source archive, its index, and rights-manifest evidence. Retrieve verified job
-artifacts in Review. A successful current preview still controls admission.
+authorize access. When you commit a new Input Directory or apply a staged upload
+in managed Build, the server creates a fresh Output Directory and fills its path.
+In tenant mode the destination is under the tenant workspace's `outputs`
+directory, which must be allowed by `TP_ALLOWED_OUTPUT_ROOTS`. If allocation
+fails, retry it from Paths or enter an authorized destination. You can override
+the destination while allocation is pending. V5, V6, and Unified photography require
+the destination to be separate from sources and manifest directories. Archive
+prompts distinguish the source archive, its index, and rights-manifest evidence.
+Retrieve verified job artifacts in Review. The current preview still validates
+the resolved paths before dispatch.
+
+For external workers, mount the tenant output root at the same absolute path on
+the API and workers and run them under the same effective filesystem identity.
+Allocated folders are private to that identity. Track abandoned allocations as
+part of output storage usage and confirm that no job references a directory
+before removing it.
+
+For a rolling deployment, update the frontdoor asset allowlist first, then
+deploy the matching API and worker. Roll back the API and worker before
+reverting the frontdoor. Reload the portal after a rollback.
 
 Build starts with four steps: Configure, Paths, Outputs, and Dispatch. Pipeline
 and saved-profile controls sit beside the active step on wide screens and

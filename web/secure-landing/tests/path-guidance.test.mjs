@@ -34,12 +34,12 @@ test("managed guidance describes all pipelines and Unified workflows without inv
   }
 });
 
-test("upload guidance follows availability and never promises authorization or changes output", () => {
+test("upload guidance follows availability and managed guidance explains fresh output allocation", () => {
   const options = { pipeline: 'lux-depth', workflow: 'process', authMode: 'managed' };
   const enabled = buildPathGuidance({ ...options, uploadsAvailable: true });
   const disabled = buildPathGuidance({ ...options, uploadsAvailable: false });
   assert.match(enabled.input, /Choose files or Choose folder stages local files/);
-  assert.match(enabled.input, /Uploads leave the output path unchanged/);
+  assert.match(enabled.output, /Managed access creates a fresh folder for each new source/);
   assert.doesNotMatch(enabled.input, /authorized|approved|Uploads are unavailable/);
   assert.match(disabled.input, /Uploads are unavailable here/);
   assert.doesNotMatch(disabled.input, /Choose files or Choose folder/);
@@ -81,7 +81,7 @@ test("persistent guidance survives field errors and rendering never edits draft 
   api.renderFieldPreviewStatuses();
   assert.equal(inputDirStatus.textContent, 'Input is outside this workspace.');
   assert.match(pathGuidance.input.textContent, /Unified grading/);
-  assert.match(pathGuidance.summary.textContent, /approved input and output locations/);
+  assert.match(pathGuidance.summary.textContent, /paths approved for this workspace/);
   payload.args.workflow = 'infer';
   api.renderFieldPreviewStatuses();
   assert.match(pathGuidance.input.textContent, /Unified inference/);

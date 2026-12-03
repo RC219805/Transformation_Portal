@@ -11,9 +11,9 @@ export function createDeferredConfigTransferApi(host) {
     function validateFields(next, previous) {
         for (const [key, value] of Object.entries(next)) {
             const expected = previous?.[key] ?? (key === 'emit_master16' ? false : '');
-            let valid = value !== null && typeof value === typeof expected;
-            if (value !== null && typeof value === 'object') {
-                valid = !Array.isArray(value) && expected !== null && typeof expected === 'object';
+            let valid = typeof value === typeof expected;
+            if (typeof value === 'object') {
+                valid = value !== null && !Array.isArray(value) && typeof expected === 'object';
                 if (valid) validateFields(value, expected);
             } else if (typeof expected === 'number') {
                 valid = (typeof value === 'number' || typeof value === 'string') && String(value).trim() !== '' && Number.isFinite(Number(value));
@@ -30,7 +30,7 @@ export function createDeferredConfigTransferApi(host) {
             throw new Error();
         }
         const { pipeline = state.pipeline, args } = data;
-        if (typeof pipeline !== 'string' || !host.supportedPipelines.has(pipeline)) throw new Error();
+        if (!host.supportedPipelines.has(pipeline)) throw new Error();
         // importFile already parsed detached JSON; only the live draft needs copying.
         const c = JSON.parse(JSON.stringify(state.config));
         if (typeof args.output_bit_depth !== 'number') text(args.output_bit_depth);
@@ -183,7 +183,7 @@ export function createDeferredConfigTransferApi(host) {
             c.runtime.logLevel = text(args.log_level, c.runtime.logLevel, true);
         host.migrate(c);
         validateFields(c, host.configTemplate?.() || state.config);
-        return { pipeline, config: c };
+        return { pipeline, config: c, output: args.output_dir };
     }
     async function importFile(file, expected = host.snapshot()) {
         const intent = ++readIntent;

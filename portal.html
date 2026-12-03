@@ -44,6 +44,7 @@ Contract notes:
     data-operate-surface-js-url="__PORTAL_OPERATE_JS_URL__"
     data-build-surface-js-url="__PORTAL_BUILD_JS_URL__"
     data-client-recovery-js-url="__PORTAL_CLIENT_RECOVERY_JS_URL__"
+    data-output-directory-js-url="__PORTAL_OUTPUT_DIRECTORY_JS_URL__"
     data-config-transfer-js-url="__PORTAL_CONFIG_TRANSFER_JS_URL__"
     data-profile-surface-js-url="__PORTAL_PROFILE_JS_URL__"
     data-overview-surface-js-url="__PORTAL_OVERVIEW_JS_URL__"
@@ -809,6 +810,7 @@ Contract notes:
                                 <input type="text" id="outputDir" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-2.5 text-[13px] font-mono transition-colors" value="./output/lux_depth_v3_apex" autocomplete="off" spellcheck="false" required aria-required="true" aria-describedby="outputDirGuidance outputDirStatus pathGuidanceSummary" aria-errormessage="outputDirStatus" />
                                 <p id="outputDirGuidance" data-ui="path-guidance-outputDir" class="mt-2 text-[12px] leading-6 text-slate-600 dark:text-slate-300">Choose an output location approved for this workspace.</p>
                                 <p id="outputDirStatus" class="field-status mt-1 text-[12px] leading-6 text-slate-500 dark:text-slate-400">Choose the governed destination for generated outputs.</p>
+                                <button type="button" id="retryOutputDir" data-ui="output-directory-retry" class="mt-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-[12px] font-semibold text-slate-700 dark:text-slate-200" hidden>Retry creating the output directory</button>
                             </div>
                         </div>
                     </section>

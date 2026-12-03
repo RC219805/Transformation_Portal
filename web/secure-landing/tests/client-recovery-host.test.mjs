@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { recoveryStateSummary } from "../portal-src/client-recovery-deferred.js";
+import { createDeferredOutputDirectoryApi } from "../portal-src/output-directory-deferred.js";
 
 const source = readFileSync(new URL("../portal-src/portal.template.js", import.meta.url), "utf8");
 function section(start, end) {
@@ -33,6 +34,7 @@ test("dispatch delegates only after readiness and never invents a local job for 
   const calls = [], state = { backendOk: true, jobs: [], portalUi: {}, config: {} };
   const h = vm.createContext({ state, configImportGeneration: 0, els: {}, generatePayload: () => ({ pipeline: "archive-gate-b" }),
     _blockManagedUnavailableAction: () => false, _firstInvalidBuildInput: () => null,
+    _buildOutputDirectoryIssue: () => null,
     currentPipelineDispatchStatus: () => "ready", isLuxPipeline: () => false,
     _loadClientRecoverySurface: async () => ({ submit: async (...args) => { calls.push(args); return null; } }),
     _clientRecoveryOperationStamp: () => "stable-operation",
@@ -115,22 +117,26 @@ function deferredOperationHarness() {
   let ready = true, payload = { pipeline: 'archive-gate-b', args: { input_dir: '/alice/source' } }, release;
   const pending = new Promise(resolve => { release = resolve; });
   const submitted = [], uploaded = [], notices = [];
-  const selected = { entries: [{ file: { owner: 'alice' }, relativePath: 'alice.jpg', name: 'alice.jpg', sizeBytes: 4 }], totalBytes: 4 };
+  const files = [{ owner: 'alice', name: 'alice.jpg', size: 4 }];
   const h = vm.createContext({ state, configImportGeneration: 0, els: {},
     _portalPrivilegesReady: () => ready, generatePayload: () => structuredClone(payload),
     _blockManagedUnavailableAction: () => false, _firstInvalidBuildInput: () => null,
+    _buildOutputDirectoryIssue: () => null,
     currentPipelineDispatchStatus: () => 'ready', isLuxPipeline: () => false,
     _stagedUploadsEnabledForState: () => true, _isProtectedFamilySuppressed: () => false,
-    _collectStagedUploadSelection: () => selected,
     _setStagedUploadState: patch => { state.portalUi.stagedUpload = { ...state.portalUi.stagedUpload, ...patch }; },
     _syncStagedUploadUi() {}, _loadClientRecoverySurface: () => pending,
+    _loadOutputDirectorySurface: async () => createDeferredOutputDirectoryApi({
+      state, els: {}, loadRecovery: () => pending, stamp: () => h._clientRecoveryOperationStamp(),
+      uploadState: patch => h._setStagedUploadState(patch), syncUpload() {},
+    }),
     renderWorkspaceGuidance() {}, _syncBootstrapGuardedControls() {},
     createToast: (...args) => notices.push(args), DISPATCH_BACKEND_OFFLINE_MESSAGE: 'offline',
   });
   vm.runInContext(section('function _validRecoveryContext(', 'function _acceptRecoveredJob(')
     + section('function _applyStagedUploadResult(', 'function resumeBlockedJobStreamsAfterAuthUpdate(')
     + section('async function submitJob(', 'function startSseWatchdog('), h);
-  return { state, h, submitted, uploaded, notices,
+  return { state, h, files, submitted, uploaded, notices,
     release: () => release({ submit: data => submitted.push({ owner: state.auth.recoveryContext.ownerId, data }),
       upload: data => uploaded.push({ owner: state.auth.recoveryContext.ownerId, data }) }),
     change(scenario) {
@@ -159,7 +165,7 @@ for (const type of ['job', 'upload']) {
   for (const scenario of ['owner', 'owner-aba', 'unready', 'unready-aba', 'edit', 'aba']) {
     test(`${type} first-load continuation sends nothing after ${scenario} context change`, async () => {
       const h = deferredOperationHarness();
-      const operation = type === 'job' ? h.h.submitJob() : h.h._submitStagedUploadSelection([]);
+      const operation = type === 'job' ? h.h.submitJob() : h.h._submitStagedUploadSelection(h.files);
       h.change(scenario); h.release();
       await operation;
       for (let index = 0; index < 8; index += 1) await Promise.resolve();
@@ -170,7 +176,7 @@ for (const type of ['job', 'upload']) {
   }
   test(`${type} first-load continuation delegates once when its source context stays current`, async () => {
     const h = deferredOperationHarness();
-    const operation = type === 'job' ? h.h.submitJob() : h.h._submitStagedUploadSelection([]);
+    const operation = type === 'job' ? h.h.submitJob() : h.h._submitStagedUploadSelection(h.files);
     h.release(); await operation;
     for (let index = 0; index < 8; index += 1) await Promise.resolve();
     assert.equal(h.submitted.length, type === 'job' ? 1 : 0);

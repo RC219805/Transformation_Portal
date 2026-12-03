@@ -395,6 +395,10 @@ const clientRecoveryBuild = await bundleText(path.resolve(FRONTDOOR_ROOT, "porta
   format: "esm", keepNames: true, minifyIdentifiers: true, minifySyntax: true, minifyWhitespace: true
 });
 writeIfChanged(path.resolve(REPO_ROOT, "public/portal-assets/portal-client-recovery.js"), `${clientRecoveryBuild.text.trim()}\n`);
+const outputDirectoryBuild = await bundleText(path.resolve(FRONTDOOR_ROOT, "portal-src/output-directory-deferred.js"), {
+  format: "esm", minifyIdentifiers: true, minifySyntax: true, minifyWhitespace: true
+});
+writeIfChanged(path.resolve(REPO_ROOT, "public/portal-assets/portal-output-directory.js"), `${outputDirectoryBuild.text.trim()}\n`);
 const configTransferBuild = await bundleText(path.resolve(FRONTDOOR_ROOT, "portal-src/config-transfer-deferred.js"), {
   format: "esm", keepNames: true, minifyIdentifiers: true, minifySyntax: true, minifyWhitespace: true
 });

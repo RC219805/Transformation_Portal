@@ -1224,6 +1224,7 @@ def test_portal_asset_manifest_is_explicit_and_repo_local() -> None:
         "portal-overview.js": orchestrator_app.PORTAL_ASSETS_DIR / "portal-overview.js",
         "portal-config-transfer.js": orchestrator_app.PORTAL_ASSETS_DIR / "portal-config-transfer.js",
         "portal-client-recovery.js": orchestrator_app.PORTAL_ASSETS_DIR / "portal-client-recovery.js",
+        "portal-output-directory.js": orchestrator_app.PORTAL_ASSETS_DIR / "portal-output-directory.js",
         "fonts/portal-sans.woff2": orchestrator_app.PORTAL_ASSETS_DIR / "fonts" / "portal-sans.woff2",
         "fonts/portal-mono.woff2": orchestrator_app.PORTAL_ASSETS_DIR / "fonts" / "portal-mono.woff2",
         "brand/dna-symbol-dark.svg": orchestrator_app.PORTAL_ASSETS_DIR / "brand" / "dna-symbol-dark.svg",
@@ -1251,6 +1252,7 @@ def test_portal_asset_manifest_is_explicit_and_repo_local() -> None:
         "portal-overview.js": "text/javascript; charset=utf-8",
         "portal-config-transfer.js": "text/javascript; charset=utf-8",
         "portal-client-recovery.js": "text/javascript; charset=utf-8",
+        "portal-output-directory.js": "text/javascript; charset=utf-8",
         "fonts/portal-sans.woff2": "font/woff2",
         "fonts/portal-mono.woff2": "font/woff2",
         "brand/dna-symbol-dark.svg": "image/svg+xml",
@@ -1737,11 +1739,14 @@ def test_portal_staged_upload_ui_contract_is_present_in_markup_and_source() -> N
     assert "headers: (extra, method) => _buildAuthHeaders(extra, method)" in recovery_body
     assert 'xhr.open("POST", `${host.apiBase || ""}/v1/uploads/staging`);' in transport
     assert 'form.append("files", file, relativePath)' in transport
-    assert "els.inputDir.dispatchEvent(new Event('input', { bubbles: true }));" in content
-    assert "els.inputDir.dispatchEvent(new Event('change', { bubbles: true }));" in content
-    assert "function _renderStagedUploadSummary(container, uploadState) {" in content
-    assert "Upload receipt" in content
-    assert "Inline failures" in content
+    apply_body = _extract_js_function_body(content, "_applyStagedUploadResult")
+    assert "_commitBuildInputDirectory(inputDir);" in apply_body
+    sync_body = _extract_js_function_body(content, "_syncStagedUploadUi")
+    assert "api.renderUploadReceipt(els.stagedUploadSummary, uploadState," in sync_body
+    output_paths_source = PORTAL_TEMPLATE_SOURCE_PATH.with_name("output-directory-deferred.js").read_text(encoding="utf-8")
+    receipt_body = _extract_js_function_body(output_paths_source, "renderUploadReceipt")
+    assert "Upload receipt" in receipt_body
+    assert "Inline failures" in receipt_body
 
 
 def test_portal_managed_mode_clears_api_keys_and_hides_secret_ui() -> None:

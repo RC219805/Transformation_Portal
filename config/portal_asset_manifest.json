@@ -99,6 +99,10 @@
     "portal-client-recovery.js": {
       "repo_path": "public/portal-assets/portal-client-recovery.js",
       "media_type": "text/javascript; charset=utf-8"
+    },
+    "portal-output-directory.js": {
+      "repo_path": "public/portal-assets/portal-output-directory.js",
+      "media_type": "text/javascript; charset=utf-8"
     }
   }
 }

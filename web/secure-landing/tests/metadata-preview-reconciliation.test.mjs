@@ -153,6 +153,7 @@ function reconciliationHarness({ changed, loading }) {
     _normalizeNextBestAction: (value) => value,
     _resetDispatchHandoff: () => { dispatchResets += 1; },
     _portalPrivilegesReady: () => true,
+    _buildOutputDirectoryIssue: () => null,
     currentPipelineDispatchStatus: () => "ready",
     isLuxPipeline: () => true,
     _effectiveDebugBundleEnabled: () => false,

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { createDeferredConfigTransferApi } from "../portal-src/config-transfer-deferred.js";
 import { createPortalConfigState } from "../portal-src/internal/state.js";
+import { createDeferredOutputDirectoryApi } from "../portal-src/output-directory-deferred.js";
 
 const source = readFileSync(new URL("../portal-src/portal.template.js", import.meta.url), "utf8");
 function section(start, end) {
@@ -13,9 +14,10 @@ function section(start, end) {
   return source.slice(first, last);
 }
 
-function uploadHarness() {
-  const state = { config: { inputDir: "/original", outputDir: "/output" }, upload: {} };
+function uploadHarness(managed = true) {
+  const state = { pipeline: "lux-depth-v5", config: { inputDir: "/original", outputDir: "/output" }, auth: {}, portalUi: {}, upload: {} };
   const requests = [];
+  const allocations = [];
   const toasts = [];
   const context = vm.createContext({
     state, els: {}, API_BASE: "",
@@ -29,10 +31,15 @@ function uploadHarness() {
     _blockManagedUnavailableAction: () => false,
     _stagedUploadsEnabledForState: () => true,
     _isProtectedFamilySuppressed: () => false,
-    _collectStagedUploadSelection: () => ({ entries: [{ file: {}, relativePath: "image.jpg", sizeBytes: 4, name: "image.jpg" }], totalBytes: 4 }),
     _setStagedUploadState: (patch) => Object.assign(state.upload, patch),
     _loadClientRecoverySurface: async () => ({ upload: (selection) => requests.push(selection) }),
     _clientRecoveryOperationStamp: () => "current-upload-operation",
+    _isManagedAuthMode: () => managed,
+    _transientDraftOwnerKey: () => "current-actor",
+    _setBuildSurfacePathFieldValue: (field, value) => { state.config[field === "input_dir" ? "inputDir" : "outputDir"] = value; },
+    loadDeferredSurface: async (_name, factory) => ({ ...createDeferredOutputDirectoryApi(factory()), allocate: (request) => allocations.push(request) }),
+    fetchBodyWithTimeout() {},
+    _scheduleTransientPortalDraftPersist() {},
     _syncStagedUploadUi() {},
     _portalRumTraceparent() {},
     portalInternals: { createChildTraceparent() {} },
@@ -43,13 +50,14 @@ function uploadHarness() {
     formatBytes: (bytes) => `${bytes} bytes`,
     renderCLI() {}, scheduleConfigPreview() {}, renderFieldPreviewStatuses() {},
   });
-  vm.runInContext(section("function _applyStagedUploadResult(", "function resumeBlockedJobStreamsAfterAuthUpdate("), context);
-  return { context, state, requests, toasts };
+  vm.runInContext(section("function _commitBuildInputDirectory(", "function resumeBlockedJobStreamsAfterAuthUpdate("), context);
+  return { context, state, requests, allocations, toasts };
 }
 
 test("upload selection delegates once to receipt recovery while retaining current paths", async () => {
   const h = uploadHarness();
-  h.context._submitStagedUploadSelection([]);
+  h.context._submitStagedUploadSelection([{ name: 'image.jpg', size: 4 }]);
+  await Promise.resolve();
   await Promise.resolve();
   assert.equal(h.state.upload.busy, true);
   assert.equal(h.requests.length, 1);
@@ -58,13 +66,27 @@ test("upload selection delegates once to receipt recovery while retaining curren
   assert.equal(h.state.config.outputDir, "/output");
 });
 
-test("a verified explicit upload apply changes only the input directory", () => {
+test("a verified upload replaces the managed draft paths and provisions one output for the accepted source", async () => {
   const h = uploadHarness();
-  h.context._applyStagedUploadResult({ input_dir: "/staged/input", batch_id: "batch-one", summary: { file_count: 1, total_bytes: 4 } });
+  const receipt = { input_dir: "/staged/input", batch_id: "batch-one", summary: { file_count: 1, total_bytes: 4 } };
+  h.context._applyStagedUploadResult(receipt);
   assert.equal(h.state.upload.busy, false);
   assert.equal(h.state.upload.status, "ready");
   assert.equal(h.state.config.inputDir, "/staged/input");
+  assert.equal(h.state.config.outputDir, "");
+  h.context._applyStagedUploadResult(receipt);
+  await Promise.resolve();
+  assert.equal(h.allocations.length, 1);
+  assert.equal(h.allocations[0].inputDir, "/staged/input");
+});
+
+test("direct-debug staging preserves the explicit output and does not allocate", async () => {
+  const h = uploadHarness(false);
+  h.context._applyStagedUploadResult({ input_dir: "/staged/input", batch_id: "batch-one", summary: { file_count: 1, total_bytes: 4 } });
+  await Promise.resolve();
+  assert.equal(h.state.config.inputDir, "/staged/input");
   assert.equal(h.state.config.outputDir, "/output");
+  assert.equal(h.allocations.length, 0);
 });
 
 function clipboardHarness(copy) {
@@ -101,7 +123,7 @@ test("clipboard fallback reports success only after the browser confirms the cop
 
 function importHostHarness() {
   const state = { pipeline: 'lux-depth-v3', config: createPortalConfigState(), portalUi: { activeProfileName: 'Saved profile', buildStep: 1 } };
-  const timers = new Map(), idle = new Map(), saves = [], notices = [];
+  const timers = new Map(), idle = new Map(), saves = [], notices = [], allocations = [];
   let nextTimer = 0;
   const context = vm.createContext({
     state, els: { profileSelect: { value: 'Saved profile' } }, configImportGeneration: 0, pendingLegacyTransientDraft: null,
@@ -112,6 +134,8 @@ function importHostHarness() {
       requestIdleCallback: cb => { idle.set(++nextTimer, cb); return nextTimer; }, cancelIdleCallback: id => idle.delete(id), confirm: () => true },
     portalInternals: { createPortalConfigState }, CONFIG_PREVIEW_SUPPORTED_PIPELINES: new Set(['lux-depth-v3','archive-gate-a']),
     _transientDraftOwnerKey: () => 'managed-owner', _copyTransientDraftConfig: (value = state.config) => structuredClone(value),
+    _isManagedAuthMode: () => true,
+    _allocateBuildOutputDirectory: inputDir => { allocations.push(inputDir); state.config.outputDir = ''; },
     resolveBuildStep: value => value, _migrateDeprecatedLuxOutputConfig: value => value,
     _loadDeferredProfileSurface: async () => ({ syncDraftState: () => ({ hasProtectedChanges: false }) }),
     updateUIFromState() {}, fetchPresetsForPipeline() {}, fetchConfigMetadata() {}, createToast: (...args) => notices.push(args),
@@ -123,7 +147,7 @@ function importHostHarness() {
   vm.runInContext(section('function _persistTransientPortalDraft(', 'function _applyTransientPortalDraft('), context);
   vm.runInContext(section('function _configImportSnapshot(', 'function _createDeferredBuildSurfaceHost('), context);
   const host = context._createConfigTransferHost();
-  return { context, state, saves, notices, api: createDeferredConfigTransferApi(host),
+  return { context, state, saves, notices, allocations, api: createDeferredConfigTransferApi(host),
     flush: () => { for (const cb of [...timers.values()]) cb(); timers.clear(); for (const cb of [...idle.values()]) cb(); idle.clear(); } };
 }
 
@@ -139,10 +163,21 @@ for (const phase of ['module loading', 'file loading']) {
     finish(JSON.stringify({ args: { input_dir: '/imported/input' } }));
     assert.equal(await result, true);
     assert.equal(h.state.config.inputDir, '/imported/input');
+    assert.equal(h.state.config.outputDir, '');
+    assert.deepEqual(h.allocations, ['/imported/input']);
     assert.equal(h.state.portalUi.activeProfileName, '');
     assert.equal(h.context.els.profileSelect.value, '', 'Import must clear the selected profile as well as its state');
   });
 }
+
+test('an imported pair with an explicit output preserves both paths with no allocation', async () => {
+  const h = importHostHarness();
+  const value = JSON.stringify({ args: { input_dir: '/imported/input', output_dir: '/approved/selected' } });
+  assert.equal(await h.api.importFile({ size: value.length, text: async () => value }), true);
+  assert.equal(h.state.config.inputDir, '/imported/input');
+  assert.equal(h.state.config.outputDir, '/approved/selected');
+  assert.deepEqual(h.allocations, []);
+});
 
 test('a real edit and undo still supersede a pending import', async () => {
   const h = importHostHarness(), original = h.state.config.inputDir;

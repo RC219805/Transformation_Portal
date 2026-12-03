@@ -101,6 +101,7 @@
       "sources": [
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -180,6 +181,7 @@
       "sources": [
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -267,6 +269,7 @@
       "sources": [
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -320,8 +323,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -373,8 +375,7 @@
       "className": "bg-slate-50/90",
       "owner": "static",
       "sources": [
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -437,8 +438,7 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -480,8 +480,7 @@
       "className": "bg-white/90",
       "owner": "static",
       "sources": [
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -513,6 +512,7 @@
         "portal.html",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -593,6 +593,7 @@
       "sources": [
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -632,6 +633,7 @@
       "sources": [
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -661,6 +663,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
@@ -677,6 +680,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js"
       ],
@@ -706,8 +710,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -813,8 +816,7 @@
       "className": "dark:bg-amber-950/30",
       "owner": "static",
       "sources": [
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -929,6 +931,7 @@
       "owner": "static",
       "sources": [
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -1016,8 +1019,7 @@
       "className": "dark:bg-red-950/30",
       "owner": "static",
       "sources": [
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -1097,8 +1099,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -1141,8 +1142,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -1169,8 +1169,7 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -1182,8 +1181,7 @@
       "className": "dark:bg-slate-950/60",
       "owner": "static",
       "sources": [
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -1236,6 +1234,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -1292,6 +1291,7 @@
       "owner": "static",
       "sources": [
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -1345,6 +1345,7 @@
       "owner": "static",
       "sources": [
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -1373,6 +1374,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
@@ -1389,9 +1391,8 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -1517,6 +1518,7 @@
       "owner": "static",
       "sources": [
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -1530,6 +1532,7 @@
       "owner": "static",
       "sources": [
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -1544,6 +1547,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -1608,6 +1612,7 @@
       "owner": "static",
       "sources": [
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -1672,6 +1677,7 @@
       "owner": "static",
       "sources": [
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -1728,8 +1734,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -1746,6 +1751,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
@@ -1764,6 +1770,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -1778,8 +1785,7 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -1873,6 +1879,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
@@ -1901,8 +1908,7 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -1945,6 +1951,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -1991,9 +1998,8 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -2008,9 +2014,8 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -2067,6 +2072,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
@@ -2108,8 +2114,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -2124,8 +2129,7 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -2404,6 +2408,7 @@
         "portal.html",
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -2434,6 +2439,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
@@ -2523,9 +2529,8 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -2542,6 +2547,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
@@ -2936,8 +2942,7 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -3111,9 +3116,8 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -3130,6 +3134,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
@@ -3146,9 +3151,8 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -3163,8 +3167,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -3322,8 +3325,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -3337,9 +3339,8 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -3606,6 +3607,7 @@
         "portal.html",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js"
       ],
@@ -3674,6 +3676,7 @@
         "portal.html",
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -3702,6 +3705,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -3728,9 +3732,8 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -3837,6 +3840,7 @@
         "portal.html",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -3851,6 +3855,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -3864,8 +3869,7 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -3880,6 +3884,7 @@
         "portal.html",
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
@@ -4048,8 +4053,7 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -4110,8 +4114,7 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -4124,8 +4127,7 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -4230,6 +4232,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -4245,9 +4248,8 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -4264,6 +4266,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
@@ -4343,6 +4346,7 @@
         "portal.html",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -4356,8 +4360,7 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [
@@ -4435,6 +4438,7 @@
       "owner": "static",
       "sources": [
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -4539,6 +4543,7 @@
       "owner": "static",
       "sources": [
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -4604,6 +4609,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -4621,6 +4627,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
@@ -4637,8 +4644,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal-review.js",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -4655,6 +4661,7 @@
         "portal.html",
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -4669,9 +4676,8 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
-        "web/secure-landing/portal-src/portal.template.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/profile-surface-deferred.js"
       ],
       "cssFile": "utilities.required.css",
@@ -4759,6 +4765,7 @@
       "sources": [
         "portal.html",
         "public/portal-assets/portal.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js"
       ],
       "cssFile": "utilities.required.css",
@@ -4775,6 +4782,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -4944,6 +4952,7 @@
         "public/portal-assets/portal-review.js",
         "public/portal-assets/portal.js",
         "web/secure-landing/portal-src/operate-surface-deferred.js",
+        "web/secure-landing/portal-src/output-directory-deferred.js",
         "web/secure-landing/portal-src/portal.template.js",
         "web/secure-landing/portal-src/review-surface-deferred.js"
       ],
@@ -5071,8 +5080,7 @@
       "owner": "static",
       "sources": [
         "portal.html",
-        "public/portal-assets/portal.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/output-directory-deferred.js"
       ],
       "cssFile": "utilities.required.css",
       "cssOwners": [

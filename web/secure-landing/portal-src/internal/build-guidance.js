@@ -7,7 +7,7 @@ function guidanceHelp(step, pipeline) {
   };
   if (step === 2) return {
     question: 'Where should files go?',
-    answer: 'Use source and output folders approved for this workspace. Uploading files fills the input path only. Choose a separate, fresh output folder; the server preview checks access. Archive stages also need the index or rights manifest for the selected stage.'
+    answer: 'The server preview checks access. Managed access creates a fresh output folder for a new input. Archive stages also need the index or rights manifest.'
   };
   if (step === 3) {
     if (['lux-depth', 'lux-depth-v5', 'lux-depth-v6'].includes(pipeline)) return {
