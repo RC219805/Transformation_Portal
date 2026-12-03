@@ -118,7 +118,7 @@ dependency updater run the same check before accepting or generating updates.
 The following dependencies are **exact-pinned** in `requirements/base.in` for API/UI parity and security baseline:
 
 ```
-fastapi==0.141.1
+fastapi==0.163.2
 starlette==1.6.0
 uvicorn==0.52.1
 websockets==17.0.1
