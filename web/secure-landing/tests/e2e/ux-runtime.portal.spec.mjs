@@ -59,6 +59,10 @@ async function fulfillJson(route, payload, status = 200) {
   });
 }
 
+function allocatedOutputDirectory({ pipeline, request_id }) {
+  return `/tenant/outputs/${pipeline}-${request_id}`;
+}
+
 async function installHydratedPortalRoutes(page, options = {}) {
   const jobs = Array.isArray(options.jobs) ? options.jobs : [];
   const preview = {
@@ -80,6 +84,7 @@ async function installHydratedPortalRoutes(page, options = {}) {
     submittedPayloads: [],
     previewPayloads: [],
     metadataRequests: 0,
+    outputDirectoryRequests: [],
     uploadBodies: [],
     presetRequests: 0,
     stagedUploadRequests: [],
@@ -322,7 +327,8 @@ async function installHydratedPortalRoutes(page, options = {}) {
 
     if (pathname === "/v1/uploads/staging" && method === "POST") {
       runtime.uploadBodies.push(request.postData());
-      const batchId = options.stagedUploadBatchId ?? "batch-photography";
+      const batchNumber = runtime.uploadBodies.length;
+      const batchId = options.stagedUploadBatchId ?? (batchNumber === 1 ? "batch-photography" : `batch-photography-${batchNumber}`);
       const formData = await new Response(request.postDataBuffer(), {
         headers: { "Content-Type": request.headers()["content-type"] },
       }).formData();
@@ -355,6 +361,19 @@ async function installHydratedPortalRoutes(page, options = {}) {
         },
         error: null,
       });
+      return;
+    }
+
+    if (pathname === "/v1/portal/output-directories" && method === "POST") {
+      const payload = request.postDataJSON();
+      runtime.outputDirectoryRequests.push(payload);
+      const reply = await options.outputDirectoryResponse?.(payload);
+      await fulfillJson(route, reply?.payload ?? {
+        schema: "tp.orchestrator.output_directory.v1",
+        success: true,
+        data: { output_dir: allocatedOutputDirectory(payload) },
+        error: null,
+      }, reply?.status ?? 200);
       return;
     }
 
@@ -2376,6 +2395,7 @@ test("@portal-browser invalid upload receipts remain unresolved without losing d
   await expect(page.locator('[data-ui="staged-upload-pick-files"]')).toBeDisabled();
   await expect(page.locator("#inputDir")).toHaveValue(originalInput);
   await expect(page.locator("#outputDir")).toHaveValue(originalOutput);
+  expect(runtime.outputDirectoryRequests).toEqual([]);
 
   await page.locator('[data-ui="upload-recovery-check"]').click();
   await expect(page.locator('[data-ui="upload-recovery-attempt"]')).toContainText("Receipt recovery is unavailable");
@@ -2391,7 +2411,6 @@ for (const selection of ["files", "folder"]) {
     await page.locator("#buildStepTab2").click();
     await expect(page.locator('[data-ui="staged-upload-shell"]')).toBeVisible();
     await expect(page.locator('[data-ui="staged-upload-shell"]')).toHaveAttribute("data-capability-status", "available");
-    const outputDirectory = await page.locator("#outputDir").inputValue();
     const imageBytes = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
       "base64",
@@ -2419,12 +2438,17 @@ for (const selection of ["files", "folder"]) {
       .toEqual(upload.manifest.files.map((file) => file.relative_path));
     expect(upload.manifest.files.map((file) => file.size_bytes)).toEqual(expectedPaths.map(() => imageBytes.length));
     expect(upload.headers["x-csrf-token"]).toBe("hydrated-ux-csrf");
-    await expect(page.locator("#inputDir")).toHaveValue("/tenant/uploads/upload-v5-fixture/input");
+    const stagedInput = "/tenant/uploads/upload-v5-fixture/input";
+    await expect(page.locator("#inputDir")).toHaveValue(stagedInput);
+    await expect.poll(() => runtime.outputDirectoryRequests).toMatchObject([
+      { pipeline: "lux-depth-v5", input_dir: stagedInput, request_id: expect.any(String) },
+    ]);
+    const outputDirectory = allocatedOutputDirectory(runtime.outputDirectoryRequests[0]);
     await expect(page.locator("#outputDir")).toHaveValue(outputDirectory);
     await expect(page.locator("#stagedUploadSummary")).toContainText(`Staged ${expectedPaths.length} file`);
     await expect(page.locator("#stagedUploadError")).toBeEmpty();
-    await expect.poll(() => runtime.previewPayloads.filter((payload) => payload.pipeline === "lux-depth-v5").at(-1)?.args.input_dir)
-      .toBe("/tenant/uploads/upload-v5-fixture/input");
+    await expect.poll(() => runtime.previewPayloads.filter((payload) => payload.pipeline === "lux-depth-v5").at(-1)?.args)
+      .toMatchObject({ input_dir: stagedInput, output_dir: outputDirectory });
     await expect(page.locator("#stagedUploadFilesInput")).toHaveValue("");
     await expect(page.locator("#stagedUploadFolderInput")).toHaveValue("");
     expect(runtime.jobSubmissions).toBe(0);
@@ -2879,6 +2903,157 @@ test('@portal-browser module path guidance follows workflow changes and preserve
   expect(runtime.jobSubmissions).toBe(0);
 });
 
+test('@portal-browser V6 allocates a fresh destination for each committed input and ignores older replies', async ({ page }) => {
+  const firstInput = '/tenant/input/first-scene';
+  const secondInput = '/tenant/input/second-scene';
+  let releaseFirst;
+  const firstAllocation = new Promise(resolve => { releaseFirst = resolve; });
+  const runtime = await installHydratedPortalRoutes(page, {
+    outputDirectoryResponse: ({ input_dir }) => input_dir === firstInput ? firstAllocation : undefined,
+  });
+  try {
+    await gotoHydratedPortal(page, '/portal?view=build');
+    await page.locator('#pipelineSelect').selectOption('lux-depth-v6');
+    await page.locator('#buildStepTab2').click();
+    const input = page.locator('#inputDir');
+    const output = page.locator('#outputDir');
+    const committedInput = await input.inputValue();
+    await input.fill('/tenant/input/first');
+    await input.fill(firstInput);
+    const previewCount = runtime.previewPayloads.length;
+    await output.dispatchEvent('change');
+    await expect.poll(() => runtime.previewPayloads.length).toBeGreaterThan(previewCount);
+    expect(runtime.previewPayloads.at(-1)?.args.input_dir).toBe(committedInput);
+    expect(runtime.outputDirectoryRequests).toEqual([]);
+    const requestSent = page.waitForRequest(request => new URL(request.url()).pathname === '/v1/portal/output-directories');
+    await input.blur();
+    const requestHeaders = (await requestSent).headers();
+    expect(requestHeaders['x-csrf-token']).toBe('hydrated-ux-csrf');
+    expect(requestHeaders['x-api-key']).toBeUndefined();
+    await expect.poll(() => runtime.outputDirectoryRequests).toEqual([
+      { pipeline: 'lux-depth-v6', input_dir: firstInput, request_id: expect.stringMatching(/^[a-f0-9-]{36}$/) },
+    ]);
+    await expect(output).toHaveValue('');
+    await expect(page.locator('#outputDirStatus')).toContainText('Creating a fresh output directory');
+    await page.locator('#buildStepTab4').click();
+    await expect(page.locator('#runJobBtn')).toBeDisabled();
+
+    await page.locator('#buildStepTab2').click();
+    await input.fill(secondInput);
+    await input.blur();
+    await expect.poll(() => runtime.outputDirectoryRequests).toHaveLength(2);
+    const [firstRequest, secondRequest] = runtime.outputDirectoryRequests;
+    expect(secondRequest).toEqual({
+      pipeline: 'lux-depth-v6', input_dir: secondInput, request_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
+    });
+    expect(firstRequest.request_id).not.toBe(secondRequest.request_id);
+    const secondOutput = allocatedOutputDirectory(secondRequest);
+    await expect(output).toHaveValue(secondOutput);
+    const olderResponse = page.waitForResponse(response => {
+      const request = response.request();
+      return new URL(response.url()).pathname === '/v1/portal/output-directories'
+        && request.postDataJSON()?.request_id === firstRequest.request_id;
+    });
+    releaseFirst();
+    await (await olderResponse).finished();
+    await page.locator('#buildStepTab4').click();
+    await expect(page.locator('#runJobBtn')).toBeEnabled();
+    await expect.poll(() => runtime.previewPayloads.filter(({ pipeline }) => pipeline === 'lux-depth-v6').at(-1)?.args)
+      .toMatchObject({ input_dir: secondInput, output_dir: secondOutput });
+    await page.locator('#runJobBtn').click();
+    await expect.poll(() => runtime.submittedPayloads).toMatchObject([
+      { pipeline: 'lux-depth-v6', args: { input_dir: secondInput, output_dir: secondOutput } },
+    ]);
+  } finally {
+    releaseFirst();
+  }
+});
+
+test('@portal-browser switching pipelines replaces an in-flight output allocation for the same source', async ({ page }) => {
+  const inputDir = '/tenant/input/pipeline-switch';
+  let releaseFirst;
+  const firstAllocation = new Promise(resolve => { releaseFirst = resolve; });
+  const runtime = await installHydratedPortalRoutes(page, {
+    outputDirectoryResponse: ({ pipeline }) => pipeline === 'lux-depth-v6' ? firstAllocation : undefined,
+  });
+  try {
+    await gotoHydratedPortal(page, '/portal?view=build');
+    const pipeline = page.locator('#pipelineSelect');
+    await pipeline.selectOption('lux-depth-v6');
+    await page.locator('#buildStepTab2').click();
+    const input = page.locator('#inputDir');
+    const output = page.locator('#outputDir');
+    await input.fill(inputDir);
+    await input.blur();
+    await expect.poll(() => runtime.outputDirectoryRequests).toHaveLength(1);
+    await expect(output).toHaveValue('');
+
+    await pipeline.selectOption('lux-depth-v5');
+    await expect.poll(() => runtime.outputDirectoryRequests).toHaveLength(2);
+    const [firstRequest, secondRequest] = runtime.outputDirectoryRequests;
+    expect(secondRequest).toMatchObject({ pipeline: 'lux-depth-v5', input_dir: inputDir });
+    expect(secondRequest.request_id).not.toBe(firstRequest.request_id);
+    const newOutput = allocatedOutputDirectory(secondRequest);
+    await expect(output).toHaveValue(newOutput);
+
+    const olderResponse = page.waitForResponse(response => {
+      const request = response.request();
+      return new URL(response.url()).pathname === '/v1/portal/output-directories'
+        && request.postDataJSON()?.request_id === firstRequest.request_id;
+    });
+    releaseFirst();
+    await (await olderResponse).finished();
+    await expect(input).toHaveValue(inputDir);
+    await expect(output).toHaveValue(newOutput);
+    await expect.poll(() => runtime.previewPayloads.filter(({ pipeline }) => pipeline === 'lux-depth-v5').at(-1)?.args)
+      .toMatchObject({ input_dir: inputDir, output_dir: newOutput });
+    expect(runtime.jobSubmissions).toBe(0);
+  } finally {
+    releaseFirst();
+  }
+});
+
+test('@portal-browser V6 output allocation can retry and honors an approved override', async ({ page }) => {
+  let responseCount = 0;
+  let releaseRetry;
+  const retryAllocation = new Promise(resolve => { releaseRetry = resolve; });
+  const runtime = await installHydratedPortalRoutes(page, {
+    outputDirectoryResponse: () => ++responseCount > 1 ? retryAllocation : {
+      status: 503,
+      payload: { success: false, data: null, error: { code: 'SERVICE_UNAVAILABLE', message: 'Output storage unavailable.' } },
+    },
+  });
+  try {
+    await gotoHydratedPortal(page, '/portal?view=build');
+    await page.locator('#pipelineSelect').selectOption('lux-depth-v6');
+    await page.locator('#buildStepTab2').click();
+    await page.locator('#inputDir').fill('/tenant/input/storage-recovery');
+    await page.locator('#inputDir').blur();
+    await expect(page.locator('#outputDirStatus')).toContainText('Could not create an output directory');
+    await expect(page.locator('#outputDir')).toHaveValue('');
+    await page.locator('#buildStepTab4').click();
+    await expect(page.locator('#runJobBtn')).toBeDisabled();
+    expect(runtime.jobSubmissions).toBe(0);
+    await page.locator('#buildStepTab2').click();
+    await page.locator('[data-ui="output-directory-retry"]').click();
+    await expect.poll(() => runtime.outputDirectoryRequests).toHaveLength(2);
+    expect(runtime.outputDirectoryRequests[1]).toEqual(runtime.outputDirectoryRequests[0]);
+    await page.locator('#outputDir').fill('/tenant/outputs/operator-approved');
+    await page.locator('#outputDir').blur();
+    const retryResponse = page.waitForResponse(response => response.ok()
+      && new URL(response.url()).pathname === '/v1/portal/output-directories');
+    releaseRetry();
+    await (await retryResponse).finished();
+    await expect(page.locator('#outputDir')).toHaveValue('/tenant/outputs/operator-approved');
+    await page.locator('#buildStepTab4').click();
+    await expect(page.locator('#runJobBtn')).toBeEnabled();
+    await expect.poll(() => runtime.previewPayloads.filter(({ pipeline }) => pipeline === 'lux-depth-v6').at(-1)?.args.output_dir)
+      .toBe('/tenant/outputs/operator-approved');
+  } finally {
+    releaseRetry();
+  }
+});
+
 for (const width of [390, 1440]) {
   test(`@portal-browser module path guidance survives denied paths and staged-upload recovery at ${width}px`, async ({ page }, testInfo) => {
     const stagedInput = '/tenant/uploads/batch-photography/input';
@@ -2886,7 +3061,9 @@ for (const width of [390, 1440]) {
     const runtime = await installHydratedPortalRoutes(page, {
       stagedUploads: true,
       previewHttpErrorForPayload: ({ args }) => {
-        const field = args.input_dir !== stagedInput ? 'input_dir' : args.output_dir !== approvedOutput ? 'output_dir' : null;
+        const allocatedOutput = runtime.outputDirectoryRequests[0] && allocatedOutputDirectory(runtime.outputDirectoryRequests[0]);
+        const outputApproved = args.output_dir === approvedOutput || (allocatedOutput && args.output_dir === allocatedOutput);
+        const field = args.input_dir !== stagedInput ? 'input_dir' : outputApproved ? null : 'output_dir';
         return field ? { status: 403, payload: { schema: 'tp.orchestrator.error.v1', success: false, data: null,
           error: { code: 'FORBIDDEN', message: 'tenant admission failed', details: { field, reason: 'tenant_path_outside_workspace' } }
         } } : null;
@@ -2900,11 +3077,14 @@ for (const width of [390, 1440]) {
     await expect(page.locator('#inputDirStatus')).toContainText('path authorized for this workspace');
     await expect(page.locator('#inputDirGuidance')).toContainText('Choose files or Choose folder');
     await expect(page.locator('#outputDirGuidance')).toContainText('source');
-    const originalOutput = await page.locator('#outputDir').inputValue();
     await page.locator('#stagedUploadFilesInput').setInputFiles({ name: 'photo.tif', mimeType: 'image/tiff', buffer: Buffer.from('fixture') });
     await expect(page.locator('#inputDir')).toHaveValue(stagedInput);
-    await expect(page.locator('#outputDir')).toHaveValue(originalOutput);
+    await expect.poll(() => runtime.outputDirectoryRequests).toHaveLength(1);
+    await expect(page.locator('#outputDir')).toHaveValue(allocatedOutputDirectory(runtime.outputDirectoryRequests[0]));
     await expect(page.locator('#inputDir')).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#outputDir')).not.toHaveAttribute('aria-invalid', 'true');
+    await page.locator('#outputDir').fill('/other-tenant/output');
+    await page.locator('#outputDir').blur();
     await expect(page.locator('#outputDir')).toHaveAttribute('aria-invalid', 'true');
     await expect(page.locator('#outputDirGuidance')).toBeVisible();
     await expect(page.locator('#outputDirStatus')).toContainText('path authorized for this workspace');
@@ -2959,6 +3139,9 @@ for (const [pipeline, workflow] of [['lux-depth-v5'], ['lux-depth-v6'], ['lux-de
     await page.locator('#stagedUploadFilesInput').setInputFiles({ name: 'photo.tif', mimeType: 'image/tiff', buffer: Buffer.from('fixture1') });
     await expect.poll(() => runtime.uploadBodies.length).toBe(1);
     await expect(page.locator('#inputDir')).toHaveValue('/tenant/uploads/batch-photography/input');
+    await expect.poll(() => runtime.outputDirectoryRequests).toHaveLength(1);
+    const firstOutput = allocatedOutputDirectory(runtime.outputDirectoryRequests[0]);
+    await expect(page.locator('#outputDir')).toHaveValue(firstOutput);
     expect(runtime.uploadBodies[0]).toContain('photo.tif');
     // Use the browser File API to preserve the directory picker relative path.
     // Selection traversals remain governed by the shared upload normalizer.
@@ -2974,7 +3157,14 @@ for (const [pipeline, workflow] of [['lux-depth-v5'], ['lux-depth-v6'], ['lux-de
     expect(runtime.uploadBodies[1]).toContain('scene/other.tif');
     expect(runtime.uploadBodies[1]).toContain('tp.portal.upload_manifest.v1');
     await expect(page.locator('#stagedUploadError')).toBeEmpty();
-    await expect.poll(() => runtime.previewPayloads.filter((payload) => payload.pipeline === pipeline).at(-1)?.args.input_dir).toBe('/tenant/uploads/batch-photography/input');
+    const secondInput = '/tenant/uploads/batch-photography-2/input';
+    await expect(page.locator('#inputDir')).toHaveValue(secondInput);
+    await expect.poll(() => runtime.outputDirectoryRequests).toHaveLength(2);
+    const secondOutput = allocatedOutputDirectory(runtime.outputDirectoryRequests[1]);
+    expect(secondOutput).not.toBe(firstOutput);
+    await expect(page.locator('#outputDir')).toHaveValue(secondOutput);
+    await expect.poll(() => runtime.previewPayloads.filter((payload) => payload.pipeline === pipeline).at(-1)?.args)
+      .toMatchObject({ input_dir: secondInput, output_dir: secondOutput });
   });
 }
 
@@ -5250,7 +5440,7 @@ test('@portal-browser a lost submission response reconciles one accepted run wit
 
 test('@portal-browser canceling transfer reconciles staging and requires explicit path acceptance', async ({ page }) => {
   const scope = { schema: 'tp.portal.recovery_context.v1', tenantId: 'tenant-fixture', ownerId: 'a'.repeat(64) };
-  await installHydratedPortalRoutes(page, { stagedUploads: true, uploadReceipts: true, recoveryContext: scope });
+  const runtime = await installHydratedPortalRoutes(page, { stagedUploads: true, uploadReceipts: true, recoveryContext: scope });
   let posts = 0, requestId = '', releasePost;
   const postGate = new Promise(resolve => { releasePost = resolve; });
   const receipt = { batch_id: 'upload-canceled-fixture', input_dir: '/tenant/uploads/canceled-fixture/input',
@@ -5274,8 +5464,13 @@ test('@portal-browser canceling transfer reconciles staging and requires explici
   await page.locator('[data-ui="upload-recovery-cancel"]').click();
   await expect(page.locator('[data-ui="upload-recovery-accept"]')).toBeVisible();
   await expect(page.locator('#inputDir')).toHaveValue(beforeInput);
+  await expect(page.locator('#outputDir')).toHaveValue(beforeOutput);
+  expect(runtime.outputDirectoryRequests).toEqual([]);
   await page.locator('[data-ui="upload-recovery-accept"]').click();
   await expect(page.locator('#inputDir')).toHaveValue(receipt.input_dir);
-  await expect(page.locator('#outputDir')).toHaveValue(beforeOutput);
+  await expect.poll(() => runtime.outputDirectoryRequests).toMatchObject([
+    { pipeline: 'lux-depth-v3', input_dir: receipt.input_dir, request_id: expect.any(String) },
+  ]);
+  await expect(page.locator('#outputDir')).toHaveValue(allocatedOutputDirectory(runtime.outputDirectoryRequests[0]));
   expect(posts).toBe(1); releasePost();
 });

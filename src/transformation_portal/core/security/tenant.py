@@ -250,8 +250,8 @@ class TenantManager:
         """List all tenant IDs."""
         return list(self._tenants.keys())
 
+    @staticmethod
     def enforce_tenant_access(
-        self,
         tenant: TenantContext,
         path: Path,
     ) -> None:

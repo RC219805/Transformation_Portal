@@ -13,10 +13,12 @@ import logging
 import os
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Tuple
 from urllib.parse import parse_qs, urlparse
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -312,6 +314,127 @@ def test_portal_bootstrap_and_v1_echo_traceparent_header(client: TestClient) -> 
     assert bootstrap_response.headers["traceparent"] == traceparent
     assert metadata_response.status_code == 200
     assert metadata_response.headers["traceparent"] == traceparent
+
+
+def test_portal_output_directory_is_created_and_request_bound(client, monkeypatch, tmp_path):
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    other = tmp_path / "other"
+    other.mkdir()
+    output_root = tmp_path / "write"
+    output_root.mkdir()
+    monkeypatch.setattr(orchestrator_app, "ALLOWED_INPUT_ROOTS", [tmp_path])
+    monkeypatch.setattr(orchestrator_app, "ALLOWED_OUTPUT_ROOTS", [output_root])
+    route = "/v1/portal/output-directories"
+    request_id = str(uuid4())
+    payload = {"pipeline": "lux-depth-v6", "input_dir": str(input_dir), "request_id": request_id}
+
+    first = client.post(route, json=payload)
+    expected_output = output_root / "outputs" / request_id / "lux-depth-v6"
+    assert first.status_code == 200
+    assert first.json() == {
+        "schema": "tp.orchestrator.output_directory.v1",
+        "success": True,
+        "data": {"output_dir": str(expected_output)},
+        "error": None,
+    }
+    assert expected_output.is_dir()
+    assert not list(expected_output.iterdir())
+    materialized_file = expected_output / "retained-file.txt"
+    materialized_file.write_text("preserve", encoding="utf-8")
+
+    assert client.post(route, json=payload).json() == first.json()
+    assert materialized_file.read_text(encoding="utf-8") == "preserve"
+    for changed_payload in ({"input_dir": str(other)}, {"pipeline": "lux-depth-v5"}):
+        conflict = client.post(route, json={**payload, **changed_payload})
+        assert conflict.status_code == 409
+        assert conflict.json()["error"]["details"]["reason"] == "output_directory_request_conflict"
+    assert not (expected_output.parent / "lux-depth-v5").exists()
+
+    second = client.post(route, json={**payload, "request_id": str(uuid4())})
+    assert second.status_code == 200
+    actual_second_path = Path(second.json()["data"]["output_dir"])
+    assert actual_second_path != expected_output
+    assert actual_second_path.is_dir()
+
+
+def test_portal_output_directory_reuses_allocation_for_repo_local_shorthand(client, monkeypatch, tmp_path):
+    relative_input = "tests/fixtures/archive_small/archive_root"
+    monkeypatch.setattr(orchestrator_app, "ALLOWED_INPUT_ROOTS", [orchestrator_app.REPO_ROOT])
+    monkeypatch.setattr(orchestrator_app, "ALLOWED_OUTPUT_ROOTS", [tmp_path])
+    route = "/v1/portal/output-directories"
+    request_id = str(uuid4())
+    payload = {"pipeline": "lux-depth-v3", "input_dir": f"/{relative_input}", "request_id": request_id}
+
+    first = client.post(route, json=payload)
+    assert first.status_code == 200
+    expected_output = tmp_path / "outputs" / request_id / "lux-depth-v3"
+    assert first.json()["data"]["output_dir"] == str(expected_output)
+    assert expected_output.is_dir()
+
+    retry = client.post(route, json={**payload, "input_dir": str(orchestrator_app.REPO_ROOT / relative_input)})
+    assert retry.status_code == 200
+    assert retry.json() == first.json()
+
+
+def test_concurrent_output_directory_allocation_binds_one_intent(client, monkeypatch, tmp_path):
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    monkeypatch.setattr(orchestrator_app, "ALLOWED_INPUT_ROOTS", [tmp_path])
+    monkeypatch.setattr(orchestrator_app, "ALLOWED_OUTPUT_ROOTS", [tmp_path])
+    request_id = str(uuid4())
+
+    def allocate(pipeline):
+        return client.post(
+            "/v1/portal/output-directories",
+            json={"pipeline": pipeline, "input_dir": str(input_dir), "request_id": request_id},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(allocate, ("lux-depth-v5", "lux-depth-v6")))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    accepted = next(response for response in responses if response.status_code == 200)
+    output = Path(accepted.json()["data"]["output_dir"])
+    assert [entry for entry in output.parent.iterdir() if entry.is_dir()] == [output]
+
+
+@pytest.mark.parametrize("configured_key,status", [("contract-secret", 401), ("", 503)])
+def test_portal_output_directory_requires_api_auth_even_with_job_auth_disabled(monkeypatch, tmp_path, configured_key, status):
+    monkeypatch.setattr(orchestrator_app, "API_KEY_SECRET", configured_key)
+    monkeypatch.setattr(orchestrator_app, "ENFORCE_JOB_API_KEY", False)
+    monkeypatch.setattr(orchestrator_app, "ALLOWED_INPUT_ROOTS", [tmp_path])
+    monkeypatch.setattr(orchestrator_app, "ALLOWED_OUTPUT_ROOTS", [tmp_path])
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+
+    with TestClient(orchestrator_app.app) as anonymous:
+        response = anonymous.post(
+            "/v1/portal/output-directories",
+            json={"pipeline": "lux-depth-v3", "input_dir": str(input_dir), "request_id": str(uuid4())},
+        )
+    assert response.status_code == status
+    assert not (tmp_path / "outputs").exists()
+
+
+def test_portal_output_directory_rejects_missing_input_and_staging_overlap(client, monkeypatch, tmp_path):
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    monkeypatch.setattr(orchestrator_app, "ALLOWED_INPUT_ROOTS", [tmp_path])
+    monkeypatch.setattr(orchestrator_app, "ALLOWED_OUTPUT_ROOTS", [tmp_path])
+    monkeypatch.setattr(orchestrator_app, "PORTAL_UPLOAD_ROOT", tmp_path / "outputs")
+    route = "/v1/portal/output-directories"
+    payload = {"pipeline": "lux-depth-v3", "input_dir": str(input_dir), "request_id": str(uuid4())}
+
+    missing = client.post(route, json={**payload, "input_dir": str(tmp_path / "missing")})
+    assert missing.status_code == 400
+    assert missing.json()["error"]["details"]["field"] == "input_dir"
+    overlap = client.post(route, json=payload)
+    assert overlap.status_code == 400
+    assert overlap.json()["error"]["details"]["field"] == "output_dir"
+    invalid = client.post(route, json={**payload, "request_id": "0" * 36})
+    assert invalid.status_code == 400
+    assert invalid.json()["error"]["details"]["reason"] == "request_validation_failed"
+    assert not (tmp_path / "outputs").exists()
 
 
 def test_staged_upload_route_requires_api_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

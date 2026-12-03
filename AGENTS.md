@@ -168,9 +168,10 @@ actionable; use the linked docs and `Makefile` for exhaustive inventories.
   when bootstrap or session authentication is unavailable.
   Portal paths are server-side authority: relative UI examples grant no access.
   In tenant mode, photographic data stays within that tenant's workspace or CAS;
-  shared runtime paths are server-owned exceptions. Staged uploads replace only
-  the input path; choose a separately authorized writable output, preferably a
-  fresh directory. Unified, V5, and V6 photography outputs must remain separate
+  shared runtime paths are server-owned exceptions. Managed Build allocates a
+  fresh authorized output when a new input is committed or a staged upload is
+  accepted, with an explicit destination available as a fallback. Unified, V5,
+  and V6 photography outputs must remain separate
   from sources and manifest directories. Preview gates dispatch, but admission
   and workers revalidate.
   Managed Unified, V5, and V6 preview/admission inspect authorized image headers.

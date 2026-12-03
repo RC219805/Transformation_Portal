@@ -20,6 +20,7 @@ SchemaName = Literal[
     "tp.orchestrator.job_submission.v1",
     "tp.orchestrator.job_status.v1",
     "tp.orchestrator.jobs.v1",
+    "tp.orchestrator.output_directory.v1",
     "tp.orchestrator.portal_event.v1",
     "tp.orchestrator.portal_rum.v1",
     "tp.orchestrator.portal_rum_ingest.v1",

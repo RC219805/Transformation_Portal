@@ -11,6 +11,7 @@ import json
 import time
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -90,6 +91,66 @@ def test_pilot_tenant_mode_requires_authenticated_actor_for_config_preview(monke
         "field": "x-tp-tenant-id",
         "reason": "authenticated_actor_required",
     }
+
+
+def test_pilot_output_allocation_requires_signed_input_and_output_authority(monkeypatch, tmp_path):
+    workspace_root = tmp_path / "workspaces"
+    tenant = workspace_root / "tenant_a"
+    input_dir = tenant / "uploads" / "batch" / "input"
+    unrelated = workspace_root / "tenant_b"
+    input_dir.mkdir(parents=True)
+    unrelated.mkdir()
+    monkeypatch.setattr(orchestrator_app, "PILOT_CONTROL_PLANE_ENABLED", True)
+    monkeypatch.setattr(orchestrator_app, "PILOT_TENANT_WORKSPACE_ROOT", workspace_root)
+    monkeypatch.setattr(orchestrator_app, "PILOT_TENANT_CAS_ROOT", tmp_path / "cas")
+    monkeypatch.setattr(orchestrator_app, "PILOT_ALLOWED_PIPELINES", {"lux-depth-v6"})
+    monkeypatch.setattr(orchestrator_app, "ALLOWED_INPUT_ROOTS", [workspace_root])
+    monkeypatch.setattr(orchestrator_app, "ALLOWED_OUTPUT_ROOTS", [workspace_root])
+    monkeypatch.setattr(orchestrator_app, "PORTAL_UPLOAD_ROOT", tenant / "uploads")
+    monkeypatch.setattr(orchestrator_app, "_record_pilot_audit", _audit_noop)
+    route = "/v1/portal/output-directories"
+    request_id = str(uuid4())
+    payload = {"pipeline": "lux-depth-v6", "input_dir": str(input_dir), "request_id": request_id}
+    headers = _identity_headers("POST", route)
+    output_root = tenant / "outputs"
+
+    with TestClient(orchestrator_app.app, headers={"x-api-key": "contract-secret"}) as client:
+        anonymous = client.post(route, json=payload)
+        denied = client.post(route, json={**payload, "input_dir": str(unrelated)}, headers=headers)
+        pipeline_denied = client.post(route, json={**payload, "pipeline": "lux-depth-v5"}, headers=headers)
+        assert anonymous.status_code == 401
+        assert denied.status_code == 403
+        assert denied.json()["error"]["details"]["reason"] == "tenant_path_outside_workspace"
+        assert pipeline_denied.status_code == 403
+        assert pipeline_denied.json()["error"]["details"]["reason"] == "pipeline_not_allowed"
+        assert not output_root.exists()
+        assert not (tmp_path / "cas").exists()
+
+        output_root.symlink_to(unrelated, target_is_directory=True)
+        symlink_denied = client.post(route, json=payload, headers=headers)
+        assert symlink_denied.status_code == 400
+        assert not list(unrelated.iterdir())
+        output_root.unlink()
+
+        allocate = orchestrator_app.allocate_output_directory
+
+        def replace_root_before_create(*args, **kwargs):
+            output_root.symlink_to(unrelated, target_is_directory=True)
+            allocate(*args, **kwargs)
+
+        with monkeypatch.context() as race:
+            race.setattr(orchestrator_app, "allocate_output_directory", replace_root_before_create)
+            race_denied = client.post(route, json=payload, headers=headers)
+        assert race_denied.status_code == 503
+        assert not list(unrelated.iterdir())
+        output_root.unlink()
+
+        success = client.post(route, json=payload, headers=headers)
+        assert success.status_code == 200
+        output = output_root / request_id / "lux-depth-v6"
+        assert success.json()["data"] == {"output_dir": str(output)}
+        assert output.is_dir()
+        assert not output.is_relative_to(input_dir.parent.parent)
 
 
 def test_pilot_tenant_mode_filters_job_namespace(monkeypatch: pytest.MonkeyPatch) -> None:

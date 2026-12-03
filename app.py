@@ -75,6 +75,7 @@ from transformation_portal.api.v1 import (
     UploadStagingEnvelope,
 )
 from transformation_portal.api.v1.jobs import JobSubmissionData, JobSubmissionEnvelope
+from transformation_portal.api.v1.output_directories import OutputDirectoryEnvelope, OutputDirectoryRequest
 from transformation_portal.api.v1.uploads import UploadReceiptData, UploadReceiptEnvelope
 from transformation_portal.core.security.frontdoor_identity import (
     ACTOR_ASSERTION_HEADER,
@@ -180,6 +181,7 @@ from transformation_portal.portal.job_artifacts import (
     InvalidArtifactPathError,
     JobRunMetadata,
 )
+from transformation_portal.portal.output_directories import OutputDirectoryConflict, allocate_output_directory
 from transformation_portal.portal.photographic_review_access import AppReviewAccess, forget_review_for_job
 from transformation_portal.portal.readiness_redaction import (
     DA3_CANARY_RUNTIME_NOTE_PREFIX,
@@ -330,6 +332,7 @@ def _portal_fastvlm_captioning_enabled(actor: Optional[Mapping[str, Any]] = None
 
 
 REPO_ROOT = Path(__file__).resolve().parent
+PORTAL_OUTPUT_DIRECTORY_ROUTE = "/v1/portal/output-directories"
 PORTAL_VIDEO_ASSET_NAME = "dna-portal-video-2.mp4"
 PORTAL_VIDEO_PATH = REPO_ROOT / "public" / "video" / PORTAL_VIDEO_ASSET_NAME
 
@@ -1543,7 +1546,6 @@ async def _pilot_enforce_request_paths(
     args = payload.get("args")
     if not isinstance(args, Mapping):
         return None
-    guard = _pilot_tenant_fs_guard(tenant)
     runtime_roots = {
         "sam2_checkpoint_path": MANAGED_SAM2_TRUSTED_ROOTS,
         "fastvlm_python_executable": [default_fastvlm_runtime_root()],
@@ -1612,7 +1614,7 @@ async def _pilot_enforce_request_paths(
                     # Keep the admitted lexical path for tenant validation;
                     # passing only its target would erase namespace escapes.
                     if not any(resolved.is_relative_to(resolve_rejecting_symlink_loops(shared)) for shared in shared_roots):
-                        guard.enforce_path(path)
+                        TenantManager.enforce_tenant_access(tenant, path)
                     break
                 else:
                     raise TenantError("tenant path outside authorized roots")
@@ -7038,6 +7040,7 @@ def _is_protected_api_key_endpoint(path: str) -> bool:
         "/v1/config-metadata",
         "/v1/config-preview",
         "/v1/portal/events",
+        PORTAL_OUTPUT_DIRECTORY_ROUTE,
         "/v1/portal/rum",
         "/v1/uploads/staging",
     }
@@ -9677,7 +9680,8 @@ async def security_layer(
             response.headers.setdefault("traceparent", request.state.trace_context.traceparent)
         return response
 
-    if _is_protected_api_key_endpoint(request.url.path) and _job_api_key_enforced():
+    requires_configured_key = request.url.path.rstrip("/") == PORTAL_OUTPUT_DIRECTORY_ROUTE
+    if _is_protected_api_key_endpoint(request.url.path) and (_job_api_key_enforced() or requires_configured_key):
         if not API_KEY_SECRET:
             response = _error_response(
                 503,
@@ -10113,6 +10117,105 @@ async def config_preview(request: Request, payload: Dict[str, Any]) -> JSONRespo
             data=preview,
             error=None,
         )
+    )
+
+
+def _portal_allocation_output_path(payload: OutputDirectoryRequest, tenant: Optional[TenantContext]) -> Path:
+    if not ALLOWED_OUTPUT_ROOTS:
+        raise ValueError("Output allocation requires an authorized root")
+    if tenant is not None:
+        root = resolve_rejecting_symlink_loops(tenant.workspace_root) / tenant.tenant_id / "outputs"
+    else:
+        root = REPO_ROOT / "output"
+        if not any(root.is_relative_to(allowed) for allowed in ALLOWED_OUTPUT_ROOTS):
+            root = ALLOWED_OUTPUT_ROOTS[0] / "outputs"
+    return root / payload.request_id / payload.pipeline
+
+
+@app.post(PORTAL_OUTPUT_DIRECTORY_ROUTE, response_model=OutputDirectoryEnvelope)
+async def create_portal_output_directory(request: Request, payload: OutputDirectoryRequest) -> JSONResponse:
+    """Allocate one server-owned output folder for the accepted input."""
+    action = "output_directory_allocate"
+    tenant, denied = await _pilot_tenant_from_request(request, action=action, materialize=False)
+    if denied is not None:
+        return denied
+    if payload.pipeline not in ALLOWED_PIPELINES:
+        return _error_response(
+            400,
+            code="INVALID_ARGUMENT",
+            message="unsupported pipeline",
+            details={"field": "pipeline", "reason": "unsupported_pipeline"},
+        )
+    denied = await _pilot_enforce_pipeline(
+        tenant, pipeline=payload.pipeline, action=action, request=request, materialize=False
+    )
+    if denied is not None:
+        return denied
+    denied = await _pilot_enforce_request_paths(
+        tenant, {"args": {"input_dir": payload.input_dir}}, action=action, request=request
+    )
+    if denied is not None:
+        return denied
+    input_args, _, path_errors = _normalize_operator_payload_paths(payload.pipeline, {"input_dir": payload.input_dir})
+    input_dir = None if path_errors else _trusted_existing_dir(input_args["input_dir"], ALLOWED_INPUT_ROOTS)
+    if input_dir is None:
+        return _error_response(
+            400,
+            code="INVALID_ARGUMENT",
+            message="choose an existing authorized input directory",
+            details={"field": "input_dir", "reason": "input_dir_required"},
+        )
+    try:
+        output_dir = _portal_allocation_output_path(payload, tenant)
+        staged_root = _resolve_untrusted_request_path(str(PORTAL_UPLOAD_ROOT))
+        trusted_output_dir = _trusted_creatable_dir(str(output_dir), ALLOWED_OUTPUT_ROOTS)
+        if (
+            trusted_output_dir is None
+            or trusted_output_dir != output_dir
+            or any(output_dir.is_relative_to(root) or root.is_relative_to(output_dir) for root in (input_dir, staged_root))
+        ):
+            raise ValueError("Output must be a separate authorized directory")
+        if tenant is not None:
+            TenantManager.enforce_tenant_access(tenant, input_dir)
+            TenantManager.enforce_tenant_access(tenant, output_dir)
+    except (OSError, ValueError, RuntimeError):
+        return _error_response(
+            400,
+            code="INVALID_ARGUMENT",
+            message="no separate authorized output directory is available for this input",
+            details={"field": "output_dir", "reason": "output_dir_unwritable"},
+        )
+    actor = _portal_actor_from_request(request)
+    owner = verified_actor_owner(tenant.tenant_id, actor) if tenant is not None else "direct"
+    denied = await _record_pilot_audit(
+        action=action,
+        decision="authorized",
+        tenant_id=tenant.tenant_id if tenant else None,
+        actor=actor,
+        request=request,
+        details={"pipeline": payload.pipeline},
+    )
+    if denied is not None:
+        return denied
+    try:
+        await asyncio.to_thread(allocate_output_directory, trusted_output_dir, input_dir=input_dir, owner=owner)
+    except OutputDirectoryConflict:
+        return _error_response(
+            409,
+            code="CONFLICT",
+            message="output directory request ID already belongs to another allocation",
+            details={"field": "request_id", "reason": "output_directory_request_conflict"},
+        )
+    except (OSError, ArtifactStoreError):
+        return _error_response(
+            503,
+            code="SERVICE_UNAVAILABLE",
+            message="could not allocate the output directory",
+            details={"field": "output_dir", "reason": "output_directory_unavailable"},
+            retriable=True,
+        )
+    return JSONResponse(
+        _api_envelope("tp.orchestrator.output_directory.v1", success=True, data={"output_dir": str(trusted_output_dir)})
     )
 
 

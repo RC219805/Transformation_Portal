@@ -68,6 +68,7 @@ const TRANSIENT_DRAFT_PERSIST_DEBOUNCE_MS = 200;
 const DEFERRED_REVIEW_SURFACE_RETRY_WINDOW_MS = 30000;
 const DEFERRED_SURFACE_RETRY_WINDOW_MS = 30000;
 const DEFERRED_SURFACE_REGISTRY = Object.freeze({
+    outputDirectory: { datasetKey: 'outputDirectoryJsUrl', factoryName: 'createDeferredOutputDirectoryApi' },
     recovery: { datasetKey: 'clientRecoveryJsUrl', factoryName: 'createDeferredClientRecoveryApi' },
     operate: { datasetKey: 'operateSurfaceJsUrl', factoryName: 'createDeferredOperateSurfaceApi' },
     build: { datasetKey: 'buildSurfaceJsUrl', factoryName: 'createDeferredBuildSurfaceApi' },
@@ -293,6 +294,7 @@ const els = {
 
     inputDir: _domId('inputDir'),
     outputDir: _domId('outputDir'),
+    retryOutputDir: _domId('retryOutputDir'),
     pathGuidance: {
         summary: _domId('pathGuidanceSummary'),
         input: _domId('inputDirGuidance'),
@@ -2231,6 +2233,9 @@ function _dispatchReadinessSnapshot(payload = null) {
         };
     }
 
+    const outputIssue = _buildOutputDirectoryIssue(currentPayload);
+    if (outputIssue) return { canRun: false, ...outputIssue };
+
     if (isLuxPipeline(currentPayload.pipeline)) {
         const preview = _currentPreviewForPayload(currentPayload);
         if (!preview || preview.status === 'loading') {
@@ -3110,19 +3115,19 @@ const BUILD_STEP_CONTENT = Object.freeze({
     ],
     photographyUnified: [
         { label: 'Configure', meta: 'Unified photography workflow.', title: '1. Choose Lux Depth Unified', summary: 'Choose complete photographic processing or inference with optional MaterialsV4 evidence. V3 remains the production baseline.' },
-        { label: 'Paths', meta: 'Upload photographs and choose a fresh output.', title: '2. Set photography paths', summary: 'Choose files or a folder, then select a new authorized destination.' },
+        { label: 'Paths', meta: 'Source photographs and destination.', title: '2. Set photography paths', summary: 'Choose a source and review its output path.' },
         { label: 'Outputs', meta: 'Workflow and photographic outputs.', title: '3. Configure Unified outputs', summary: 'Process includes grading and depth products. Infer accepts optional verified materials and companion manifests.' },
         { label: 'Dispatch', meta: 'Current workflow preview and readiness.', title: '4. Review and dispatch Unified', summary: 'A successful preview of this exact workflow and configuration is required before dispatch.' }
     ],
     photographyV6: [
         { label: 'Configure', meta: 'Grading and depth outputs.', title: '1. Choose LuxDepthV6', summary: 'Process source photographs through governed inference, grading, and depth reconstruction.' },
-        { label: 'Paths', meta: 'Upload photographs and choose a fresh output.', title: '2. Set photography paths', summary: 'Choose files or a folder, then select a new authorized destination.' },
+        { label: 'Paths', meta: 'Source photographs and destination.', title: '2. Set photography paths', summary: 'Choose a source and review its output path.' },
         { label: 'Outputs', meta: 'Inference, grade, render, and depth.', title: '3. Configure V6 outputs', summary: 'Set image interpretation and depth controls, then adjust the photographic grade and display rendering.' },
         { label: 'Dispatch', meta: 'Preview and server readiness.', title: '4. Review and dispatch V6', summary: 'A successful current preview and server readiness are required. TIFF, draft PNG, and depth outputs are included.' }
     ],
     photography: [
         { label: 'Configure', meta: 'Opt-in photography successor.', title: '1. Choose the photography successor', summary: 'LuxDepthV5 builds on V4. V3 remains the production baseline and rollback path.' },
-        { label: 'Paths', meta: 'Inputs and fresh output destination.', title: '2. Set photography paths', summary: 'Select the source images and a new destination for verified photography outputs.' },
+        { label: 'Paths', meta: 'Source photographs and destination.', title: '2. Set photography paths', summary: 'Choose a source and review its output path.' },
         { label: 'Outputs', meta: 'Color, quality, and optional evidence.', title: '3. Configure photography outputs', summary: 'Keep 518 as the default. Use 1008 only for explicit comparisons and verified manifests for optional inputs.' },
         { label: 'Dispatch', meta: 'Server readiness and preview.', title: '4. Review and dispatch photography', summary: 'Confirm the preview and server readiness before submitting the immutable photography plan.' }
     ],
@@ -5448,7 +5453,12 @@ function _syncStagedUploadUi() {
         }
     }
     if (els.stagedUploadSummary) {
-        _renderStagedUploadSummary(els.stagedUploadSummary, uploadState);
+        if (!uploadState.summary) els.stagedUploadSummary.replaceChildren();
+        else void _loadOutputDirectorySurface().then((api) => {
+            if (state.portalUi.stagedUpload !== uploadState) return;
+            if (api) api.renderUploadReceipt(els.stagedUploadSummary, uploadState, formatBytes, formatRelativeTime);
+            else els.stagedUploadSummary.textContent = uploadState.summary;
+        });
     }
     if (els.stagedUploadError) {
         els.stagedUploadError.textContent = String(uploadState.error || '');
@@ -5557,6 +5567,11 @@ function _applyPortalBootstrap(rawBootstrap, options = {}) {
     state.rum.bootstrapTraceparent = bootstrapTraceparent;
     state.rum.enabled = Boolean(state.auth.features.rumTelemetry);
     _setBootstrapStatus(nextStatus, options.reason || '', options.httpStatus || 0);
+    const allocation = state.portalUi.outputDirectory;
+    const owner = allocation && _isManagedAuthMode() && _transientDraftOwnerKey();
+    if (owner && (owner !== allocation.owner || (state.auth.recoveryContext && allocation.recoveryOwner !== state.auth.recoveryContext.ownerId))) {
+        state.portalUi.outputDirectory = null;
+    }
     if (!_rumTelemetryEnabled()) {
         state.rum.queuedSamples = [];
     }
@@ -5827,189 +5842,44 @@ function _handlePortalLogout() {
         .finally(() => { window.location.assign('/login'); });
 }
 
-function _normalizeStagedUploadRelativePath(file) {
-    if (!file || typeof file !== 'object') return '';
-    const rawRelativePath = typeof file.webkitRelativePath === 'string' && file.webkitRelativePath.trim()
-        ? file.webkitRelativePath
-        : String(file.name || '');
-    return rawRelativePath.replace(/\\/g, '/').replace(/^\/+/, '').trim();
+function _buildOutputDirectoryIssue(payload) {
+    const issue = _deferredSurfaceState.get('outputDirectory')?.api?.issue();
+    if (!_isManagedAuthMode()) return null;
+    if (els.inputDir && els.inputDir.value.trim() !== state.config.inputDir.trim()) {
+        return { tone: 'blocked', detail: 'Confirm the source folder.' };
+    }
+    return payload.args.output_dir ? null : issue || { tone: 'blocked', detail: 'Enter an approved output path to continue.' };
 }
 
-function _collectStagedUploadSelection(fileList) {
-    const entries = [];
-    let totalBytes = 0;
-    Array.from(fileList || []).forEach((file) => {
-        const relativePath = _normalizeStagedUploadRelativePath(file);
-        if (!relativePath) return;
-        const sizeBytes = Number(file && typeof file === 'object' ? file.size : 0) || 0;
-        totalBytes += Math.max(0, sizeBytes);
-        entries.push({
-            file,
-            relativePath,
-            sizeBytes,
-            name: String(file?.name || ''),
-        });
-    });
-    return { entries, totalBytes };
+function _commitBuildInputDirectory(inputDir) {
+    const changed = inputDir !== state.config.inputDir.trim();
+    _setBuildSurfacePathFieldValue('input_dir', inputDir);
+    if (changed && _isManagedAuthMode()) _allocateBuildOutputDirectory(inputDir);
+    _refreshBuildPaths();
 }
 
-function _stagedUploadToneClasses(tone = 'info') {
-    if (tone === 'blocked') {
-        return 'border-red-200 bg-red-50/90 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200';
-    }
-    if (tone === 'warning') {
-        return 'border-amber-200 bg-amber-50/90 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200';
-    }
-    if (tone === 'success') {
-        return 'border-emerald-200 bg-emerald-50/90 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200';
-    }
-    return 'border-slate-200 bg-white/90 text-slate-800 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-200';
+function _allocateBuildOutputDirectory(inputDir) {
+    _setBuildSurfacePathFieldValue('output_dir', '');
+    const request = state.portalUi.outputDirectory = {
+        config: state.config, pipeline: state.pipeline, inputDir, owner: _transientDraftOwnerKey(),
+        recoveryOwner: state.auth.recoveryContext?.ownerId,
+    };
+    if (inputDir && request.owner) void _loadOutputDirectorySurface().then((api) => api?.allocate(request));
 }
 
-function _appendStagedUploadFact(container, label, value, tone = 'neutral') {
-    if (!container || !String(value || '').trim()) return;
-    const card = document.createElement('div');
-    card.className = `rounded-lg border px-3 py-3 ${_stagedUploadToneClasses(
-        tone === 'blocked' ? 'blocked' : tone === 'warning' ? 'warning' : tone === 'success' ? 'success' : 'info'
-    )}`;
-
-    const heading = document.createElement('p');
-    heading.className = 'text-[10px] font-bold uppercase tracking-[0.18em]';
-    heading.textContent = label;
-    card.appendChild(heading);
-
-    const detail = document.createElement('p');
-    detail.className = 'mt-2 text-[12px] font-semibold leading-6';
-    detail.textContent = value;
-    card.appendChild(detail);
-
-    container.appendChild(card);
+function _loadOutputDirectorySurface() {
+    return loadDeferredSurface('outputDirectory', () => ({
+        state, els, owner: _transientDraftOwnerKey, fetchBodyWithTimeout, _buildAuthHeaders,
+        setOutput: (value) => _setBuildSurfacePathFieldValue('output_dir', value), refresh: _refreshBuildPaths,
+        loadRecovery: _loadClientRecoverySurface, stamp: _clientRecoveryOperationStamp,
+        uploadState: _setStagedUploadState, syncUpload: _syncStagedUploadUi, notify: createToast,
+    }));
 }
 
-function _renderStagedUploadSummary(container, uploadState) {
-    if (!container) return;
-    container.replaceChildren();
-
-    const summaryText = String(uploadState?.summary || '').trim();
-    if (!summaryText) return;
-
-    const receipt = uploadState?.receipt && typeof uploadState.receipt === 'object' ? uploadState.receipt : null;
-    const receiptSummary = receipt?.summary && typeof receipt.summary === 'object' ? receipt.summary : {};
-    const topLevelRoots = Array.isArray(receiptSummary.top_level_roots)
-        ? receiptSummary.top_level_roots.map((item) => String(item || '').trim()).filter(Boolean)
-        : [];
-    const warnings = Array.isArray(receiptSummary.warnings)
-        ? receiptSummary.warnings.map((item) => String(item || '').trim()).filter(Boolean)
-        : [];
-    const receivedAtMs = Number.isFinite(Number(receipt?.received_at_epoch_seconds))
-        ? Number(receipt.received_at_epoch_seconds) * 1000
-        : 0;
-
-    const shell = document.createElement('section');
-    shell.className = 'rounded-xl border border-slate-200 bg-slate-50/90 p-4 dark:border-slate-800 dark:bg-slate-950/40';
-
-    const header = document.createElement('div');
-    header.className = 'flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between';
-
-    const headerCopy = document.createElement('div');
-    const title = document.createElement('p');
-    title.className = 'text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400';
-    title.textContent = 'Upload receipt';
-    headerCopy.appendChild(title);
-
-    const summary = document.createElement('p');
-    summary.className = 'mt-2 text-[12px] font-semibold leading-6 text-slate-900 dark:text-white';
-    summary.textContent = summaryText;
-    headerCopy.appendChild(summary);
-    header.appendChild(headerCopy);
-
-    if (receipt?.batch_id) {
-        const badge = document.createElement('span');
-        badge.className = 'inline-flex items-center rounded-full border border-slate-300 bg-white px-3 py-1 text-[10px] font-mono uppercase tracking-[0.16em] text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300';
-        badge.textContent = receipt.batch_id;
-        header.appendChild(badge);
-    }
-
-    shell.appendChild(header);
-
-    const grid = document.createElement('div');
-    grid.className = 'mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4';
-    _appendStagedUploadFact(
-        grid,
-        'Files received',
-        `${Math.max(0, Number(receiptSummary.file_count) || 0)} file${Number(receiptSummary.file_count) === 1 ? '' : 's'}`,
-        'success'
-    );
-    _appendStagedUploadFact(grid, 'Payload size', formatBytes(Math.max(0, Number(receiptSummary.total_bytes) || 0)), 'info');
-    _appendStagedUploadFact(
-        grid,
-        'Preserved roots',
-        topLevelRoots.length > 0 ? topLevelRoots.join(', ') : 'Flat file set',
-        topLevelRoots.length > 0 ? 'success' : 'info'
-    );
-    _appendStagedUploadFact(
-        grid,
-        'Completed',
-        receivedAtMs > 0 ? formatRelativeTime(receivedAtMs) : 'just now',
-        'success'
-    );
-    shell.appendChild(grid);
-
-    const artifacts = receipt?.artifacts && typeof receipt.artifacts === 'object' ? receipt.artifacts : {};
-    const artifactEntries = [
-        ['Baseline manifest', artifacts.baseline_manifest_path],
-        ['Capture metadata', artifacts.capture_metadata_path],
-        ['Upload receipt', artifacts.upload_receipt_path],
-    ].filter(([, value]) => String(value || '').trim());
-    if (artifactEntries.length > 0) {
-        const artifactList = document.createElement('div');
-        artifactList.className = 'mt-4 rounded-lg border border-slate-200 bg-white/90 p-3 dark:border-slate-800 dark:bg-slate-900/70';
-
-        const artifactTitle = document.createElement('p');
-        artifactTitle.className = 'text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400';
-        artifactTitle.textContent = 'Artifacts';
-        artifactList.appendChild(artifactTitle);
-
-        artifactEntries.forEach(([label, value]) => {
-            const row = document.createElement('div');
-            row.className = 'mt-3';
-
-            const rowLabel = document.createElement('p');
-            rowLabel.className = 'text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400';
-            rowLabel.textContent = label;
-            row.appendChild(rowLabel);
-
-            const rowValue = document.createElement('p');
-            rowValue.className = 'mt-1 break-all rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-mono leading-5 text-slate-700 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-200';
-            rowValue.textContent = String(value || '');
-            row.appendChild(rowValue);
-
-            artifactList.appendChild(row);
-        });
-
-        shell.appendChild(artifactList);
-    }
-
-    if (warnings.length > 0) {
-        const warningList = document.createElement('div');
-        warningList.className = 'mt-4 rounded-lg border border-amber-200 bg-amber-50/90 p-3 dark:border-amber-900/60 dark:bg-amber-950/30';
-
-        const warningTitle = document.createElement('p');
-        warningTitle.className = 'text-[10px] font-bold uppercase tracking-[0.18em] text-amber-700 dark:text-amber-300';
-        warningTitle.textContent = 'Inline failures';
-        warningList.appendChild(warningTitle);
-
-        warnings.forEach((warning) => {
-            const item = document.createElement('p');
-            item.className = 'mt-2 text-[12px] leading-6 text-amber-800 dark:text-amber-100';
-            item.textContent = warning;
-            warningList.appendChild(item);
-        });
-
-        shell.appendChild(warningList);
-    }
-
-    container.appendChild(shell);
+function _refreshBuildPaths(changed = true) {
+    if (changed) _scheduleTransientPortalDraftPersist({ immediate: true });
+    renderCLI();
+    if (changed) scheduleConfigPreview(true);
 }
 
 function _applyStagedUploadResult(result) {
@@ -6033,66 +5903,25 @@ function _applyStagedUploadResult(result) {
         receipt: result && typeof result === 'object' ? result : null,
     });
 
-    state.config.inputDir = inputDir;
-    if (els.inputDir) {
-        els.inputDir.value = inputDir;
-        els.inputDir.dispatchEvent(new Event('input', { bubbles: true }));
-        els.inputDir.dispatchEvent(new Event('change', { bubbles: true }));
-    } else {
-        renderCLI();
-        scheduleConfigPreview(true);
-    }
-    renderFieldPreviewStatuses();
+    _commitBuildInputDirectory(inputDir);
     _syncStagedUploadUi();
     createToast('Upload staged. Input directory updated.', 'success');
 }
 
 function _submitStagedUploadSelection(fileList) {
-    if (_blockManagedUnavailableAction('stage uploads')) return;
-    if (!_stagedUploadsEnabledForState()) return;
+    if (_blockManagedUnavailableAction('stage uploads') || !_stagedUploadsEnabledForState() || state.portalUi.stagedUpload?.busy) return;
     if (_isProtectedFamilySuppressed('uploads_staging')) {
         createToast('Staged uploads are paused until frontdoor configuration is repaired.', 'error');
         return;
     }
 
-    const selection = _collectStagedUploadSelection(fileList);
-    if (selection.entries.length === 0) {
-        _setStagedUploadState({
-            busy: false,
-            progressPercent: 0,
-            status: 'idle',
-            summary: '',
-            error: 'Select at least one file before staging uploads.',
-            receipt: null,
-        });
-        _syncStagedUploadUi();
-        createToast('Select at least one file before staging uploads.', 'info');
-        return;
-    }
-
+    const files = Array.from(fileList || []);
     const operationStamp = _clientRecoveryOperationStamp();
-    if (!operationStamp) {
-        createToast('Confirm access before staging. No upload was sent.', 'error');
-        return;
-    }
-    _setStagedUploadState({
-        busy: true,
-        progressPercent: 0,
-        status: `Uploading ${selection.entries.length} file${selection.entries.length === 1 ? '' : 's'} to staged storage...`,
-        summary: '',
-        error: '',
-        fileCount: selection.entries.length,
-        totalBytes: selection.totalBytes,
-        receipt: null,
-    });
+    _setStagedUploadState({ busy: true });
     _syncStagedUploadUi();
-
-    void _loadClientRecoverySurface().then((api) => {
-        if (!api) throw new Error('Recovery controls unavailable. No upload was sent.');
-        if (operationStamp !== _clientRecoveryOperationStamp()) throw new Error('Workspace changed. Select files again. No upload was sent.');
-        api.upload(selection);
-    }).catch((error) => {
-        _setStagedUploadState({ busy: false, status: 'idle', error: error.message, receipt: null });
+    void _loadOutputDirectorySurface().then((api) => {
+        if (api) return api.submitUpload(files, operationStamp);
+        _setStagedUploadState({ busy: false });
         _syncStagedUploadUi();
     });
 }
@@ -6860,8 +6689,11 @@ function _createConfigTransferHost() {
                 || window.confirm('Discard the current unsaved Build changes and import this configuration?');
         },
         commit(next) {
+            const inputDir = next.config.inputDir.trim();
+            const allocate = _isManagedAuthMode() && !next.output?.trim() && inputDir !== state.config.inputDir.trim();
             state.pipeline = next.pipeline;
             state.config = next.config;
+            if (allocate) _allocateBuildOutputDirectory(inputDir);
             state.portalUi.activeProfileName = '';
             if (els.profileSelect) els.profileSelect.value = '';
             state.portalUi.debugBundleAcknowledged = false;
@@ -6887,6 +6719,7 @@ function _createDeferredBuildSurfaceHost() {
         canonicalArchiveCommand,
         generatePayload,
         _stagedUploadsEnabledForState,
+        _buildOutputDirectoryIssue,
         renderCLI,
         scheduleConfigPreview,
         persistDraft: _persistTransientPortalDraft,
@@ -8472,6 +8305,8 @@ function _reconcilePreviewRepairedPaths(previewState) {
         if (String(issue?.code || '') !== 'repo_local_path_repaired') return;
         const fieldName = String(issue?.field || '').trim();
         if (!fieldName) return;
+        if (fieldName === 'input_dir' && (state.portalUi.outputDirectory
+            || (_isManagedAuthMode() && els.inputDir && els.inputDir.value.trim() !== state.config.inputDir.trim()))) return;
         const submittedValue = _textOrFallback(submittedArgs[fieldName], '');
         const normalizedValue = _textOrFallback(normalizedArgs[fieldName], '');
         if (!submittedValue || !normalizedValue || submittedValue === normalizedValue) return;
@@ -9931,6 +9766,17 @@ function _focusInvalidBuildControl(control, options = {}) {
 function updateUIFromState() {
     if (!els.pipelineSelect) return;
     state.config = _migrateDeprecatedLuxOutputConfig(state.config);
+    const allocation = state.portalUi.outputDirectory;
+    if (allocation && (allocation.config !== state.config || allocation.pipeline !== state.pipeline)) {
+        state.portalUi.outputDirectory = null;
+        const owner = _isManagedAuthMode() ? _transientDraftOwnerKey() : '';
+        if (allocation.config === state.config && owner && allocation.owner === owner
+            && allocation.recoveryOwner === state.auth.recoveryContext?.ownerId
+            && allocation.inputDir && allocation.inputDir === state.config.inputDir.trim()
+            && !state.config.outputDir.trim()) {
+            _allocateBuildOutputDirectory(allocation.inputDir);
+        }
+    }
     els.pipelineSelect.value = state.pipeline;
 
     if (state.pipeline === 'lux-depth-v3') {
@@ -10174,7 +10020,7 @@ function reconcileBuildSurfaceFromDom() {
         changed = true;
         pipelineChanged = true;
     }
-    if (nextInputDir !== state.config.inputDir) {
+    if (nextInputDir !== state.config.inputDir && !_isManagedAuthMode()) {
         state.config.inputDir = nextInputDir;
         changed = true;
     }
@@ -10212,7 +10058,7 @@ function reconcileBuildSurfaceFromDom() {
 function generatePayload() {
     const p = state.pipeline;
     const c = state.config;
-    const inputDirValue = _textOrFallback(els.inputDir ? els.inputDir.value : c.inputDir, c.inputDir);
+    const inputDirValue = _textOrFallback(_isManagedAuthMode() ? c.inputDir : (els.inputDir?.value ?? c.inputDir), c.inputDir);
     const outputDirValue = _textOrFallback(els.outputDir ? els.outputDir.value : c.outputDir, c.outputDir);
 
     let args = {
@@ -10759,6 +10605,12 @@ function bindInputs() {
     const safeBindInput = (el, category, key) => {
         if (!el) return;
         el.addEventListener('input', (e) => {
+            if (key === 'inputDir' && _isManagedAuthMode()) {
+                configImportGeneration += 1;
+                _syncBootstrapGuardedControls();
+                return;
+            }
+            if (key === 'outputDir') state.portalUi.outputDirectory = null;
             if (category) state.config[category][key] = e.target.value;
             else state.config[key] = e.target.value;
             _scheduleTransientPortalDraftPersist();
@@ -10768,6 +10620,7 @@ function bindInputs() {
             }
         });
         el.addEventListener('change', (e) => {
+            if (key === 'inputDir' && _isManagedAuthMode()) _commitBuildInputDirectory(e.target.value.trim());
             const field = trackedTelemetryField(category, key);
             _scheduleTransientPortalDraftPersist({ immediate: true });
             if (field) {
@@ -11714,6 +11567,12 @@ async function submitJob(options) {
     const separate = options?.separate === true;
     if (state.portalUi.dispatchPending) return;
     if (_blockManagedUnavailableAction('dispatch jobs')) return;
+    const outputIssue = _buildOutputDirectoryIssue(generatePayload());
+    if (outputIssue) {
+        createToast(outputIssue.detail, 'error');
+        _focusInvalidBuildControl(els.outputDir);
+        return;
+    }
     const invalidField = _firstInvalidBuildInput();
     if (invalidField) {
         _focusInvalidBuildControl(invalidField, { reportValidity: true });

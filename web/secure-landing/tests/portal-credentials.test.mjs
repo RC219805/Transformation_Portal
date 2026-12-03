@@ -25,7 +25,7 @@ function credentialHarness({ deniedStore = "", denyGetter = false } = {}) {
     sessionStorage: new Map([["tp_api_key", "legacy-session"], ["unrelated", "preserve"]]),
   };
   const removalAttempts = [];
-  const state = { bootstrap: { status: "pending" }, auth: {}, rum: { queuedSamples: [] } };
+  const state = { bootstrap: { status: "pending" }, auth: {}, portalUi: {}, rum: { queuedSamples: [] } };
   const context = vm.createContext({
     state,
     els: { apiKeyInput: { value: "" }, logoutBtn: { hidden: true } },

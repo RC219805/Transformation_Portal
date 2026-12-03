@@ -3128,7 +3128,8 @@ test("shared portal asset manifest pins the managed asset proxy allowlist", asyn
     "portal-photographic-workspace.js",
     "portal-photographic-workspace.css",
     "portal-photographic-thumbnails.js",
-    "portal-client-recovery.js"
+    "portal-client-recovery.js",
+    "portal-output-directory.js"
   ]);
 });
 

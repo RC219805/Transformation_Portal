@@ -43,6 +43,7 @@ from transformation_portal.core.execution_plan_v4 import ExecutionPlanV4
 from transformation_portal.core.execution_plan_v5 import ExecutionPlanV5
 from transformation_portal.ingest.canonical_json import TP_CANONICAL_JSON_PROFILE
 from transformation_portal.orchestrator.artifact_store._filesystem import open_directory, open_source_file
+from transformation_portal.orchestrator.artifact_store._filesystem import pin_creatable_directory as _pin_output_directory
 from transformation_portal.orchestrator.artifact_store.generation import (
     MAX_GENERATION_BYTES,
     MAX_GENERATION_FILE_BYTES,
@@ -353,20 +354,6 @@ def _archive_command(plan: CanonicalExecutionPlan, output_root: Path, snapshot_r
             value = str(_absolute_path(str(output_root / value), must_exist=False))
         command.append(f"{flag}={value}")
     return command
-
-
-def _pin_output_directory(path: Path) -> int:
-    """Create missing directories relative to pinned parents, never symlinks."""
-    try:
-        return open_directory(path)
-    except FileNotFoundError:
-        parent = _pin_output_directory(path.parent)
-        try:
-            with suppress(FileExistsError):
-                os.mkdir(path.name, mode=0o700, dir_fd=parent)
-            return os.open(path.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
-        finally:
-            os.close(parent)
 
 
 def _export_execution_outputs(source_root: Path, output_descriptor: int) -> None:

@@ -51,7 +51,7 @@ test("photography help preserves encoding and authorization boundaries", () => {
   for (const pipeline of ["lux-depth", "lux-depth-v5", "lux-depth-v6"]) {
     const paths = buildWorkspaceGuidance({ ...ready, pipeline, step: 2 });
     const outputs = buildWorkspaceGuidance({ ...ready, pipeline, step: 3 });
-    assert.match(paths.answer, /Uploading files fills the input path only/);
+    assert.match(paths.answer, /Managed access creates a fresh output folder for a new input/);
     assert.match(paths.answer, /server preview checks access/);
     assert.match(outputs.answer, /do not convert another profile/);
   }

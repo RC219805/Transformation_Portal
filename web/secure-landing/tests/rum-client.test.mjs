@@ -875,7 +875,7 @@ test("portal bundle source emits logout client mirror attempt and success only",
   const helperStart = portalSrc.indexOf("function _queueClientLogoutRumSample");
   const helperEnd = portalSrc.indexOf("function _scheduleFirstViewInteractiveRum", helperStart);
   const handlerStart = portalSrc.indexOf("function _handlePortalLogout()");
-  const handlerEnd = portalSrc.indexOf("function _normalizeStagedUploadRelativePath", handlerStart);
+  const handlerEnd = portalSrc.indexOf("\nfunction ", handlerStart + 1);
   assert.ok(helperStart >= 0, "expected logout client RUM helper");
   assert.ok(helperEnd > helperStart, "expected logout client RUM helper boundary");
   assert.ok(handlerStart >= 0, "expected portal logout handler");
@@ -913,7 +913,8 @@ test("logout client mirror adds no marker cookies or sessionStorage keys", async
   const helperStart = portalSrc.indexOf("function _queueClientLogoutRumSample");
   const helperEnd = portalSrc.indexOf("function _scheduleFirstViewInteractiveRum", helperStart);
   const handlerStart = portalSrc.indexOf("function _handlePortalLogout()");
-  const handlerEnd = portalSrc.indexOf("function _normalizeStagedUploadRelativePath", handlerStart);
+  const handlerEnd = portalSrc.indexOf("\nfunction ", handlerStart + 1);
+  assert.ok(handlerStart >= 0 && handlerEnd > handlerStart, "expected portal logout handler bounds");
   const logoutClientSource = `${portalSrc.slice(helperStart, helperEnd)}\n${portalSrc.slice(handlerStart, handlerEnd)}`;
 
   assert.doesNotMatch(rumClientSrc, /LOGOUT_SUBMIT_.*MARKER/);

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import suppress
 from pathlib import Path
 
 from transformation_portal.orchestrator.artifact_store.base import ArtifactStoreError
@@ -31,6 +32,20 @@ def open_directory(path: Path) -> int:
     except BaseException:
         os.close(fd)
         raise
+
+
+def pin_creatable_directory(path: Path) -> int:
+    """Create missing directories relative to pinned parents, never symlinks."""
+    try:
+        return open_directory(path)
+    except FileNotFoundError:
+        parent = pin_creatable_directory(path.parent)
+        try:
+            with suppress(FileExistsError):
+                os.mkdir(path.name, mode=0o700, dir_fd=parent)
+            return os.open(path.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        finally:
+            os.close(parent)
 
 
 def open_source_file(path: Path) -> int:

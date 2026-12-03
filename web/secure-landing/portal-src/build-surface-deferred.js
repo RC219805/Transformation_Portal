@@ -42,14 +42,14 @@ export function buildPathGuidance({ pipeline, workflow, authMode, uploadsAvailab
     const inputExample = pipeline === 'archive-gate-a' || pipeline === 'archive-gate-b'
         ? './tests/fixtures/archive_small/archive_root' : pipeline === 'archive-gate-c' ? './output' : './input_images';
     const uploadHint = !uploadSupported ? '' : uploadsAvailable
-        ? ' Choose files or Choose folder stages local files and fills this input path. Uploads leave the output path unchanged.'
+        ? ' Choose files or Choose folder stages local files and fills this input path.'
         : ' Uploads are unavailable here; enter an existing folder the processing server can read.';
     return {
         summary: direct
             ? 'Relative examples resolve from the repository root on the processing server and remain subject to server path checks.'
-            : 'Use server-side paths approved for this workspace. Example defaults do not grant access. Ask your workspace operator for approved input and output locations; the current preview validates access.',
+            : 'Use paths approved for this workspace. Example defaults do not grant access. The current preview validates access.',
         input: `${copy[0]}${uploadHint}${direct ? ` Local example only: ${inputExample}.` : ''}`,
-        output: `${copy[1]}${direct ? ` Local example only: ./output/${copy[2]}.` : ' Use an output location approved for this workspace.'}`,
+        output: `${copy[1]}${direct ? ` Local example only: ./output/${copy[2]}.` : ' Managed access creates a fresh folder for each new source. You can override it.'}`,
         archiveIndex: `Supply an existing CSV or CSV.gz archive index matching the archive root, in an approved input location.${direct ? ' Local example only: ./tests/fixtures/archive_small/archive_index_normalized.csv.gz.' : ''}`,
         rightsManifest: `Supply an existing rights-manifest JSONL from a prior archive stage, in an approved output location. Keep it separate from the source folder and this run's output folder.${direct ? ' Local example only: ./output/archive_manifest_v2.rights.jsonl.' : ''}`
     };
@@ -67,6 +67,7 @@ export function createDeferredBuildSurfaceApi(host) {
         canonicalArchiveCommand,
         generatePayload,
         _stagedUploadsEnabledForState,
+        _buildOutputDirectoryIssue,
         renderCLI,
         scheduleConfigPreview,
         persistDraft,
@@ -250,10 +251,12 @@ export function createDeferredBuildSurfaceApi(host) {
             _previewIssueForField('input_dir', currentPayload),
             els.inputDir
         );
+        const outputIssue = _buildOutputDirectoryIssue?.(currentPayload);
         _renderIssueStatus(
             els.outputDirStatus,
             _buildFieldStatusCopy('output_dir', currentPayload),
-            _previewIssueForField('output_dir', currentPayload),
+            outputIssue ? { tone: outputIssue.tone === 'info' ? 'info' : 'error', detail: { message: outputIssue.detail } }
+                : _previewIssueForField('output_dir', currentPayload),
             els.outputDir
         );
         _renderIssueStatus(
