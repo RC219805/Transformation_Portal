@@ -105,7 +105,7 @@ def test_secure_install_pilot_readme_records_explicit_hash_policy() -> None:
 def test_requirements_readme_records_current_curated_web_runtime_baseline() -> None:
     readme = REQUIREMENTS_README_PATH.read_text(encoding="utf-8")
 
-    assert "| FastAPI | `requirements/base.in` | `0.141.1` |" in readme
+    assert "| FastAPI | `requirements/base.in` | `0.163.2` |" in readme
     assert "| Starlette | `requirements/base.in` + `pyproject.toml` bound | `1.6.0` |" in readme
     assert "| Uvicorn | `requirements/base.in` + `pyproject.toml` bound | `0.52.1` |" in readme
     assert "FastAPI `0.141.1` update in PR #2042" in readme
