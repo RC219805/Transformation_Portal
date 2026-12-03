@@ -725,6 +725,7 @@ exercises keyed admission, replay, and ownership-aware cleanup through the real
 Postgres stores. The Review measurements use signed requests against the
 deployed application. The companion retains its evidence in `pressure.json`
 alongside the standard preflight and independent product verification.
+The supervisor, worker, and verifier check the same specification digest.
 
 ```bash
 PYTHONPATH=.:src /absolute/private/core-env/bin/python -m transformation_portal.photographic_delivery.managed_pressure \

@@ -583,7 +583,7 @@ def test_worker_incremental_peak_uses_actual_initial_rss_not_initial_high_water(
     monkeypatch.setattr(resource, "getrusage", lambda _who: SimpleNamespace(ru_maxrss=next(peaks)))
     monkeypatch.setattr(psutil, "Process", lambda: SimpleNamespace(memory_info=lambda: SimpleNamespace(rss=100 * multiplier)))
     monkeypatch.setattr(managed.signal, "pthread_sigmask", lambda *_args: set())
-    monkeypatch.setattr(managed, "_configure_worker", lambda _root: None)
+    monkeypatch.setattr(managed, "_configure_worker", lambda _root, *, validated_spec: None)
     monkeypatch.setattr(managed, "runtime_identity", lambda: runtime)
 
     async def run(*_args):

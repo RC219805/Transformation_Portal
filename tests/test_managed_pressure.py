@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -115,3 +116,123 @@ def test_companion_preserves_preflight_gate_and_writes_separate_report(tmp_path,
     assert offline._read_json(output / "pressure.json", 16 * offline.MIB) == report
     assert offline._read_json(output / "qualification.json", 1024)["schema"] == pressure.managed.SCHEMA
     assert not (output / "specification.json").exists()
+
+
+def _pressure_spec():
+    return {
+        "pressure": {"history_per_state": 1, "descriptor_regions": 256, "submissions": 5},
+        "provider": "canonical-s3",
+        "scenario": "success",
+        "repeats": 1,
+        "concurrent_inspection": True,
+        "concurrent_thumbnails": True,
+        "pressure_implementation": pressure._implementation(),
+        "runtime": {"test": "runtime"},
+        "service_namespace": "fixture",
+        "s3_publication_root": "/unused",
+    }
+
+
+@pytest.mark.parametrize("phase", ["_worker", "_verify"])
+def test_pressure_child_rejects_changed_spec_before_configuration_or_verification(tmp_path, monkeypatch, phase):
+    spec = _pressure_spec()
+    digest = pressure.managed._specification_sha256(spec)
+    path = tmp_path / "specification.json"
+    offline._write_json(path, {**spec, "pressure": {**spec["pressure"], "submissions": 8}})
+    for hook in ("_configure_worker", "_verify"):
+        monkeypatch.setattr(pressure.managed, hook, lambda *args, **kwargs: pytest.fail("Changed specification was used"))
+
+    with pytest.raises(ValueError, match="specification differs from its bound digest"):
+        getattr(pressure, phase)(path, digest)
+
+    assert set(tmp_path.iterdir()) == {path}
+
+
+def test_pressure_supervisor_rejects_changed_spec_before_launch_or_writes(tmp_path, monkeypatch):
+    spec = _pressure_spec()
+    digest = pressure.managed._specification_sha256(spec)
+    path = tmp_path / "specification.json"
+    offline._write_json(path, {**spec, "service_namespace": "changed"})
+    monkeypatch.setattr(pressure.managed.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("Unexpected child"))
+
+    with pytest.raises(ValueError, match="specification differs from its bound digest"):
+        pressure.managed._run_process(
+            tmp_path, "_worker", memory_limit=12 * offline.GIB, scratch_limit=offline.GIB, specification_sha256=digest
+        )
+
+    assert set(tmp_path.iterdir()) == {path}
+
+
+def test_pressure_worker_configures_provider_and_records_the_same_parsed_specification(tmp_path, monkeypatch):
+    spec = _pressure_spec()
+    digest = pressure.managed._specification_sha256(spec)
+    path = tmp_path / "specification.json"
+    offline._write_json(path, spec)
+    original_read_json = offline._read_json
+    reads = []
+
+    def read_once(candidate, maximum):
+        assert candidate == path and not reads
+        parsed = original_read_json(candidate, maximum)
+        reads.append(parsed)
+        return parsed
+
+    environment = {}
+    worker = SimpleNamespace(memory_info=lambda: SimpleNamespace(rss=100))
+    monkeypatch.setitem(sys.modules, "psutil", SimpleNamespace(Process=lambda: worker))
+    monkeypatch.setattr(pressure.managed.signal, "pthread_sigmask", lambda *_args: set())
+    monkeypatch.setattr(offline, "_read_json", read_once)
+    monkeypatch.setattr(pressure.managed, "os", SimpleNamespace(environ=environment))
+    monkeypatch.setattr(pressure.managed, "_database_url", lambda: "fixture")
+    services = dict(zip(pressure.managed._SERVICE_ENV, ("redis", "endpoint", "bucket", "key", "password")))
+    monkeypatch.setattr(pressure.managed, "_canonical_services", lambda: services)
+    monkeypatch.setattr(pressure.managed, "runtime_identity", lambda: spec["runtime"])
+
+    async def run(root, validated_spec):
+        assert root == tmp_path
+        assert validated_spec is reads[0]
+        assert environment["TP_ARTIFACT_PREFIX"] == "tp/managed-qualification/fixture"
+        assert environment["TP_PHOTO_REVIEW_S3_PUBLICATION_ROOT"] == "/unused"
+        return {}
+
+    monkeypatch.setattr(pressure, "_pressure_run", run)
+    pressure._worker(path, digest)
+
+    assert reads == [spec]
+    assert (
+        original_read_json(tmp_path / "managed-result.json", pressure.managed.MAX_REPORT_BYTES)["specification_sha256"]
+        == digest
+    )
+
+
+def test_pressure_verifier_rejects_a_result_from_another_spec_before_provider_read(tmp_path, monkeypatch):
+    spec = _pressure_spec()
+    digest = pressure.managed._specification_sha256(spec)
+    path = tmp_path / "specification.json"
+    offline._write_json(path, spec)
+    offline._write_json(tmp_path / "managed-result.json", {"specification_sha256": "f" * 64})
+    monkeypatch.setattr(pressure.managed, "runtime_identity", lambda: spec["runtime"])
+    monkeypatch.setattr(
+        pressure.managed, "_verify_canonical_inventory", lambda *args: pytest.fail("Mismatched result reached the provider")
+    )
+
+    with pytest.raises(ValueError, match="result differs from its bound qualification specification"):
+        pressure._verify(path, digest)
+
+    assert not (tmp_path / "verification.json").exists()
+
+
+def test_pressure_verifier_rechecks_implementation_after_verifying(tmp_path, monkeypatch):
+    spec = _pressure_spec()
+    digest = pressure.managed._specification_sha256(spec)
+    path = tmp_path / "specification.json"
+    offline._write_json(path, spec)
+
+    def verify(specification, *, validated_spec):
+        assert specification == path and validated_spec == spec
+        monkeypatch.setattr(pressure, "_implementation", lambda: {})
+
+    monkeypatch.setattr(pressure.managed, "_verify", verify)
+
+    with pytest.raises(ValueError, match="implementation changed during verification"):
+        pressure._verify(path, digest)

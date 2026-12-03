@@ -146,8 +146,8 @@ async def _pressure_run(root: Path, specification: dict[str, Any]) -> dict[str, 
         return await managed._managed_run(root, specification)
 
 
-def _worker(path: Path) -> None:
-    specification = offline._read_json(path, managed.MAX_REPORT_BYTES)
+def _pressure_specification(path: Path, specification_sha256: str) -> dict[str, Any]:
+    specification = managed._read_bound_specification(path, specification_sha256)
     _settings(specification["pressure"])
     if (
         specification.get("provider") != "canonical-s3"
@@ -157,10 +157,22 @@ def _worker(path: Path) -> None:
         or specification.get("concurrent_thumbnails") is not True
         or specification["pressure_implementation"] != _implementation()
     ):
-        raise ValueError("Pressure worker requires its exact canonical companion specification")
-    managed._worker(path, run=_pressure_run)
+        raise ValueError("Pressure requires its exact canonical companion specification")
+    return specification
+
+
+def _worker(path: Path, specification_sha256: str) -> None:
+    specification = _pressure_specification(path, specification_sha256)
+    managed._worker(path, run=_pressure_run, validated_spec=specification)
     if specification["pressure_implementation"] != _implementation():
         raise ValueError("Pressure implementation changed during measurement")
+
+
+def _verify(path: Path, specification_sha256: str) -> None:
+    specification = _pressure_specification(path, specification_sha256)
+    managed._verify(path, validated_spec=specification)
+    if specification["pressure_implementation"] != _implementation():
+        raise ValueError("Pressure implementation changed during verification")
 
 
 def qualify_pressure(
@@ -232,35 +244,38 @@ def qualify_pressure(
                 or any(authority[key] != baseline["canonical_authority"][key] for key in ("plan_sha256", "bindings_sha256"))
             ):
                 raise ValueError("Pressure source authorities changed after preflight")
-            offline._write_json(
-                output / "specification.json",
-                {
-                    "runtime": baseline["runtime"],
-                    "sources": sources,
-                    "repeats": 1,
-                    "concurrent_inspection": True,
-                    "concurrent_thumbnails": True,
-                    "scenario": "success",
-                    "process_timeout_seconds": process_timeout_seconds,
-                    "provider": "canonical-s3",
-                    "canonical_authority": authority,
-                    "s3_publication_root": str(s3_publication_root),
-                    "service_namespace": uuid.uuid4().hex,
-                    "pressure": settings,
-                    "pressure_implementation": implementation,
-                },
-            )
+            specification = {
+                "runtime": baseline["runtime"],
+                "sources": sources,
+                "repeats": 1,
+                "concurrent_inspection": True,
+                "concurrent_thumbnails": True,
+                "scenario": "success",
+                "process_timeout_seconds": process_timeout_seconds,
+                "provider": "canonical-s3",
+                "canonical_authority": authority,
+                "s3_publication_root": str(s3_publication_root),
+                "service_namespace": uuid.uuid4().hex,
+                "pressure": settings,
+                "pressure_implementation": implementation,
+            }
+            digest = managed._specification_sha256(specification)
+            offline._write_json(output / "specification.json", specification)
+            report["specification_sha256"] = digest
             process = {
                 "memory_limit": 12 * offline.GIB,
                 "scratch_limit": storage["scratch_reservation_bytes"],
                 "timeout": process_timeout_seconds,
+                "module": MODULE,
+                "specification_sha256": digest,
             }
             with offline._supervisor_signals():
-                observed = managed._run_process(output, "_worker", module=MODULE, **process)
+                observed = managed._run_process(output, "_worker", **process)
                 result = offline._read_json(output / "managed-result.json", managed.MAX_REPORT_BYTES)
                 pressure = result.get("pressure", {})
                 if (
-                    result["runtime"] != baseline["runtime"]
+                    result.get("specification_sha256") != digest
+                    or result["runtime"] != baseline["runtime"]
                     or result.get("transport_ownership_verified") is not True
                     or result.get("mixed_thumbnail_contention_verified") is not True
                     or pressure.get("overlap_verified") is not True
@@ -269,8 +284,10 @@ def qualify_pressure(
                     raise ValueError("Pressure worker did not verify the declared runtime and mixed workload")
                 managed._run_process(output, "_verify", **process)
             verification = offline._read_json(output / "verification.json", managed.MAX_REPORT_BYTES)
-            if len(verification["results"]) != len(sources) or any(
-                offline._source(Path(row["path"]), row["bound"]["sha256"]) != row["bound"] for row in sources
+            if (
+                verification.get("specification_sha256") != digest
+                or len(verification["results"]) != len(sources)
+                or any(offline._source(Path(row["path"]), row["bound"]["sha256"]) != row["bound"] for row in sources)
             ):
                 raise ValueError("Independent pressure product or retained-source verification failed")
             if any(
@@ -299,8 +316,8 @@ def qualify_pressure(
 
 
 def main() -> int:
-    if len(sys.argv) == 3 and sys.argv[1] == "_worker":
-        _worker(Path(sys.argv[2]))
+    if len(sys.argv) == 4 and sys.argv[1] in {"_worker", "_verify"}:
+        (_worker if sys.argv[1] == "_worker" else _verify)(Path(sys.argv[2]), sys.argv[3])
         return 0
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
