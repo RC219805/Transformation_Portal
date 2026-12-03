@@ -18,6 +18,7 @@ antlr4-python3-runtime==4.9.3
     # via omegaconf
 anyio==4.15.1
     # via
+    #   fastapi
     #   httpx
     #   starlette
 apsw==3.53.4.0
@@ -72,7 +73,7 @@ einops==0.8.2
     # via -r da3-runtime-darwin-arm64.in
 evo==1.37.1
     # via -r da3-runtime-darwin-arm64.in
-fastapi==0.135.3
+fastapi==0.163.2
     # via -r da3-runtime-darwin-arm64.in
 fastjsonschema==2.22.2
     # via nbformat
@@ -206,6 +207,8 @@ open3d==0.19.0
     # via -r da3-runtime-darwin-arm64.in
 opencv-python==4.11.0.86
     # via -r da3-runtime-darwin-arm64.in
+opentelemetry-api==1.45.3
+    # via fastapi
 opt-einsum==3.4.0
     # via opt-einsum-fx
 opt-einsum-fx==0.1.4
@@ -361,6 +364,7 @@ typing-extensions==4.16.0
     #   dash
     #   fastapi
     #   huggingface-hub
+    #   opentelemetry-api
     #   pydantic
     #   pydantic-core
     #   referencing
