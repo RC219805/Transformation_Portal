@@ -188,7 +188,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "b949f9e83ed03e7ed3808d0002a366389eae29de",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "6a6d33b8cad0baee21ea8ca4209f6a3a1f3b723cae4e2e137b170196061c7333",
       "source_references": [
         ".github/agents/rag_system/indexer.py",
@@ -210,7 +210,7 @@
         ".github/agents/rag_system/cli.py": "13863e9f4937a5288fb0928ebdf0b77155081978a2cea518e267a0747c1776fb",
         ".github/agents/rag_system/templates.py": "38d3800fe36ac6c7514db05ef520c22292d6e14ba7f0018d25a585f89f15a91c",
         "tests/test_rag_documentation_authority.py": "2f214c5178f3082aefd25e21f4a6503f2efeb7e9f9a039c199c5d43836d76b71",
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9"
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1"
       },
       "validation_commands": [
         "make check-documentation-catalog",
@@ -227,7 +227,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "b949f9e83ed03e7ed3808d0002a366389eae29de",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "03710ff9be2b791439ce75c29512679914555920552f083325928d78b903d19b",
       "source_references": [
         ".github/agents/rag_system/indexer.py",
@@ -249,7 +249,7 @@
         ".github/agents/rag_system/cli.py": "13863e9f4937a5288fb0928ebdf0b77155081978a2cea518e267a0747c1776fb",
         ".github/agents/rag_system/templates.py": "38d3800fe36ac6c7514db05ef520c22292d6e14ba7f0018d25a585f89f15a91c",
         "tests/test_rag_documentation_authority.py": "2f214c5178f3082aefd25e21f4a6503f2efeb7e9f9a039c199c5d43836d76b71",
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9"
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1"
       },
       "validation_commands": [
         "make check-documentation-catalog",
@@ -410,7 +410,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "b949f9e83ed03e7ed3808d0002a366389eae29de",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "b32350525d780b4ab18eab9d8a693ffc55ae42a575b7e01856ae0c10c628a8af",
       "source_references": [
         ".github/agents/rag_system/indexer.py",
@@ -432,7 +432,7 @@
         ".github/agents/rag_system/cli.py": "13863e9f4937a5288fb0928ebdf0b77155081978a2cea518e267a0747c1776fb",
         ".github/agents/rag_system/templates.py": "38d3800fe36ac6c7514db05ef520c22292d6e14ba7f0018d25a585f89f15a91c",
         "tests/test_rag_documentation_authority.py": "2f214c5178f3082aefd25e21f4a6503f2efeb7e9f9a039c199c5d43836d76b71",
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9"
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1"
       },
       "validation_commands": [
         "make check-documentation-catalog",
@@ -577,7 +577,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "b949f9e83ed03e7ed3808d0002a366389eae29de",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "562f6882c62e569b152b4f5d03d78adedc3bb04fe204c30287491dfa90315e93",
       "source_references": [
         ".github/agents/rag_system/indexer.py",
@@ -599,7 +599,7 @@
         ".github/agents/rag_system/cli.py": "13863e9f4937a5288fb0928ebdf0b77155081978a2cea518e267a0747c1776fb",
         ".github/agents/rag_system/templates.py": "38d3800fe36ac6c7514db05ef520c22292d6e14ba7f0018d25a585f89f15a91c",
         "tests/test_rag_documentation_authority.py": "2f214c5178f3082aefd25e21f4a6503f2efeb7e9f9a039c199c5d43836d76b71",
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9"
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1"
       },
       "validation_commands": [
         "make check-documentation-catalog",
@@ -712,7 +712,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "b949f9e83ed03e7ed3808d0002a366389eae29de",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "f6209227debf895dffbf1e3d494e0f1f0408924bfb7a70bf6f88ffd5ca8a4858",
       "source_references": [
         ".github/agents/rag_system/indexer.py",
@@ -734,7 +734,7 @@
         ".github/agents/rag_system/cli.py": "13863e9f4937a5288fb0928ebdf0b77155081978a2cea518e267a0747c1776fb",
         ".github/agents/rag_system/templates.py": "38d3800fe36ac6c7514db05ef520c22292d6e14ba7f0018d25a585f89f15a91c",
         "tests/test_rag_documentation_authority.py": "2f214c5178f3082aefd25e21f4a6503f2efeb7e9f9a039c199c5d43836d76b71",
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9"
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1"
       },
       "validation_commands": [
         "make check-documentation-catalog",
@@ -6336,7 +6336,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "a915b7202de022214721b296b4cb48e1ec8a08d9",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "26cc31cc4585efb890ce95d10c6ea9ba65fa390b1c2fa805d4e9ee35287ac9a9",
       "source_references": [
         "src/transformation_portal/lux_depth_v3/__main__.py",
@@ -6350,7 +6350,7 @@
       "source_sha256": {
         "src/transformation_portal/lux_depth_v3/__main__.py": "6ea24148a03f2f2acede6b110eeba005047951bacbd9b633afd8e99ed5dc392f",
         "tests/test_documentation_operator_examples.py": "421a061763dd56320660a83cc4b1999f97e284ee29ff76d894ed1de495c5522d",
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9",
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1",
         "src/transformation_portal/cli/__init__.py": "9be10a4ec203f2ce341a8f72eb5e5cf37c17702646d75887f19e2c79034cb627",
         "src/transformation_portal/__main__.py": "af0b4ef53c5bbc73e07ab69cd078dee813369f14cab83150c456964c25f5de01",
         "tests/test_cli_unavailable_commands.py": "52fb78239c0bdfb8dc88efeebc092628a3c1a5a738792b921020c1ed0c1a9bb6",
@@ -7894,8 +7894,8 @@
       "successors": [],
       "review_status": "inherited-classification",
       "evidence_tier": "inventory-only",
-      "source_commit": "7b2e53468aac16d6f0702825b4cc596488a07693",
-      "content_sha256": "3d713b04a9ea2720de06ddefad48c3f6ea5b2139ae4125b956e4e7bc7c8286ec",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
+      "content_sha256": "760ecd9179ee01cfa9b3f26d1ff8c58a32d2ca11c6beda906701a7d7c9f67329",
       "source_references": [],
       "source_sha256": {},
       "validation_commands": [],
@@ -9316,7 +9316,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "2cb376c514b30c805b61e61be728946cc6e15991",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "2a6f2bea011393d405ada181fd9b4274ddb807d8b73a8fcd72330c596c982490",
       "source_references": [
         "Makefile",
@@ -9325,7 +9325,7 @@
       ],
       "source_sha256": {
         "Makefile": "8b1142bc9087d03a790984cba842ee371d31584b78cfbe4409cc9f4c38cb39af",
-        "requirements/base.txt": "d4551e440d5072616b826e2e21f636acdad62de533ca8b718e8707ccf97d5547",
+        "requirements/base.txt": "d0b03ed846c5b7ac83b6acd33de56b744ef29527095b31634993d506b62f13f8",
         "requirements/dev.txt": "8e98985c880679c0e91e63319da57e40baa553f3962cea01b87523b97e423ff9"
       },
       "validation_commands": [
@@ -9762,7 +9762,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "2cb376c514b30c805b61e61be728946cc6e15991",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "e06f97c74909e60c951910a60cce133f4908fcff07b7d98b0830a916361a2217",
       "source_references": [
         "Makefile",
@@ -9771,7 +9771,7 @@
       ],
       "source_sha256": {
         "Makefile": "8b1142bc9087d03a790984cba842ee371d31584b78cfbe4409cc9f4c38cb39af",
-        "requirements/base.txt": "d4551e440d5072616b826e2e21f636acdad62de533ca8b718e8707ccf97d5547",
+        "requirements/base.txt": "d0b03ed846c5b7ac83b6acd33de56b744ef29527095b31634993d506b62f13f8",
         "requirements/dev.txt": "8e98985c880679c0e91e63319da57e40baa553f3962cea01b87523b97e423ff9"
       },
       "validation_commands": [
@@ -9868,7 +9868,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "a915b7202de022214721b296b4cb48e1ec8a08d9",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "26471f14a35c71a8022f0718d60441be21868998a8357dfaa57089783070b6b3",
       "source_references": [
         "src/transformation_portal/lux_depth_v3/__main__.py",
@@ -9878,7 +9878,7 @@
       "source_sha256": {
         "src/transformation_portal/lux_depth_v3/__main__.py": "6ea24148a03f2f2acede6b110eeba005047951bacbd9b633afd8e99ed5dc392f",
         "tests/test_documentation_operator_examples.py": "421a061763dd56320660a83cc4b1999f97e284ee29ff76d894ed1de495c5522d",
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9"
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1"
       },
       "validation_commands": [
         "make check-documentation-catalog",
@@ -13163,7 +13163,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "a915b7202de022214721b296b4cb48e1ec8a08d9",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "9aa5846b7e64a509a32d577e558dbcfff92cee9ede9d872e68818c51969e9d58",
       "source_references": [
         "src/transformation_portal/lux_depth_v3/__main__.py",
@@ -13173,7 +13173,7 @@
       "source_sha256": {
         "src/transformation_portal/lux_depth_v3/__main__.py": "6ea24148a03f2f2acede6b110eeba005047951bacbd9b633afd8e99ed5dc392f",
         "tests/test_documentation_operator_examples.py": "421a061763dd56320660a83cc4b1999f97e284ee29ff76d894ed1de495c5522d",
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9"
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1"
       },
       "validation_commands": [
         "make check-documentation-catalog",
@@ -14821,7 +14821,7 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "51fc5a63d271b9713d3ce562c03c302a02243c43",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "8c3525f1c75ecfbd013c13ea4f4f10abc4310990bb66f4e6661543663bd9342e",
       "source_sha256": {
         "src/transformation_portal/lux_depth/__init__.py": "1dad2547e83cf7eb4d2f4c83e19ff3e144ed07f276f5376db39bca825d3966f3",
@@ -14832,7 +14832,7 @@
         "src/transformation_portal/orchestrator/photography_v6_adapter.py": "c1322b85fc28274cd7aad635a75a41e4b871a01558eec3cbf6a85352445a917c",
         "src/transformation_portal/orchestrator/execution_dispatch.py": "3bcb87a44195f20bfc32f0cb584440d70289b2ae0c677f85f7aae9c0f9d35fe9",
         "Makefile": "8b1142bc9087d03a790984cba842ee371d31584b78cfbe4409cc9f4c38cb39af",
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9",
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1",
         "app.py": "cda30970050698ff41dfdcf6b20e010e606dd2506c483770c28567d95a317fbb",
         "src/transformation_portal/portal/lux_depth_jobs.py": "1dd19bbaf89166d6dade35639033cc92a9eae3316166b74deb1fa0728d3e19a1",
         "src/transformation_portal/orchestrator/lux_depth_adapter.py": "1076e05cc26fa3c1bd283a5e4792fc06974e8750ccd10d0a878053670a533a3d",
@@ -15015,11 +15015,11 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "51fc5a63d271b9713d3ce562c03c302a02243c43",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "f31929f73fa073b2b8411211ad6f82ae1412a02e8a6e383e5f13b2b472737401",
       "source_sha256": {
         "Makefile": "8b1142bc9087d03a790984cba842ee371d31584b78cfbe4409cc9f4c38cb39af",
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9",
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1",
         "src/transformation_portal/lux_depth_v6/__init__.py": "c1bf7aebca676ac39597b2439d6bf82f795c6036b1bb381881201c12dbe026f7",
         "src/transformation_portal/lux_depth_v6/__main__.py": "5488e53b26b751d91c3d781024399bba0c74851c353bcce5029fc86b26958e8e",
         "src/transformation_portal/lux_depth_v6/depth_pro.py": "ccbb6bbb7c97641972e0294d99b431377fde5e3c320ba3145dd933172181849a",
@@ -15402,7 +15402,7 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "d226e04c315cb7470a50ec60748918ed37e0b7d7",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
       "content_sha256": "2e85757c25651c205d6419e0b032b29edce96cac47148660b08075be81022862",
       "source_sha256": {
         "app.py": "cda30970050698ff41dfdcf6b20e010e606dd2506c483770c28567d95a317fbb",
@@ -15492,7 +15492,7 @@
         "src/transformation_portal/photographic_delivery/managed_qualification.py": "3acd347b819da989d5b1e4d1fc170b7e38b5cf2b44f513bbbbc7e56fad9751b9",
         "src/transformation_portal/orchestrator/storage/postgres.py": "5873f64917957ebc9ee5b23f617d646921d0e768ce766875bbe4fca454a626f3",
         "tests/test_native_resource_inputs.py": "d4eeb1a9c9040129376c1f9cb38ffe003e4a7f9fee75c89af38023c3be46ef97",
-        "tests/test_native_resource_profile.py": "68b22bca35cf5c95c229c402ae94a9c4bd398d498c8f9ce8e194af87c797cf57",
+        "tests/test_native_resource_profile.py": "26a05dd49b47496315fb830d2137889cc7d9a5de1f5f6b3785168d8fe8bc7472",
         "tests/test_managed_materials_qualification.py": "55c5bbc56284e0710386ab746caa8518b7d434534f4cb45ea67b8e61de0526c6",
         "tests/orchestrator/test_photographic_native_resource_scope.py": "a5b7ef3e2790ef4c2c2ca402e700d0bfe936bc6a87c1644c9bae6026189b088d",
         "tests/orchestrator/test_photographic_native_response_ownership.py": "ae11bad9eca93253ac2ae193e26ca8ce79d83c1f9ad644007135fbd8eba98fa9",
@@ -15500,8 +15500,8 @@
         "src/transformation_portal/materials_v4/engine.py": "1ce6693faf97047b9341c01d06f570b63289072594751484c2128fc46fd5d029",
         "tests/test_photographic_decode_buffers.py": "030b3003a0c3ea872866d81c015e61df3deb3e811e97332cb2ae569493154cfb",
         "tests/test_photographic_snapshot_allocation.py": "1702fb2490bd8691fb1f95085dc274cca12c7fb52e0c7ef13ec5fd0174cbc7ae",
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9",
-        "requirements/base.in": "7f11a94ad99d4528b4c2868aa91b926324961d114198ba9955c20e34cb7f9142",
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1",
+        "requirements/base.in": "a969fd5bad5bc9ebe24661d429494d83126746b53f12d90d738dd435f8470f4e",
         "src/transformation_portal/orchestrator/artifact_store/s3.py": "464a4d8a44b59f83e4024cc5d1224ebda6e6098f15c58a5173b9efb3aa124320",
         "src/transformation_portal/orchestrator/artifact_store/__init__.py": "fe2f55bd0470d5ffb7029065dc1616e5eb281eaaebe66af861e943bdf6408d37",
         "src/transformation_portal/orchestrator/storage/operational.py": "2a9aad07e21410ca77ebd53f71dd74d9613342d7258288f5f2dd587ef0a91be6",
@@ -17273,7 +17273,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "1da11d820e89f98941d58eb984b40a82d9c1ba70",
+      "source_commit": "2d4e9eba5c2ffafb52d04a593e1afe1165ead122",
       "content_sha256": "3a1a266137cf5a96654379890a5929f887a5bde6b700816a547ca79d3ac6443d",
       "source_references": [
         "pyproject.toml",
@@ -17281,7 +17281,7 @@
         "tests/enforcement/test_ml_fast_collection_contract.py"
       ],
       "source_sha256": {
-        "pyproject.toml": "3dc6e15ace696d01b0be258ae923f9fdca9054ea69bd79b63e19ef9abcc0f9b9",
+        "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1",
         ".github/workflows/build.yml": "0eeaf8d403a2f84532d2453eb8b36bcca13b4bb48b0e68b0506cc62bf9724ccc",
         "tests/enforcement/test_ml_fast_collection_contract.py": "866488e6395ea7e4268221abeaa1820ee0a5c81f77edc2a8e78f61d7d8f9ec22"
       },
@@ -17779,8 +17779,8 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "abaf7a777a66bba3e4483856c50a33f89ca98bd6",
-      "content_sha256": "3e417d0be2625c824dcc84321fe2ae6367fab2e26142ec272b28bcb29165615e",
+      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
+      "content_sha256": "6400336af945b65b28557d619aa2c452c490d6228dc090f8ae461b4245fed7d8",
       "source_references": [
         "requirements/Makefile",
         "Makefile",

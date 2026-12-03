@@ -512,6 +512,8 @@ def _historical_runtime_requirements():
     # coupling these regression tests to the currently selected capsule.
     runtime = copy.deepcopy(resources.RESOURCE_CONTRACT["runtime"])
     runtime["packages"].pop("markdown-it-py", None)
+    # Isolate Markdown drift from the separate FastAPI security floor.
+    runtime["packages"]["fastapi"] = "0.163.2"
     assert set(resources._PACKAGES).issubset(runtime["packages"])
     environment = {
         "implementation_name": "cpython",
@@ -543,6 +545,15 @@ def test_historical_native_contract_rejects_current_markdown_security_floor():
     candidate_packages = {**runtime["packages"], "markdown-it-py": "4.3.0"}
     resources._validate_runtime_packages(candidate_packages, requirements)
     assert "markdown-it-py" not in runtime["packages"]
+
+
+def test_pre_fix_fastapi_cannot_authorize_native_contract():
+    runtime, requirements = _historical_runtime_requirements()
+    packages = {**runtime["packages"], "markdown-it-py": "4.3.0"}
+    resources._validate_runtime_packages(packages, requirements)
+
+    with pytest.raises(ValueError, match="fastapi"):
+        resources._validate_runtime_packages({**packages, "fastapi": "0.141.1"}, requirements)
 
 
 def test_historical_native_profile_missing_markdown_selects_fallback(evidence, monkeypatch):

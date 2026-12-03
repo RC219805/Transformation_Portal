@@ -128,11 +128,12 @@ The repository's governed web stack currently resolves to:
 
 | Dependency | Source of Truth | Current Version |
 |-----------|-----------------|-----------------|
-| FastAPI | `requirements/base.in` | `0.141.1` |
+| FastAPI | `requirements/base.in` | `0.163.2` |
 | Starlette | `requirements/base.in` + `pyproject.toml` bound | `1.6.0` |
 | Uvicorn | `requirements/base.in` + `pyproject.toml` bound | `0.52.1` |
 
-This baseline combines the FastAPI `0.141.1` update in PR #2042, the curated
+FastAPI `0.163.2` fixes [GHSA-f56c-v883-vx8r](https://github.com/fastapi/fastapi/security/advisories/GHSA-f56c-v883-vx8r).
+This security update builds on the FastAPI `0.141.1` update in PR #2042, the curated
 Starlette `1.6.0` promotion on 2026-08-28, and the already-governed Uvicorn
 `0.52.1` pin. Do not treat future updates to these exact pins as routine
 dependency bumps; use the governance flow documented in
