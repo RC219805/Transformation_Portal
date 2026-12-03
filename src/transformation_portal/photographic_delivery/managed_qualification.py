@@ -26,9 +26,10 @@ import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 from types import CoroutineType, FrameType, GeneratorType
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Coroutine, Iterator
 from urllib.parse import urlsplit
 
 from transformation_portal.ingest.canonical_json import dumps_json
@@ -399,7 +400,7 @@ def _headroom(
     return scratch, reasons
 
 
-def _configure_worker(root: Path) -> None:
+def _configure_worker(root: Path, *, validated_spec: dict[str, Any] | None = None) -> None:
     """Only the new child receives these flags, keys and paths."""
     tenant = "qual_" + uuid.uuid4().hex
     environment = {
@@ -420,8 +421,14 @@ def _configure_worker(root: Path) -> None:
         "TP_ALLOWED_INPUT_ROOTS": str(root),
         "TP_ALLOWED_OUTPUT_ROOTS": str(root),
     }
-    spec = offline._read_json(root / "specification.json", MAX_REPORT_BYTES)
+    spec = offline._read_json(root / "specification.json", MAX_REPORT_BYTES) if validated_spec is None else validated_spec
     environment["TP_PHOTO_REVIEW_THUMBNAILS_ENABLED"] = "1" if spec.get("concurrent_thumbnails", False) else "0"
+    if "pressure" in spec:
+        environment.update(
+            TP_PORTAL_UPLOAD_ROOT=str(root / "workspaces" / tenant / "pressure_uploads"),
+            TP_PORTAL_UPLOAD_RECEIPTS_ENABLED="0",
+            TP_JOB_SUBMISSION_RECOVERY_ENABLED="0",
+        )
     if spec.get("provider", "retained-local") == "canonical-s3":
         services = _canonical_services()
         environment.update(
@@ -1098,6 +1105,14 @@ async def _managed_run(root: Path, spec: dict[str, Any]) -> dict[str, Any]:
     lookup: dict[str, Path] = {}
     store = app._artifact_store()
     canonical = spec.get("provider", "retained-local") == "canonical-s3"
+    pressure_settings = spec.get("pressure")
+    if pressure_settings is not None and (
+        not canonical
+        or spec["scenario"] != "success"
+        or not spec["concurrent_inspection"]
+        or not spec.get("concurrent_thumbnails", False)
+    ):
+        raise ValueError("Pressure measurement requires canonical native, thumbnail, and inspection contention")
     canonical_import = None
     if canonical:
         items, canonical_import = await _seed_canonical(app, root, spec, tenant, job_id)
@@ -1136,6 +1151,9 @@ async def _managed_run(root: Path, spec: dict[str, Any]) -> dict[str, Any]:
     base = f"/v1/jobs/{job_id}/photographic-review"
     results, version = [], 0
     thumbnail_evidence = None
+    pressure_evidence: dict[str, Any] = {}
+    ledger: Any = None
+    ledger_task: asyncio.Task[Any] | None = None
     auxiliary_tasks: list[asyncio.Task[Any]] = []
     contention_index = _contention_source_index(spec["sources"]) if spec.get("concurrent_thumbnails", False) else 0
     contention_scene = f"input-{contention_index:04d}"
@@ -1143,9 +1161,9 @@ async def _managed_run(root: Path, spec: dict[str, Any]) -> dict[str, Any]:
         transport=httpx.ASGITransport(app=_ObservedTransport(api, observer)), base_url="http://localhost"
     ) as client:
 
-        async def request(method: str, target: str, *, expected_status: int = 200, **kwargs: Any) -> Any:
+        async def request(method: str, target: str, *, expected_status: int | None = 200, **kwargs: Any) -> Any:
             response = await client.request(method, target, headers=_headers(method, target), **kwargs)
-            if response.status_code != expected_status:
+            if expected_status is not None and response.status_code != expected_status:
                 raise RuntimeError(f"Managed request rejected: {response.status_code} {response.text[:500]}")
             return response
 
@@ -1203,6 +1221,22 @@ async def _managed_run(root: Path, spec: dict[str, Any]) -> dict[str, Any]:
                     task, observer.thumbnail_entered, "thumbnail decoded raster", on_timeout=observer.record_failure
                 )
                 await inspect_while_held("same_tenant_inspection_completed_while_thumbnail_raster_held", shifted=True)
+                if pressure_settings is not None:
+                    from transformation_portal.photographic_delivery.managed_pressure_review import measure_full_render
+
+                    def require_thumbnail_held() -> None:
+                        if task.done() or observer.thumbnail_release.is_set() or not observer.thumbnail_entered.is_set():
+                            raise RuntimeError("Full render lost its decoded thumbnail overlap")
+
+                    pressure_evidence["render_while_thumbnail_decoded"] = await measure_full_render(
+                        request,
+                        base,
+                        items[contention_index],
+                        service.admission,
+                        max_edge=1599,
+                        require_overlap=require_thumbnail_held,
+                    )
+                    observer.capture("pressure_full_render_completed_while_thumbnail_raster_held", http_status=200)
                 observer.thumbnail_release.set()
                 response = await task
                 evidence = _thumbnail_read_evidence(
@@ -1220,6 +1254,10 @@ async def _managed_run(root: Path, spec: dict[str, Any]) -> dict[str, Any]:
                 observer.pause_thumbnail = False
 
         try:
+            if pressure_settings is not None:
+                from transformation_portal.photographic_delivery.managed_pressure_ledger import prepare_ledger
+
+                ledger = await prepare_ledger(app, root, tenant, pressure_settings)
             unauthorized = await client.get(base)
             if unauthorized.status_code != 401:
                 raise RuntimeError("Managed fixture did not reject an unauthenticated request")
@@ -1339,6 +1377,60 @@ async def _managed_run(root: Path, spec: dict[str, Any]) -> dict[str, Any]:
                                     )
                                     observer.capture("thumbnail_queued_while_native_held")
                                 await inspect_while_held("same_tenant_inspection_completed_while_native_held")
+                                if ledger is not None:
+                                    from transformation_portal.photographic_delivery.managed_pressure_review import (
+                                        measure_full_render,
+                                    )
+
+                                    active_ledger = asyncio.create_task(ledger.run())
+                                    ledger_task = active_ledger
+                                    auxiliary_tasks.append(active_ledger)
+                                    try:
+                                        await _wait_for_barrier(
+                                            active_ledger,
+                                            ledger.admission_started,
+                                            "frozen read reference transaction",
+                                            timeout=12,
+                                            on_timeout=observer.record_failure,
+                                        )
+                                        await _wait_for_barrier(
+                                            active_ledger,
+                                            ledger.cleanup_started,
+                                            "ledger cleanup during the frozen read transaction",
+                                            timeout=2,
+                                            on_timeout=observer.record_failure,
+                                        )
+
+                                        def require_native_ledger_overlap(
+                                            native_task: asyncio.Task[Any], thumbnail_task: asyncio.Task[Any] | None
+                                        ) -> None:
+                                            if (
+                                                native_task.done()
+                                                or observer.helper_release.is_set()
+                                                or thumbnail_task is None
+                                                or thumbnail_task.done()
+                                                or service.admission.snapshot()["queued"] != 1
+                                                or ledger.admission_release.is_set()
+                                                or active_ledger.done()
+                                            ):
+                                                raise RuntimeError("Full render lost its native, thumbnail, or ledger overlap")
+
+                                        pressure_evidence["render_while_native_and_ledger_held"] = await measure_full_render(
+                                            request,
+                                            base,
+                                            entry,
+                                            service.admission,
+                                            max_edge=1600,
+                                            require_overlap=partial(
+                                                require_native_ledger_overlap, operation, queued_thumbnail
+                                            ),
+                                            probe_queues=True,
+                                        )
+                                        observer.capture(
+                                            "pressure_full_render_completed_with_native_and_ledger_held", http_status=200
+                                        )
+                                    finally:
+                                        ledger.admission_release.set()
                             observer.helper_release.set()
                             if observer.pause_transport:
                                 await _wait_for_owned_transport(observer, operation, queued_thumbnail=queued_thumbnail)
@@ -1412,6 +1504,14 @@ async def _managed_run(root: Path, spec: dict[str, Any]) -> dict[str, Any]:
                             auxiliary_tasks.remove(queued_thumbnail)
                             del stale, queued_thumbnail
                             thumbnail_evidence = await measure_thumbnail_contention()
+            if pressure_settings is not None:
+                if ledger_task is None or set(pressure_evidence) != {
+                    "render_while_native_and_ledger_held",
+                    "render_while_thumbnail_decoded",
+                }:
+                    raise RuntimeError("Pressure measurement missed a required Review overlap")
+                pressure_evidence["ledger"] = await ledger_task
+                auxiliary_tasks.remove(ledger_task)
             state = await get_review_store().get(job_id, tenant)
             if state["decisions"] or state["deliveries"] or len(state["revisions"]) != version:
                 raise RuntimeError("Qualification unexpectedly changed approvals/deliveries or lost a revision")
@@ -1454,6 +1554,8 @@ async def _managed_run(root: Path, spec: dict[str, Any]) -> dict[str, Any]:
             )
             if spec.get("concurrent_thumbnails", False) and not mixed_verified:
                 raise RuntimeError("Managed qualification did not prove mixed thumbnail/native/inspection contention")
+            if pressure_settings is not None:
+                pressure_evidence["overlap_verified"] = True
             return {
                 "job_id": job_id,
                 "tenant_id": tenant,
@@ -1466,8 +1568,11 @@ async def _managed_run(root: Path, spec: dict[str, Any]) -> dict[str, Any]:
                 "canonical_fixture_import": canonical_import,
                 "mixed_thumbnail_contention_verified": mixed_verified,
                 "thumbnail_read": thumbnail_evidence,
+                **({"pressure": pressure_evidence} if pressure_settings is not None else {}),
             }
         finally:
+            if ledger is not None:
+                ledger.admission_release.set()
             observer.helper_release.set()
             observer.publication_release.set()
             observer.transport_release.set()
@@ -1483,7 +1588,23 @@ async def _managed_run(root: Path, spec: dict[str, Any]) -> dict[str, Any]:
             await _SharedEngine.dispose(os.environ["TP_DATABASE_URL"])
 
 
-def _worker(specification: Path) -> None:
+def _specification_sha256(spec: dict[str, Any]) -> str:
+    return hashlib.sha256(offline._canonical(spec)).hexdigest()
+
+
+def _read_bound_specification(path: Path, expected_sha256: str) -> dict[str, Any]:
+    spec = offline._read_json(path, MAX_REPORT_BYTES)
+    if not isinstance(spec, dict) or _specification_sha256(spec) != expected_sha256:
+        raise ValueError("Managed qualification specification differs from its bound digest")
+    return spec
+
+
+def _worker(
+    specification: Path,
+    *,
+    run: Callable[[Path, dict[str, Any]], Coroutine[Any, Any, dict[str, Any]]] | None = None,
+    validated_spec: dict[str, Any] | None = None,
+) -> None:
     import psutil
 
     signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
@@ -1491,12 +1612,14 @@ def _worker(specification: Path) -> None:
     initial_high_water = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * multiplier)
     baseline = psutil.Process().memory_info().rss
     started = time.monotonic()
-    spec = offline._read_json(specification, MAX_REPORT_BYTES)
+    spec = offline._read_json(specification, MAX_REPORT_BYTES) if validated_spec is None else validated_spec
+    if "pressure" in spec and (run is None or validated_spec is None):
+        raise ValueError("Pressure qualification requires its dedicated supervised entrypoint")
     root = specification.parent
-    _configure_worker(root)
+    _configure_worker(root, validated_spec=spec)
     if runtime_identity() != spec["runtime"]:
         raise ValueError("Managed qualification runtime changed before execution")
-    result = asyncio.run(_managed_run(root, spec))
+    result = asyncio.run((run or _managed_run)(root, spec))
     if runtime_identity() != spec["runtime"]:
         raise ValueError("Managed qualification runtime changed during execution")
     peak = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * multiplier)
@@ -1504,6 +1627,7 @@ def _worker(specification: Path) -> None:
         root / "managed-result.json",
         {
             **result,
+            **({"specification_sha256": _specification_sha256(spec)} if validated_spec is not None else {}),
             "runtime": spec["runtime"],
             "baseline_rss_bytes": baseline,
             "initial_process_high_water_bytes": initial_high_water,
@@ -1673,7 +1797,7 @@ async def _materialize_s3_products(root: Path, spec: dict[str, Any], products: l
         await store.close()
 
 
-def _verify(specification: Path) -> None:
+def _verify(specification: Path, *, validated_spec: dict[str, Any] | None = None) -> None:
     """Independent decoded verification after the managed worker has exited."""
     import numpy as np
     from PIL import Image
@@ -1682,11 +1806,15 @@ def _verify(specification: Path) -> None:
     from transformation_portal.photographic_delivery.materials import validate_materials_revision_receipt
     from transformation_portal.photographic_delivery.models import DeliveryImage
 
-    spec = offline._read_json(specification, MAX_REPORT_BYTES)
+    spec = offline._read_json(specification, MAX_REPORT_BYTES) if validated_spec is None else validated_spec
+    if "pressure" in spec and validated_spec is None:
+        raise ValueError("Pressure verification requires its dedicated supervised entrypoint")
     root = specification.parent
     if runtime_identity() != spec["runtime"]:
         raise ValueError("Independent verification runtime changed before execution")
     result = offline._read_json(root / "managed-result.json", MAX_REPORT_BYTES)
+    if validated_spec is not None and result.get("specification_sha256") != _specification_sha256(spec):
+        raise ValueError("Managed result differs from its bound qualification specification")
     canonical = spec.get("provider") == "canonical-s3"
     if canonical:
         asyncio.run(_verify_canonical_inventory(spec, result))
@@ -1846,10 +1974,34 @@ def _verify(specification: Path) -> None:
         del before, after
     if runtime_identity() != spec["runtime"]:
         raise ValueError("Independent verification runtime changed during execution")
-    offline._write_json(root / "verification.json", {"scope": "independent_after_managed_worker_exit", "results": verified})
+    offline._write_json(
+        root / "verification.json",
+        {
+            "scope": "independent_after_managed_worker_exit",
+            "results": verified,
+            **({"specification_sha256": _specification_sha256(spec)} if validated_spec is not None else {}),
+        },
+    )
 
 
-def _run_process(root: Path, mode: str, *, memory_limit: int, scratch_limit: int, timeout: int = 300) -> dict[str, int]:
+def _run_process(
+    root: Path,
+    mode: str,
+    *,
+    memory_limit: int,
+    scratch_limit: int,
+    timeout: int = 300,
+    module: str = MODULE,
+    specification_sha256: str | None = None,
+) -> dict[str, int]:
+    specification = root / "specification.json"
+    command = [sys.executable, "-m", module, mode, str(specification)]
+    if specification_sha256 is None:
+        spec = offline._read_json(specification, MAX_REPORT_BYTES)
+    else:
+        spec = _read_bound_specification(specification, specification_sha256)
+        command.append(specification_sha256)
+
     import psutil
 
     log = root / (mode + ".log")
@@ -1871,7 +2023,6 @@ def _run_process(root: Path, mode: str, *, memory_limit: int, scratch_limit: int
         NUMEXPR_NUM_THREADS="1",
         VECLIB_MAXIMUM_THREADS="1",
     )
-    spec = offline._read_json(root / "specification.json", MAX_REPORT_BYTES)
     publication_root = Path(spec["s3_publication_root"]) if spec.get("provider") == "canonical-s3" else None
     object_root = (
         publication_root / _canonical_services()[_SERVICE_ENV[2]] / "tp/managed-qualification" / spec["service_namespace"]
@@ -1883,7 +2034,7 @@ def _run_process(root: Path, mode: str, *, memory_limit: int, scratch_limit: int
         previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
         try:
             process = subprocess.Popen(
-                [sys.executable, "-m", MODULE, mode, str(root / "specification.json")],
+                command,
                 env=environment,
                 stdin=subprocess.DEVNULL,
                 stdout=output,

@@ -715,6 +715,39 @@ missing mixed-contention evidence cannot qualify the run. Existing native
 profile hashes must be captured and measured from the frozen source closure;
 neither these synthetic tests nor a hash refresh supplies fresh measurements.
 
+For descriptor and ledger pressure, run the companion against the same
+canonical fixture and provider. Use a fresh empty loopback Postgres database
+at `0010_upload_receipts` and the private service environment described above.
+Declare the synthetic history cardinality for each state. A release workload
+requires a reviewed representative cardinality. The fixture uses one source
+and one schema-valid descriptor with up to 256 digest-bound mask paths. It
+exercises keyed admission, replay, and ownership-aware cleanup through the real
+Postgres stores. The Review measurements use signed requests against the
+deployed application. The companion retains its evidence in `pressure.json`
+alongside the standard preflight and independent product verification.
+The supervisor, worker, and verifier check the same specification digest.
+
+```bash
+PYTHONPATH=.:src /absolute/private/core-env/bin/python -m transformation_portal.photographic_delivery.managed_pressure \
+  --manifest "$TP_QUAL_MANIFEST" --expected-profile-identity "$TP_QUAL_PROFILE" \
+  --canonical-plan "$TP_QUAL_CANONICAL_PLAN" --canonical-bindings "$TP_QUAL_CANONICAL_BINDINGS" \
+  --s3-container "$TP_QUAL_MINIO_CONTAINER" --s3-publication-root "$TP_QUAL_PUBLICATION_ROOT" \
+  --output "$TP_QUAL_PRESSURE_OUTPUT" --history-per-state 25 --descriptor-regions 256 --submissions 8 \
+  --preflight-only
+```
+
+Use a fresh output path when dropping `--preflight-only` for a measured run.
+The single-pass companion verifies overlap between a native revision, queued
+thumbnail, uncached full render, and a held reference-binding transaction.
+It separately verifies a fresh thumbnail alongside a distinct full render.
+The signed HTTP probe fills the tenant queue. A separate probe fills the same
+process scheduler across synthetic tenant tickets and records its typed
+process-wide rejection and drain.
+The private worker retains the existing admission and resource ceilings and
+adds a scratch reserve for the synthetic fixture. A measured pressure report
+leaves release-profile qualification, deployment and photographic acceptance
+to their separate gates.
+
 ## Review workspace and page thumbnails
 
 At widths of 1,200 pixels and above, the workspace places the photograph rail,
