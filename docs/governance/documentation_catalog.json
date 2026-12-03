@@ -6230,8 +6230,8 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "1da11d820e89f98941d58eb984b40a82d9c1ba70",
-      "content_sha256": "9458a10b02e300c1dbc454a72b38936d41e1960ea471b638aa07d9f4764cfd9e",
+      "source_commit": "80084ff779b136f391ac00c820a47fd67556dbe5",
+      "content_sha256": "485605c2fd6127abb2cdfe2dd84dc0d18ec8c0c31d12314234bcc924265f344d",
       "source_references": [
         ".github/workflows/build.yml",
         ".github/workflows/security-unified.yml",
@@ -12609,14 +12609,14 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "ec1fb16c91f4bb42db1c4ffe02cc34c441667f6a",
+      "source_commit": "e67b46f760c1deded1baacc9ceeca99bb8aefb8b",
       "content_sha256": "cb427f87a57935c3d2a3894ae0a2ff74db272080659c57102c44b626ebf136c1",
       "source_references": [
         ".github/workflows/apex_performance.yml",
         ".github/workflows/performance-monitor.yml"
       ],
       "source_sha256": {
-        ".github/workflows/apex_performance.yml": "c912559c182bd0080b6f2f9abf7e67fd0b4bde12974f7459cc2d9b76c79c1751",
+        ".github/workflows/apex_performance.yml": "ac2713a738b99dd727dd5b1d61710e1a581e53a60e13c0cef56bdd014a7f66b0",
         ".github/workflows/performance-monitor.yml": "9cff920285131bcca0fe387db8fe3a7f1902658e854c25955623be77e3df05d3"
       },
       "validation_commands": [
