@@ -1004,8 +1004,8 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "1578ecbff289640ea4520376d20c6238cee4108b",
-      "content_sha256": "fc5b9d800846600c0be325549f1227190bcce444737f397630a4250d4e4d0ebc",
+      "source_commit": "6a50874c12b61f08de3a97babd3535661466a30d",
+      "content_sha256": "8a49b56d779cc5a076dc20e2d55b299aa8b7e3f1a83540c4cdb44dd4fb2e7c19",
       "source_references": [
         "scripts/governance/check_documentation_catalog.py",
         "tests/test_documentation_catalog.py"
