@@ -94,7 +94,7 @@ Contract notes:
                 </div>
                 <div class="topbar-status" role="group" aria-label="Backend health">
                     <span id="healthIndicator" class="status-dot"></span>
-                    <span id="healthText" class="text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-400">Checking...</span>
+                    <span id="healthText" class="text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-400"><span data-ui="health-status-prefix" aria-hidden="true">Backend </span><span id="healthState">Checking</span></span>
                 </div>
             </div>
 
@@ -763,47 +763,15 @@ Contract notes:
                     </section>
 
                     <section id="buildPathsShell" data-build-step-panel="2" class="mt-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 p-5 build-step-panel" data-ui="build-step-panel">
-                        <div class="flex items-start justify-between gap-3">
-                            <div>
-                                <p class="section-kicker">Step 2</p>
-                                <h3 class="mt-2 text-base font-extrabold tracking-tight text-slate-900 dark:text-white">Set inputs and output destination</h3>
-                                <p class="mt-2 text-[12px] leading-6 text-slate-500 dark:text-slate-400">Choose folders accessible to the processing worker. Your source files stay unchanged.</p>
-                                <p id="pathGuidanceSummary" data-ui="path-guidance-summary" class="mt-2 text-[12px] leading-6 text-slate-600 dark:text-slate-300">Use server-side paths approved for this workspace. The current preview validates access.</p>
-                            </div>
-                            <span class="micro-status">Input → output → dispatch</span>
-                        </div>
+                        <h3 class="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">Set inputs and output destination</h3>
+                        <p class="mt-2 text-[12px] leading-6 text-slate-500 dark:text-slate-400">The run preserves your source files.</p>
+                        <p id="pathGuidanceSummary" data-ui="path-guidance-summary" class="mt-2 text-[12px] leading-6 text-slate-600 dark:text-slate-300">Use server-side paths approved for this workspace. The current preview validates access.</p>
                         <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
                                 <label class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5" for="inputDir">Input Directory</label>
                                 <input type="text" id="inputDir" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-2.5 text-[13px] font-mono transition-colors" value="./input_images" autocomplete="off" spellcheck="false" required aria-required="true" aria-describedby="inputDirGuidance inputDirStatus pathGuidanceSummary" aria-errormessage="inputDirStatus" />
                                 <p id="inputDirGuidance" data-ui="path-guidance-inputDir" class="mt-2 text-[12px] leading-6 text-slate-600 dark:text-slate-300">Choose the source folder required by the selected pipeline.</p>
                                 <p id="inputDirStatus" class="field-status mt-1 text-[12px] leading-6 text-slate-500 dark:text-slate-400">Set the source folder for the next run.</p>
-                                <div id="stagedUploadShell" class="mt-3 hidden rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60 p-4" data-ui="staged-upload-shell">
-                                    <div class="flex flex-wrap items-start justify-between gap-3">
-                                        <div>
-                                            <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Staged Uploads</p>
-                                            <p id="stagedUploadStatus" class="mt-2 text-[12px] leading-6 text-slate-600 dark:text-slate-300">Upload a file set and the staged input directory will replace the current source path.</p>
-                                        </div>
-                                        <div class="flex flex-wrap gap-2">
-                                            <button type="button" id="stagedUploadPickFilesBtn" class="inline-flex items-center justify-center rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-[12px] font-semibold text-slate-700 dark:text-slate-200 transition-colors hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300" data-ui="staged-upload-pick-files">Choose files</button>
-                                            <button type="button" id="stagedUploadPickFolderBtn" class="inline-flex items-center justify-center rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-[12px] font-semibold text-slate-700 dark:text-slate-200 transition-colors hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300" data-ui="staged-upload-pick-folder">Choose folder</button>
-                                        </div>
-                                    </div>
-                                    <div id="stagedUploadDropzone" class="mt-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40 px-4 py-4 text-[12px] leading-6 text-slate-600 dark:text-slate-300" data-ui="staged-upload-dropzone" tabindex="0" role="button" aria-describedby="stagedUploadStatus stagedUploadError" aria-errormessage="stagedUploadError">
-                                        Drop files here or choose a file set from disk. Relative paths are preserved for managed staging.
-                                    </div>
-                                    <div class="mt-3">
-                                        <div class="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                                            <div id="stagedUploadProgressBar" class="h-full w-0 rounded-full bg-indigo-500 transition-[width]" data-ui="staged-upload-progress"></div>
-                                        </div>
-                                        <p id="stagedUploadProgressLabel" class="mt-2 text-[12px] leading-6 text-slate-500 dark:text-slate-400">No upload in progress.</p>
-                                    </div>
-                                    <div id="uploadRecoveryPanel" data-ui="upload-recovery" class="mt-3" hidden></div>
-                                    <div id="stagedUploadSummary" class="mt-3" aria-live="polite" aria-atomic="true" role="status"></div>
-                                    <p id="stagedUploadError" class="mt-1 text-[12px] leading-6 text-red-600 dark:text-red-300" aria-live="assertive" role="alert"></p>
-                                    <input type="file" id="stagedUploadFilesInput" class="hidden" multiple aria-label="Choose staged upload files" aria-describedby="stagedUploadStatus stagedUploadError" aria-errormessage="stagedUploadError" />
-                                    <input type="file" id="stagedUploadFolderInput" class="hidden" webkitdirectory directory multiple aria-label="Choose a staged upload folder" aria-describedby="stagedUploadStatus stagedUploadError" aria-errormessage="stagedUploadError" />
-                                </div>
                             </div>
                             <div>
                                 <label class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5" for="outputDir">Output Directory</label>
@@ -812,6 +780,32 @@ Contract notes:
                                 <p id="outputDirStatus" class="field-status mt-1 text-[12px] leading-6 text-slate-500 dark:text-slate-400">Choose the governed destination for generated outputs.</p>
                                 <button type="button" id="retryOutputDir" data-ui="output-directory-retry" class="mt-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-[12px] font-semibold text-slate-700 dark:text-slate-200" hidden>Retry creating the output directory</button>
                             </div>
+                        </div>
+                        <div id="stagedUploadShell" class="mt-3 hidden rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60 p-4" data-ui="staged-upload-shell">
+                            <div class="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                    <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Staged Uploads</p>
+                                    <p id="stagedUploadStatus" class="mt-2 text-[12px] leading-6 text-slate-600 dark:text-slate-300">Upload a file set and the staged input directory will replace the current source path.</p>
+                                </div>
+                                <div class="flex flex-wrap gap-2">
+                                    <button type="button" id="stagedUploadPickFilesBtn" class="inline-flex items-center justify-center rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-[12px] font-semibold text-slate-700 dark:text-slate-200 transition-colors hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300" data-ui="staged-upload-pick-files">Choose files</button>
+                                    <button type="button" id="stagedUploadPickFolderBtn" class="inline-flex items-center justify-center rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-[12px] font-semibold text-slate-700 dark:text-slate-200 transition-colors hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300" data-ui="staged-upload-pick-folder">Choose folder</button>
+                                </div>
+                            </div>
+                            <div id="stagedUploadDropzone" class="mt-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40 px-4 py-4 text-[12px] leading-6 text-slate-600 dark:text-slate-300" data-ui="staged-upload-dropzone" tabindex="0" role="button" aria-describedby="stagedUploadStatus stagedUploadError" aria-errormessage="stagedUploadError">
+                                Drop files here or choose a file set from disk. Relative paths are preserved for managed staging.
+                            </div>
+                            <div class="mt-3">
+                                <div class="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                                    <div id="stagedUploadProgressBar" class="h-full w-0 rounded-full bg-indigo-500 transition-[width]" data-ui="staged-upload-progress"></div>
+                                </div>
+                                <p id="stagedUploadProgressLabel" class="mt-2 text-[12px] leading-6 text-slate-500 dark:text-slate-400">No upload in progress.</p>
+                            </div>
+                            <div id="uploadRecoveryPanel" data-ui="upload-recovery" class="mt-3" hidden></div>
+                            <div id="stagedUploadSummary" class="mt-3" aria-live="polite" aria-atomic="true" role="status"></div>
+                            <p id="stagedUploadError" class="mt-1 text-[12px] leading-6 text-red-600 dark:text-red-300" aria-live="assertive" role="alert"></p>
+                            <input type="file" id="stagedUploadFilesInput" class="hidden" multiple aria-label="Choose staged upload files" aria-describedby="stagedUploadStatus stagedUploadError" aria-errormessage="stagedUploadError" />
+                            <input type="file" id="stagedUploadFolderInput" class="hidden" webkitdirectory directory multiple aria-label="Choose a staged upload folder" aria-describedby="stagedUploadStatus stagedUploadError" aria-errormessage="stagedUploadError" />
                         </div>
                     </section>
 
@@ -1757,7 +1751,7 @@ Contract notes:
                     </div>
 
                     <div id="selectedJobLogsPanel" class="mt-4 hidden space-y-3" role="tabpanel" aria-labelledby="inspectorLogsTab" tabindex="0">
-                        <p class="text-[12px] leading-6 text-slate-500 dark:text-slate-400">Inspect recent log lines here. Open the full loaded log buffer below for search and export.</p>
+                        <button id="jumpToLoadedLogsBtn" type="button" class="operator-action-btn operator-action-btn-secondary" data-ui="jump-to-loaded-logs">Search or export loaded logs</button>
                         <pre id="selectedJobLogPreview" class="command-frame min-h-[120px] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 text-[11px] font-mono leading-relaxed text-slate-300 overflow-y-auto custom-scrollbar whitespace-pre-wrap break-words"></pre>
                     </div>
                     </div>
@@ -1769,19 +1763,23 @@ Contract notes:
                 <div id="queue-shell" class="portal-shell-card portal-shell-card--queue workspace-shell deferred-shell shell-panel transition-colors duration-300 flex flex-col" data-shell-size="compact" data-ui="queue-panel">
                     <div class="flex items-center justify-between mb-4 pb-4 border-b border-slate-200 dark:border-slate-800">
                         <div>
-                            <h2 id="operateViewTitle" class="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">Job Queue</h2>
+                            <h2 id="operateViewTitle" class="studio-section-title">Job Queue</h2>
                             <p id="queueStatusSummary" class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Newest jobs stay pinned to the top.</p>
                         </div>
                         <span id="queueCount" class="text-[11px] text-slate-500 dark:text-slate-400 font-mono">0 jobs</span>
                     </div>
 
-                    <div class="mb-4 flex flex-wrap items-end gap-3" data-ui="loaded-run-filters">
-                        <label class="flex-1 text-sm" for="loadedRunSearch">Search loaded runs
+                    <div class="mb-4 grid gap-3" data-ui="loaded-run-filters">
+                        <label class="text-sm" for="loadedRunSearch">Search loaded runs
                             <input id="loadedRunSearch" type="search" maxlength="256" aria-describedby="queueStatusSummary" class="w-full text-base rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-800" placeholder="Run ID or workflow" data-ui="loaded-run-search" />
                         </label>
-                        <label class="text-sm" for="loadedRunState">State
-                            <select id="loadedRunState" class="w-full text-base rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-800" data-ui="loaded-run-state"><option value="all">All states</option></select>
-                        </label>
+                        <div class="flex flex-wrap items-end gap-3">
+                            <label class="flex-1 text-sm" for="loadedRunState">State
+                                <select id="loadedRunState" class="w-full text-base rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-800" data-ui="loaded-run-state"><option value="all">All states</option></select>
+                            </label>
+                            <button id="clearLoadedRunFiltersBtn" type="button" class="operator-action-btn operator-action-btn-secondary" data-ui="clear-loaded-run-filters" disabled>Clear filters</button>
+                        </div>
+                        <p id="loadedRunFilterStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
                     </div>
                     <div class="flex-1 overflow-y-auto custom-scrollbar min-h-[100px]">
                         <div id="queueSkeletonState" class="hidden space-y-3" aria-hidden="true" data-ui="queue-skeleton">
@@ -1963,7 +1961,7 @@ Contract notes:
                 <div id="logs-shell" class="portal-shell-card portal-shell-card--logs workspace-shell deferred-shell hidden shell-panel flex-col flex-1 min-h-[400px] overflow-hidden transition-colors duration-300" data-shell-size="tall" data-ui="logs-panel">
                     <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900">
                         <div>
-                            <h2 class="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                            <h2 id="loadedLogsTitle" class="studio-section-title flex items-center gap-2" tabindex="-1">
                                 Loaded Logs
                                 <span id="logStatusIndicator" class="hidden h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
                             </h2>

@@ -111,9 +111,9 @@ test("poll-driven health and empty Review copy avoid unchanged live-region mutat
   const emptyState = between(portal, "function _setTextContentIfChanged", "// ============================================================================\n// 9. JOB RENDERING");
   const artifactPanel = between(review, "function renderArtifactPanel", "function _artifactViewerContext");
 
-  assert.match(health, /_setTextContentIfChanged\(els\.healthText, 'Backend Online'\)/);
-  assert.match(health, /_setTextContentIfChanged\(els\.healthText, 'Backend Offline'\)/);
-  assert.doesNotMatch(health, /healthText\.textContent\s*=/);
+  assert.match(health, /_setTextContentIfChanged\(els\.healthState, 'Online'\)/);
+  assert.match(health, /_setTextContentIfChanged\(els\.healthState, 'Offline'\)/);
+  assert.doesNotMatch(health, /healthState\.textContent\s*=/);
   assert.match(emptyState, /element\.textContent === nextText/);
   assert.match(artifactPanel, /setTextContentIfChanged\(els\.emptyArtifactAction, emptyCopy\.action\)/);
   assert.doesNotMatch(artifactPanel, /emptyArtifactAction\.textContent\s*=/);

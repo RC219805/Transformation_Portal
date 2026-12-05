@@ -649,7 +649,7 @@ const els = {
     closeArtifactViewerBtn: _domId('closeArtifactViewerBtn'),
 
     healthIndicator: _domId('healthIndicator'),
-    healthText: _domId('healthText'),
+    healthState: _domId('healthState'),
     toastContainer: _domId('toastContainer')
 };
 
@@ -10921,7 +10921,7 @@ async function checkBackend(force = false) {
         if (res.ok) {
             state.backendOk = true;
             if (els.healthIndicator) els.healthIndicator.className = 'status-dot ready';
-            _setTextContentIfChanged(els.healthText, 'Backend Online');
+            _setTextContentIfChanged(els.healthState, 'Online');
             if (!wasOnline) {
                 _announcePortalStatus('health', 'Backend online.');
                 state.jobs.forEach((job) => {
@@ -10952,7 +10952,7 @@ async function checkBackend(force = false) {
             }
         });
         if (els.healthIndicator) els.healthIndicator.className = 'status-dot offline';
-        _setTextContentIfChanged(els.healthText, 'Backend Offline');
+        _setTextContentIfChanged(els.healthState, 'Offline');
         _announcePortalStatus('health', 'Backend offline.');
     } finally {
         renderJobQueue(false);

@@ -3077,6 +3077,9 @@ for (const width of [390, 1440]) {
     await expect(page.locator('#inputDirStatus')).toContainText('path authorized for this workspace');
     await expect(page.locator('#inputDirGuidance')).toContainText('Choose files or Choose folder');
     await expect(page.locator('#outputDirGuidance')).toContainText('source');
+    await page.locator('#inputDir').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#outputDir')).toBeFocused();
     await page.locator('#stagedUploadFilesInput').setInputFiles({ name: 'photo.tif', mimeType: 'image/tiff', buffer: Buffer.from('fixture') });
     await expect(page.locator('#inputDir')).toHaveValue(stagedInput);
     await expect.poll(() => runtime.outputDirectoryRequests).toHaveLength(1);
@@ -3088,6 +3091,19 @@ for (const width of [390, 1440]) {
     await expect(page.locator('#outputDir')).toHaveAttribute('aria-invalid', 'true');
     await expect(page.locator('#outputDirGuidance')).toBeVisible();
     await expect(page.locator('#outputDirStatus')).toContainText('path authorized for this workspace');
+    await expect(page.locator('#stagedUploadSummary')).toContainText('Staged 1 file');
+    const [input, output, status, staging] = await Promise.all(
+      ['#inputDir', '#outputDir', '#outputDirStatus', '#stagedUploadShell']
+        .map(selector => page.locator(selector).boundingBox())
+    );
+    expect(staging.y, 'Staging and its receipt follow the destination and its validation message')
+      .toBeGreaterThanOrEqual(status.y + status.height);
+    if (width === 390) {
+      expect(output.y).toBeGreaterThanOrEqual(input.y + input.height);
+    } else {
+      expect(output.x).toBeGreaterThanOrEqual(input.x + input.width);
+      expect(output.y).toBeCloseTo(input.y, 0);
+    }
     await expectNoHorizontalOverflow(page);
     await expectNoWcagViolations(page, `Module path guidance ${width}`);
     await page.screenshot({ path: testInfo.outputPath(`module-path-guidance-${width}.png`), fullPage: true });
@@ -5163,23 +5179,61 @@ function loadedOperateJobs() {
   ];
 }
 
+test('@portal-browser compact header keeps the backend state readable', async ({ page }) => {
+  await installHydratedPortalRoutes(page);
+  await gotoHydratedPortal(page, '/portal?view=overview');
+  await expect(page.locator('#healthText')).toHaveText('Backend Online');
+  await expect(page.locator('[data-ui="health-status-prefix"]')).toBeVisible();
+
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.locator('[data-ui="health-status-prefix"]')).toBeHidden();
+    const healthState = page.locator('#healthState');
+    await expect(healthState).toHaveText('Online');
+    await expect(healthState).toBeVisible();
+    expect(await healthState.evaluate(element => (
+      element.getBoundingClientRect().right <= element.closest('.portal-topbar__brand').getBoundingClientRect().right
+    ))).toBe(true);
+    await expectNoHorizontalOverflow(page, 'Compact health status');
+  }
+});
+
 test('@portal-browser UX08 loaded-run discovery preserves an excluded selected inspector', async ({ page }) => {
   const runtime = await installHydratedPortalRoutes(page, { jobs: loadedOperateJobs() });
   await gotoHydratedPortal(page, '/portal?view=operate&job=job-b');
   await expect(page.locator('#selectedJobIdLabel')).toHaveText('job-b');
   await expect.poll(() => page.locator('[data-ui="queue-row"]').evaluateAll(rows => rows.map(row => row.dataset.jobId))).toEqual(['job-c', 'job-a', 'job-b']);
-  await page.locator('#loadedRunSearch').fill('archive');
-  await expect(page.locator('[data-ui="queue-row"]')).toHaveCount(1);
-  await expect(page.locator('#selectedJobIdLabel')).toHaveText('job-b');
-  await page.locator('#loadedRunSearch').fill('no-such-run');
-  await expect(page.locator('#emptyQueueTitle')).toHaveText('No loaded runs match');
-  await expect(page.locator('#selectedJobIdLabel')).toHaveText('job-b');
-  await page.locator('#loadedRunSearch').fill('');
-  await page.locator('#loadedRunState').selectOption('failed');
-  await expect(page.locator('[data-ui="queue-row"]')).toHaveCount(1);
-  await expect(page.locator('#selectedJobIdLabel')).toHaveText('job-b');
+  const search = page.locator('#loadedRunSearch');
+  const status = page.locator('#loadedRunState');
+  const reset = page.locator('[data-ui="clear-loaded-run-filters"]');
+  const filterStatus = page.locator('#loadedRunFilterStatus');
+  const queueRows = page.locator('[data-ui="queue-row"]');
+  await expect(reset).toBeDisabled();
+  await expect(filterStatus).toBeEmpty();
+
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator('#loadedRunSearch')).toHaveCSS('font-size', '16px');
+  await expect(search).toHaveCSS('font-size', '16px');
+  await search.fill('archive');
+  await expect(queueRows).toHaveCount(1);
+  await expect(filterStatus).toHaveText('Showing 1 of 3 loaded runs.');
+  await expect(page.locator('#selectedJobIdLabel')).toHaveText('job-b');
+  await status.selectOption('succeeded');
+  await expect(page.locator('#emptyQueueTitle')).toHaveText('No loaded runs match');
+  await expect(filterStatus).toHaveText('Showing 0 of 3 loaded runs.');
+  await expect(reset).toBeEnabled();
+  await reset.press('Enter');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(status).toHaveValue('all');
+  await expect(reset).toBeDisabled();
+  await expect(filterStatus).toHaveText('Showing all 3 loaded runs.');
+  await expect(queueRows).toHaveCount(3);
+  await expect(page.locator('#selectedJobIdLabel')).toHaveText('job-b');
+
+  await status.selectOption('failed');
+  await expect(queueRows).toHaveCount(1);
+  await expect(queueRows.first()).toHaveAttribute('data-job-id', 'job-c');
+  await expect(page.locator('#selectedJobIdLabel')).toHaveText('job-b');
   await expectNoHorizontalOverflow(page, 'Loaded run discovery on phone');
   expect(runtime.jobSubmissions).toBe(0);
 });
@@ -5187,9 +5241,15 @@ test('@portal-browser UX08 loaded-run discovery preserves an excluded selected i
 test('@portal-browser UX08 loaded log tools pause follow and export the complete bounded buffer', async ({ page, context }) => {
   const jobs = loadedOperateJobs();
   jobs[0].logs_tail = Array.from({ length: 1205 }, (_, index) => `loaded line ${index}`);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await installHydratedPortalRoutes(page, { jobs });
   await gotoHydratedPortal(page, '/portal?view=operate&job=job-b');
   await page.locator('#inspectorLogsTab').click();
+  await expect(page.locator('[data-ui="logs-panel"]')).toHaveCSS('grid-column-end', '-1');
+  const runUrl = page.url();
+  await page.locator('[data-ui="jump-to-loaded-logs"]').press('Enter');
+  await expect(page.locator('#loadedLogSearch')).toBeFocused();
+  expect(page.url()).toBe(runUrl);
   const pane = page.locator('#logPane');
   await expect(pane).toContainText('loaded line 1204');
   expect((await pane.textContent()).split('\n')[0]).toBe('loaded line 5');
