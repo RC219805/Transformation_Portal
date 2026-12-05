@@ -324,10 +324,11 @@ bounded GET-only receipt checks, then an explicit **Check status** action. An
 unknown outcome never permits an automatic second POST. An intentionally changed
 draft requires a separate, explicit confirmation and retains the earlier attempt.
 
-Upload cancellation stops the browser transport and reconciles its outcome;
-server staging may continue. Recovered input paths require explicit acceptance
-and never replace the chosen output path. Without receipt capability, an
-uncertain upload remains unresolved and its existing paths remain unchanged.
+Upload cancellation stops the browser transport and reconciles its outcome.
+Server staging may continue. The portal keeps both paths until you accept
+the recovered upload. Acceptance applies the recovered input and provisions
+a fresh managed output directory. Without receipt capability, an uncertain
+upload remains unresolved and the portal keeps both paths.
 
 Only opaque attempt IDs, actor-scope digests and creation times enter bounded
 tab storage (at most 16 entries). Request bodies, private Review drafts, upload
@@ -354,10 +355,10 @@ focus to search.
 
 From the inspector's **Logs** tab, use **Search or export loaded logs** to jump
 to the full buffer. Search, pause/resume following, copy, download and clear
-operate on the existing browser buffer of at most 1,200 lines. Pausing preserves scroll position
-while new lines continue to arrive. Copy and download include the entire loaded
-buffer, regardless of the search; clear affects only that local buffer. These
-actions do not fetch or modify durable backend logs.
+operate on the existing browser buffer of at most 1,200 lines. Pausing preserves
+scroll position while new lines continue to arrive. Copy and download include
+the entire loaded buffer. Clearing affects only that local buffer. These actions
+use the buffer already in the browser.
 
 Build retains its workflow values and steps. Friendly workflow labels and saved
 browser-profile provenance clarify the existing controls; compact layouts keep
