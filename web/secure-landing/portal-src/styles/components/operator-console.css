@@ -478,7 +478,7 @@
     #queue-shell { grid-column: 1; grid-row: 1; }
     #selected-job-shell { grid-column: 2; grid-row: 1; }
     #artifacts-shell { grid-column: 3; grid-row: 1; }
-    #logs-shell { grid-column: 3; grid-row: 2; }
+    #logs-shell { grid-column: 2 / -1; grid-row: 2; }
     body[data-console-view="review"] #jobs-shell {
         grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
     }
@@ -692,7 +692,8 @@ textarea {
 
     .portal-topbar__brand .section-kicker,
     .topbar-subtitle,
-    .topbar-title-full {
+    .topbar-title-full,
+    #healthText [aria-hidden] {
         display: none;
     }
 
@@ -709,15 +710,11 @@ textarea {
     }
 
     .topbar-status {
-        max-width: 5.5rem;
         margin-left: 0;
         padding: 0.4rem 0.55rem;
     }
 
     #healthText {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
         white-space: nowrap;
     }
 

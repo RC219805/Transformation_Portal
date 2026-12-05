@@ -348,12 +348,13 @@ pass. Existing route paths, selectors and successful API envelopes are retained.
 
 Operate searches the currently loaded run IDs and workflow names. State filters
 compose with that search; runs sort newest first, with run ID breaking timestamp
-ties. Filtering never changes the selected inspector, even when its run is
-outside the visible results. This is loaded-run discovery, not a server history
-query.
+ties. Filtering keeps the selected run in the inspector, even when it falls
+outside the results. Use **Clear filters** to restore the loaded list and return
+focus to search.
 
-Log search, pause/resume following, copy, download and clear operate on the
-existing browser buffer of at most 1,200 lines. Pausing preserves scroll position
+From the inspector's **Logs** tab, use **Search or export loaded logs** to jump
+to the full buffer. Search, pause/resume following, copy, download and clear
+operate on the existing browser buffer of at most 1,200 lines. Pausing preserves scroll position
 while new lines continue to arrive. Copy and download include the entire loaded
 buffer, regardless of the search; clear affects only that local buffer. These
 actions do not fetch or modify durable backend logs.

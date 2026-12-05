@@ -32,21 +32,30 @@ export function createOperateTools(host) {
   const doc = host.document || globalThis.document;
   const byId = id => doc?.getElementById(id);
   const search = byId('loadedRunSearch'), status = byId('loadedRunState');
+  const clearFilters = byId('clearLoadedRunFiltersBtn'), filterStatus = byId('loadedRunFilterStatus');
   const logSearch = byId('loadedLogSearch'), follow = byId('toggleLogFollowBtn');
   const copy = byId('copyLoadedLogsBtn'), download = byId('downloadLoadedLogsBtn'), summary = byId('loadedLogSummary');
   let criteria = { query: '', status: 'all' }, owner = '', selectedLogJob = '', logQuery = '', following = true;
-  let stateOptions = '', lastQueueDeltaSnapshot = null;
+  let stateOptions = '', lastQueueDeltaSnapshot = null, announceFilter = false;
   function currentJob() { return state.jobs.find(job => job.id === state.selectedJobId); }
+  function resetFilters() {
+    criteria = { query: '', status: 'all' };
+    if (search) search.value = '';
+    if (status) status.value = 'all';
+  }
+  function hasFilters() { return Boolean(criteria.query.trim()) || criteria.status !== 'all'; }
   function reconcileOwner() {
     const actor = state.auth?.actor;
     const next = JSON.stringify([state.auth?.mode, actor?.accessEmail, actor?.username, state.auth?.tenant]);
     if (owner === next) return;
-    owner = next; criteria = { query: '', status: 'all' }; logQuery = ''; following = true; selectedLogJob = '';
-    if (search) search.value = '';
+    owner = next; logQuery = ''; following = true; selectedLogJob = ''; announceFilter = false;
+    resetFilters();
+    if (filterStatus) filterStatus.textContent = '';
     if (logSearch) logSearch.value = '';
   }
   function renderQueueControls() {
     reconcileOwner();
+    if (clearFilters) clearFilters.disabled = !hasFilters();
     if (!status) return;
     const values = [...new Set(state.jobs.map(_displayJobState).filter(Boolean))];
     if (criteria.status !== 'all' && !values.includes(criteria.status)) values.push(criteria.status);
@@ -59,7 +68,18 @@ export function createOperateTools(host) {
     }
     status.value = criteria.status;
   }
-  function visibleJobs() { reconcileOwner(); return filterLoadedJobs(state.jobs, { ...criteria, displayState: _displayJobState }); }
+  function visibleJobs() {
+    reconcileOwner();
+    const visible = filterLoadedJobs(state.jobs, { ...criteria, displayState: _displayJobState });
+    if (announceFilter && filterStatus && !host._isJobsHydrationPending?.()) {
+      const count = state.jobs.length;
+      const result = hasFilters() ? `${visible.length} of ${count}` : `all ${count}`;
+      const message = `Showing ${result} loaded run${count === 1 ? '' : 's'}.`;
+      if (filterStatus.textContent !== message) filterStatus.textContent = message;
+      announceFilter = false;
+    }
+    return visible;
+  }
   function renderLogs() {
     reconcileOwner();
     const job = currentJob();
@@ -98,8 +118,20 @@ export function createOperateTools(host) {
     });
   }
   function clearLogs() { const job = currentJob(); if (job) job.logs = []; renderLogs(); }
-  search?.addEventListener('input', () => { criteria.query = search.value; host.onFilterChange(); });
-  status?.addEventListener('change', () => { criteria.status = status.value; host.onFilterChange(); });
+  function filterChanged() { announceFilter = true; host.onFilterChange(); }
+  search?.addEventListener('input', () => { reconcileOwner(); criteria.query = search.value; filterChanged(); });
+  status?.addEventListener('change', () => { reconcileOwner(); criteria.status = status.value; filterChanged(); });
+  clearFilters?.addEventListener('click', () => {
+    reconcileOwner();
+    if (!hasFilters()) return;
+    resetFilters();
+    search?.focus();
+    filterChanged();
+  });
+  byId('jumpToLoadedLogsBtn')?.addEventListener('click', () => {
+    const target = logSearch && !logSearch.disabled ? logSearch : byId('loadedLogsTitle');
+    target?.focus();
+  });
   logSearch?.addEventListener('input', () => { logQuery = logSearch.value; renderLogs(); });
   follow?.addEventListener('click', () => { following = !following; renderLogs(); });
   copy?.addEventListener('click', () => { if (!copy.disabled && _portalPrivilegesReady()) void copyToClipboard(renderLogs().allText); });

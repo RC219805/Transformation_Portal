@@ -9433,8 +9433,8 @@
       ],
       "prior_classification": "canonical",
       "prior_review_status": "source-reviewed changes",
-      "source_commit": "0de54aac70f0d4294d8af34b49ca631a80118488",
-      "content_sha256": "b89994ff0205447f7c1342eccd34565306771c3b9d7e2df24cadb0da8e43dc30",
+      "source_commit": "eff36dcd950a182afadb1357b5d0cf5799c3d519",
+      "content_sha256": "1299ffe9dd04115e9ad48bdcb6ea0cd84cb3bf3dd3b688b7e07995ad221bbeb7",
       "source_sha256": {}
     },
     {
@@ -14821,7 +14821,7 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "0de54aac70f0d4294d8af34b49ca631a80118488",
+      "source_commit": "eff36dcd950a182afadb1357b5d0cf5799c3d519",
       "content_sha256": "8c3525f1c75ecfbd013c13ea4f4f10abc4310990bb66f4e6661543663bd9342e",
       "source_sha256": {
         "src/transformation_portal/lux_depth/__init__.py": "1dad2547e83cf7eb4d2f4c83e19ff3e144ed07f276f5376db39bca825d3966f3",
@@ -14839,9 +14839,9 @@
         "src/transformation_portal/orchestrator/execution_policy.py": "12b7061929a1d3654cb4cc8514c59e78febeb8ff18b16e3e76868d392afdc457",
         "src/transformation_portal/orchestrator/job_execution.py": "1f080819d3c87d5a33ecc96f32c14baf65aa42f2da478a3ff8c4c9a7ebf5ed4d",
         "src/transformation_portal/orchestrator/storage/operational.py": "2a9aad07e21410ca77ebd53f71dd74d9613342d7258288f5f2dd587ef0a91be6",
-        "portal.html": "05aedbd3105746f3664f6a1879ac3816206556194578279818f4e1ab9c2e49c5",
+        "portal.html": "d550be31915e38c65d7a1616ffa3b33198e7877b2b2870e5a83c1d9c0f568405",
         "web/secure-landing/portal-src/internal/photography-unified.js": "1623ae318be12ce309312d4b429255720f966fe86357c42e138a16af7da21ca7",
-        "web/secure-landing/portal-src/portal.template.js": "22e49e8fd5fa4b3d937d9d07a571594b9474c60cc1e59ff2b98112d07daa526d"
+        "web/secure-landing/portal-src/portal.template.js": "3cea525ea5ce84b9aa331d3bf5d582a2b878ac07cfe389af047d92078c94bc76"
       }
     },
     {
@@ -14912,8 +14912,8 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "0de54aac70f0d4294d8af34b49ca631a80118488",
-      "content_sha256": "880f2b53a338672d211de76a590d1dd841b5fc1c3de7d630a6afe5fa60b6e96b",
+      "source_commit": "eff36dcd950a182afadb1357b5d0cf5799c3d519",
+      "content_sha256": "3ec89d393da97c5da43c4eb33ebfae86a3cc7b59696249f8087e3a3b43ae9af2",
       "source_sha256": {
         "src/transformation_portal/lux_depth_v5/__main__.py": "0fa472cf0535eca4563e1dfc89598912628b89b471b31985eb15cd21431e7c46",
         "src/transformation_portal/core/execution_plan_v4.py": "064d36541de3e76412a315042d4598b00330609655e309846a73791aee8ab84e",
@@ -14924,16 +14924,16 @@
         "src/transformation_portal/portal/photography_jobs.py": "f26a5115e700ab1a62c4f1e4b33aeeb001256c316338e77d5bab2ccaf84910e5",
         "src/transformation_portal/orchestrator/job_execution.py": "1f080819d3c87d5a33ecc96f32c14baf65aa42f2da478a3ff8c4c9a7ebf5ed4d",
         "src/transformation_portal/orchestrator/photography_adapter.py": "4eeca7ad8c9708a0c12b89ff660f21abd93419010ed4b526e98be752e380d683",
-        "portal.html": "05aedbd3105746f3664f6a1879ac3816206556194578279818f4e1ab9c2e49c5",
+        "portal.html": "d550be31915e38c65d7a1616ffa3b33198e7877b2b2870e5a83c1d9c0f568405",
         "web/secure-landing/portal-src/internal/photography.js": "343227abefa1751b53b3855b047c1a6346f10aae3d8496914d138634be154eb3",
-        "web/secure-landing/portal-src/portal.template.js": "22e49e8fd5fa4b3d937d9d07a571594b9474c60cc1e59ff2b98112d07daa526d",
+        "web/secure-landing/portal-src/portal.template.js": "3cea525ea5ce84b9aa331d3bf5d582a2b878ac07cfe389af047d92078c94bc76",
         "tests/lux_depth_v5/test_preview.py": "5603b39c9328dbd4aa30cbf063f3c615aaa86d617e87926548bee30915ffad69",
         "tests/lux_depth_v5/test_pipeline.py": "f836f85c0cafb12c55cf68ce547d4682e4c0bbfc6cbcd30f7f5288619f7af745",
         "tests/orchestrator/test_managed_photography_api.py": "4c9265b65315d7b5e19704ec7bbff490d18ba9da06267f9094923e1c6f9f1e7a",
         "tests/orchestrator/test_managed_photography_publisher.py": "7b5e95b6e1e2635e3a547ec0bc3cd4c51aa10b4156041a268ff1d58bea40fd2b",
         "web/secure-landing/tests/photography.test.mjs": "28b0cc25064b23bf7e654e39698c4ce6347d0b81a302f2dc0915ef6cccb5eec8",
         "web/secure-landing/tests/preview-request-races.test.mjs": "0ae7c97351a0a49b2eecd39bfd0b2ef6b46ad07f59252910e5e555d777604dd3",
-        "web/secure-landing/tests/e2e/ux-runtime.portal.spec.mjs": "80d7e465751857cb8c2f3ff79c7e02750a0afeead68eb80995a64705bd7cb6e5"
+        "web/secure-landing/tests/e2e/ux-runtime.portal.spec.mjs": "d4dc89cf7fb4009e8039bb6d79bb6a9d3db01980db1a1d3c51e121cfc7ede134"
       }
     },
     {
@@ -15015,7 +15015,7 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "0de54aac70f0d4294d8af34b49ca631a80118488",
+      "source_commit": "eff36dcd950a182afadb1357b5d0cf5799c3d519",
       "content_sha256": "f31929f73fa073b2b8411211ad6f82ae1412a02e8a6e383e5f13b2b472737401",
       "source_sha256": {
         "Makefile": "8b1142bc9087d03a790984cba842ee371d31584b78cfbe4409cc9f4c38cb39af",
@@ -15062,16 +15062,16 @@
         "src/transformation_portal/orchestrator/execution_dispatch.py": "2c7cd2521ac5f732222da94c6240115449985c852c7c1610c0485aa4766efa34",
         "src/transformation_portal/orchestrator/execution_policy.py": "12b7061929a1d3654cb4cc8514c59e78febeb8ff18b16e3e76868d392afdc457",
         "src/transformation_portal/orchestrator/job_execution.py": "1f080819d3c87d5a33ecc96f32c14baf65aa42f2da478a3ff8c4c9a7ebf5ed4d",
-        "portal.html": "05aedbd3105746f3664f6a1879ac3816206556194578279818f4e1ab9c2e49c5",
+        "portal.html": "d550be31915e38c65d7a1616ffa3b33198e7877b2b2870e5a83c1d9c0f568405",
         "web/secure-landing/portal-src/internal/photography-v6.js": "cef21ea2c26e449684c7f3f16a058b1f4487cd059f4a9f089fc9341fce3ea63e",
-        "web/secure-landing/portal-src/portal.template.js": "22e49e8fd5fa4b3d937d9d07a571594b9474c60cc1e59ff2b98112d07daa526d",
+        "web/secure-landing/portal-src/portal.template.js": "3cea525ea5ce84b9aa331d3bf5d582a2b878ac07cfe389af047d92078c94bc76",
         "tests/lux_depth_v6/test_managed.py": "8ebb4d3d933aed7a2a91de0422aad5462242700cf1f6c472b74679501c93df65",
         "tests/orchestrator/test_managed_v6_api.py": "7ff1f2a24dcbdebe13c171aed4256b7312643e4866e3425e6aee0a27278376d9",
         "tests/orchestrator/test_managed_v6_execution.py": "8353b73e6263d84706aacccb83a842f18f0f1d53edd176b6961f9e5a5b7564c7",
         "tests/orchestrator/test_managed_v6_services.py": "46d8b0241a7d27f28647a4664106cb7d300098a2d908cc77801d2f93aa1692d6",
         "tests/orchestrator/test_photography_v6_adapter.py": "490132b81f91b3eee882e6b5ce8d1b3b64b6f6974035d9ee5aef0a2feb565d2e",
         "web/secure-landing/tests/photography-v6.test.mjs": "e907aac5af6f6eb5d883afceb3161e1c6b6993a737a960f1356b19dcfdf59c4a",
-        "web/secure-landing/tests/e2e/ux-runtime.portal.spec.mjs": "80d7e465751857cb8c2f3ff79c7e02750a0afeead68eb80995a64705bd7cb6e5",
+        "web/secure-landing/tests/e2e/ux-runtime.portal.spec.mjs": "d4dc89cf7fb4009e8039bb6d79bb6a9d3db01980db1a1d3c51e121cfc7ede134",
         "src/transformation_portal/core/execution_plan_v2.py": "1ccaa8f96f999ccc5970841ccf6ea9563ba43e0b6663b07e739f10d4898cfc9d",
         "tests/lux_depth_v6/test_publication_integrity.py": "45328cb3aea5d986ace117c1d585816c6cb609818c16c4c684d21caaa06df0a7",
         "src/transformation_portal/core/depth_evidence.py": "0580fdfb65069c2112fcb8ad52666cedb2ba6a25f39ccdd3b11487d64e34fe9f",
@@ -15408,7 +15408,7 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "977029cf6a4f227c6676e5de2e72bab5b41686e4",
+      "source_commit": "eff36dcd950a182afadb1357b5d0cf5799c3d519",
       "content_sha256": "955a8ef147ecdf80c7c81b21f9a236ae1a10b63c1a8584b7c1e40147cfe98d03",
       "source_sha256": {
         "app.py": "027b9630ee6706358bf285ea5d5d9e583ca0f1d92f5846e0e631a4d1ccf91a2f",
@@ -15437,7 +15437,7 @@
         "web/secure-landing/portal-src/build-surface-deferred.js": "9cde3e4db9721c037b8701000ed0f28faa874181d3677845299541654587339d",
         "web/secure-landing/portal-src/internal/photographic-profiles.js": "a3a47598808d61b68cdec5b75d0320e42c4145b51ce9d0efc0cee2073e0d40b1",
         "web/secure-landing/portal-src/photographic-review.js": "1b8d34de2eea444668f3e5b8bceb138897f442ed61e02aff483b8e499831a98e",
-        "web/secure-landing/portal-src/portal.template.js": "22e49e8fd5fa4b3d937d9d07a571594b9474c60cc1e59ff2b98112d07daa526d",
+        "web/secure-landing/portal-src/portal.template.js": "3cea525ea5ce84b9aa331d3bf5d582a2b878ac07cfe389af047d92078c94bc76",
         "web/secure-landing/package.json": "6322ea0319a24c96582182f7ec5b34ac7d72ef0fe708fc3412c59fdee952d212",
         "config/portal_asset_budgets.json": "2d81465a8e78009bb3de87f37a649c548c87ea71be0953f0c4b9ba651d8a8d98",
         "tests/orchestrator/test_photographic_review_access.py": "ce26e93505e14b904d6330f14c0a1bd07fd06408bb3880e4931938f06d276848",
@@ -15451,7 +15451,7 @@
         "tests/evals/test_apex_metrics.py": "7e40038fad5b486d193299a5fc2c2163c2fedd512be7b9d4cffae1363f95f3af",
         "web/secure-landing/tests/photographic-review.test.mjs": "3173ec252358955e884ce58f50ffdbe2aeb8f6da1f18f267830f5b94cfab5322",
         "web/secure-landing/tests/portal-photographic-profiles.test.mjs": "1c4811f34fe7cbb83e316ec042ac7092753a1e4c8c4b93abe05d11fc8be224e3",
-        "web/secure-landing/tests/e2e/ux-runtime.portal.spec.mjs": "80d7e465751857cb8c2f3ff79c7e02750a0afeead68eb80995a64705bd7cb6e5",
+        "web/secure-landing/tests/e2e/ux-runtime.portal.spec.mjs": "d4dc89cf7fb4009e8039bb6d79bb6a9d3db01980db1a1d3c51e121cfc7ede134",
         "tools/ad_editorial_post_pipeline.py": "ea15d11bc549a896600bbc20e2de4aa2a684e265fa2bd096fca4d5157d666612",
         "tests/test_ad_editorial_post_pipeline_paths.py": "7eb292203176ab569471e1e7242622ca64c250ea9aab2d1c5eddd6cdef88da2d",
         "tests/orchestrator/test_photographic_review_thread_ownership.py": "51c7bd8d2076f82fd6536c1e637f053339ec462cc4f564d85551440fb5c3036c",

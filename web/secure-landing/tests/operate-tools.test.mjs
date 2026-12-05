@@ -61,23 +61,33 @@ test('empty and filtered-empty logs stay distinct without implying durable full-
 
 function controlsFixture(portalRenderScheduler) {
   class Control {
-    value = ''; textContent = ''; disabled = false; scrollTop = 0; scrollHeight = 1000;
+    value = ''; disabled = false; focused = false; scrollTop = 0; scrollHeight = 1000;
+    text = ''; textWrites = 0;
     listeners = new Map(); attributes = new Map(); dataset = {};
+    get textContent() { return this.text; }
+    set textContent(value) { this.text = value; this.textWrites += 1; }
     addEventListener(name, handler) { this.listeners.set(name, handler); }
     setAttribute(name, value) { this.attributes.set(name, value); }
     replaceChildren(...children) { this.children = children; }
     trigger(name) { return this.listeners.get(name)?.(); }
+    focus() { this.focused = true; }
   }
-  const controls = new Map(['loadedRunSearch', 'loadedRunState', 'loadedLogSearch', 'toggleLogFollowBtn', 'copyLoadedLogsBtn', 'downloadLoadedLogsBtn', 'loadedLogSummary'].map(id => [id, new Control()]));
+  const controls = new Map([
+    'loadedRunSearch', 'loadedRunState', 'clearLoadedRunFiltersBtn', 'loadedRunFilterStatus',
+    'jumpToLoadedLogsBtn', 'loadedLogsTitle', 'loadedLogSearch', 'toggleLogFollowBtn',
+    'copyLoadedLogsBtn', 'downloadLoadedLogsBtn', 'loadedLogSummary',
+  ].map(id => [id, new Control()]));
   const state = { auth: { mode: 'managed', actor: { accessEmail: 'alice@example.test', username: 'alice' } },
     selectedJobId: 'job-b', jobs: structuredClone(jobs).map(job => ({ ...job, logs: ['first', 'second'] })) };
   const logPane = new Control(), copied = [];
-  let filters = 0, privileged = true;
+  let filters = 0, privileged = true, loading = false;
   const api = createOperateTools({ state, els: { logPane }, maxLogLines: 1200, portalRenderScheduler,
     document: { getElementById: id => controls.get(id), createElement: () => new Control() },
     _displayJobState: job => job.state, _portalPrivilegesReady: () => privileged,
+    _isJobsHydrationPending: () => loading,
     copyToClipboard: value => copied.push(value), onFilterChange: () => { filters += 1; } });
-  return { api, state, logPane, controls, copied, filters: () => filters, deny: () => { privileged = false; } };
+  return { api, state, logPane, controls, copied, filters: () => filters, deny: () => { privileged = false; },
+    setLoading: value => { loading = value; } };
 }
 
 test('pause follow retains the scroll position while continuing to show loaded lines', () => {
@@ -103,6 +113,68 @@ test('filter controls leave selected inspector identity intact and log search do
   assert.equal(h.logPane.textContent, 'second\n');
   h.controls.get('copyLoadedLogsBtn').trigger('click');
   assert.deepEqual(h.copied, ['first\nsecond\n']);
+});
+
+test('clear filters restores both controls and focus without changing the selected run', () => {
+  const { api, state, controls, filters } = controlsFixture();
+  const search = controls.get('loadedRunSearch'), status = controls.get('loadedRunState');
+  const clear = controls.get('clearLoadedRunFiltersBtn'), summary = controls.get('loadedRunFilterStatus');
+  assert.equal(clear.disabled, true);
+  assert.equal(summary.textContent, '');
+
+  search.value = 'archive'; search.trigger('input');
+  status.value = 'succeeded'; status.trigger('change');
+  api.renderQueueControls();
+  assert.equal(clear.disabled, false);
+  assert.deepEqual(api.visibleJobs(), []);
+  assert.equal(summary.textContent, 'Showing 0 of 3 loaded runs.');
+
+  clear.trigger('click');
+  api.renderQueueControls();
+  assert.deepEqual(api.visibleJobs().map(job => job.id), ['job-c', 'job-a', 'job-b']);
+  assert.equal(search.value, '');
+  assert.equal(status.value, 'all');
+  assert.equal(search.focused, true);
+  assert.equal(clear.disabled, true);
+  assert.equal(summary.textContent, 'Showing all 3 loaded runs.');
+  assert.equal(state.selectedJobId, 'job-b');
+  assert.equal(filters(), 3);
+});
+
+test('filter announcements wait for loaded runs, avoid repeats, and clear across account changes', () => {
+  const { api, state, controls, setLoading } = controlsFixture();
+  const search = controls.get('loadedRunSearch'), summary = controls.get('loadedRunFilterStatus');
+  setLoading(true);
+  search.value = 'archive'; search.trigger('input'); api.visibleJobs();
+  assert.equal(summary.textContent, '');
+  setLoading(false);
+  api.visibleJobs();
+  assert.equal(summary.textContent, 'Showing 1 of 3 loaded runs.');
+  const writes = summary.textWrites;
+  search.value = 'archive-gate'; search.trigger('input'); api.visibleJobs();
+  assert.equal(summary.textWrites, writes);
+  state.jobs.pop();
+  api.visibleJobs();
+  assert.equal(summary.textWrites, writes);
+
+  search.value = 'lux'; search.trigger('input');
+  state.auth.actor.username = 'bob';
+  api.renderQueueControls();
+  assert.equal(controls.get('clearLoadedRunFiltersBtn').disabled, true);
+  assert.equal(search.value, '');
+  assert.equal(api.visibleJobs().length, 2);
+  assert.equal(summary.textContent, '');
+});
+
+test('the inspector log shortcut focuses search or the heading when no run is selected', () => {
+  const { api, state, controls } = controlsFixture();
+  const shortcut = controls.get('jumpToLoadedLogsBtn');
+  shortcut.trigger('click');
+  assert.equal(controls.get('loadedLogSearch').focused, true);
+  state.selectedJobId = '';
+  api.renderLogs();
+  shortcut.trigger('click');
+  assert.equal(controls.get('loadedLogsTitle').focused, true);
 });
 
 test('clearing loaded logs is local and newly selected runs reset log search and following', () => {
