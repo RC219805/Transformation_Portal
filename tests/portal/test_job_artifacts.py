@@ -330,6 +330,56 @@ def test_direct_index_prefers_run_card_scoped_artifacts(tmp_path: Path) -> None:
     assert "depth/stale_depth.png" not in result.artifact_lookup
 
 
+@pytest.mark.parametrize("recipe", [None, "relative_depth_surface_v1", "unknown_recipe"])
+def test_roughness_download_metadata_requires_the_carried_surface_recipe(tmp_path: Path, recipe: str | None) -> None:
+    module = importlib.import_module("transformation_portal.portal.job_artifacts")
+    roughness = "pbr/execution/new/scene_roughness.png"
+    ao = "pbr/execution/new/scene_ao.png"
+    unrelated = "renders/scene_roughness.png"
+    artifact_index = []
+    for name, artifact_type in ((roughness, "pbr_roughness"), (ao, "pbr_ao"), (unrelated, "pbr_roughness")):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(name.encode())
+        artifact_index.append({"relative_path": name, "artifact_type": artifact_type})
+
+    configuration = {"recipe": recipe} if recipe is not None else {}
+    run_card = {
+        "batch_id": "new",
+        "artifact_index": artifact_index,
+        "effective_config": {
+            "execution_contract": {
+                "authoritative_plan": {
+                    "nodes": [{"stage_registry_id": "tp.stage.lux.pbr.v1", "configuration": configuration}]
+                },
+            },
+        },
+    }
+    (tmp_path / "run_card_new.json").write_text(json.dumps(run_card), encoding="utf-8")
+
+    index = module._index_job_artifacts(job_id="job_pbr_metadata", output_dir=tmp_path)
+    items = {item["relative_path"]: item for item in index.items}
+    item = items[roughness]
+    assert item["download_url"] == f"/v1/jobs/job_pbr_metadata/artifacts/{roughness}"
+    assert item["content_type"] == "image/png" and item["artifact_type"] == "image"
+    assert item["display_hint"]["role"] == "supporting_preview"
+    assert item["display_hint"]["priority"] == 700
+    assert item["display_hint"]["compare_group"]
+    assert index.artifact_lookup[roughness] == (tmp_path / roughness).resolve()
+
+    if recipe == "relative_depth_surface_v1":
+        assert item["display_hint"]["label"] == "Roughness (placeholder)"
+        assert item["kind"] == "depth_derived_preview"
+        assert item["physical_material_estimate"] is False
+    else:
+        assert item["display_hint"]["label"] == "Supporting Preview"
+        assert "kind" not in item and "physical_material_estimate" not in item
+
+    for path in ao, unrelated:
+        assert items[path]["display_hint"]["label"] == "Supporting Preview"
+        assert "kind" not in items[path] and "physical_material_estimate" not in items[path]
+
+
 def test_direct_index_uses_batch_manifest_when_run_card_has_no_artifact_index(
     tmp_path: Path,
 ) -> None:

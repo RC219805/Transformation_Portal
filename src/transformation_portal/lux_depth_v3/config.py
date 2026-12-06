@@ -25,6 +25,7 @@ _XXHASH_AVAILABLE = importlib.util.find_spec("xxhash") is not None
 
 LEGACY_PBR_RECIPE = "legacy_minmax_sobel_laplacian_gradient"
 SURFACE_PBR_RECIPE = "relative_depth_surface_v1"
+PBR_ROUGHNESS_PLACEHOLDER_LABEL = "Roughness (placeholder)"
 
 
 class DeprecatedOutputFlagWarning(FutureWarning):

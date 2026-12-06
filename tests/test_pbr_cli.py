@@ -275,7 +275,7 @@ class TestValidInvocations:
 
         assert result.exit_code == 0
         assert "Normal Map:" in result.stdout
-        assert "Roughness Map:" in result.stdout
+        assert "Roughness (placeholder):" in result.stdout
         assert "Ambient Occlusion:" in result.stdout
 
 

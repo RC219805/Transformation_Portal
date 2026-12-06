@@ -561,6 +561,7 @@ class TestDottedInputNamesKeepSeparateArtifacts:
         from transformation_portal.lux_depth_v3.config import SURFACE_PBR_RECIPE, EnhanceConfig
         from transformation_portal.lux_depth_v3.execution_lifecycle import prepare_lux_execution
         from transformation_portal.lux_depth_v3.orchestrator import EnhanceOrchestrator
+        from transformation_portal.portal.job_artifacts import _index_job_artifacts
 
         inputs = tmp_path / "inputs"
         inputs.mkdir()
@@ -582,12 +583,18 @@ class TestDottedInputNamesKeepSeparateArtifacts:
         results = orchestrator.enhance_batch(inputs)
 
         assert sorted((Path(r["image"]).name, r["status"]) for r in results) == sorted((name, "ok") for name in sizes)
+        artifact_index = _index_job_artifacts(job_id="job_pbr", output_dir=output)
+        items = {item["relative_path"]: item for item in artifact_index.items}
         normal_names = set()
         for result in results:
             key = make_output_key(Path(result["image"]), inputs)
             pbr_assets = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))["pbr_assets"]
             assert pbr_assets["config"]["recipe"] == SURFACE_PBR_RECIPE
             assert pbr_assets["config"]["physical_material_estimate"] is False
+            roughness_path = Path(pbr_assets["roughness_path"]).relative_to(output).as_posix()
+            assert items[roughness_path]["display_hint"]["label"] == "Roughness (placeholder)"
+            assert items[roughness_path]["kind"] == "depth_derived_preview"
+            assert items[roughness_path]["physical_material_estimate"] is False
             normal_path = Path(pbr_assets["normal_path"])
             assert normal_path.name == f"{key.name}_normal.png"
             with Image.open(normal_path) as normal:

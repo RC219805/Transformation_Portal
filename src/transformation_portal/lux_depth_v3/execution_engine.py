@@ -45,7 +45,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from ..ingest.canonical_json import dumps_json
-from .config import LEGACY_PBR_RECIPE, SURFACE_PBR_RECIPE, EnhanceConfig
+from .config import LEGACY_PBR_RECIPE, PBR_ROUGHNESS_PLACEHOLDER_LABEL, SURFACE_PBR_RECIPE, EnhanceConfig
 from .depth_writer import atomic_write_depth_u16_png_with_stats
 from .io_atomic import atomic_temp_file, atomic_write_bytes, atomic_write_pil_png
 from .manifest import BackendSelectionMetadata, DepthMetadata
@@ -337,7 +337,10 @@ def generate_pbr_stage(
         logger.info(
             "PBR maps generated in %.2fs: %s",
             pbr_runtime,
-            list(pbr_paths.keys()),
+            [
+                PBR_ROUGHNESS_PLACEHOLDER_LABEL if map_type == "roughness" and recipe_provenance else map_type
+                for map_type in pbr_paths
+            ],
         )
 
         return PBRStageResult(
