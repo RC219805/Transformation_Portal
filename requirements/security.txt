@@ -22,7 +22,7 @@ cyclonedx-python-lib==11.12.0
     # via pip-audit
 defusedxml==0.7.1
     # via py-serializable
-filelock==4.3.0
+filelock==4.3.3
     # via
     #   -r security.in
     #   cachecontrol

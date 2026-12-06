@@ -92,7 +92,7 @@ execnet==2.1.2
     # via pytest-xdist
 fastapi==0.163.2
     # via -r base.in
-filelock==4.3.0
+filelock==4.3.3
     # via
     #   -r all.in
     #   python-discovery
@@ -206,6 +206,8 @@ numpy==2.4.6
     #   scikit-learn
     #   scipy
     #   tifffile
+opencv-python==4.14.0.94 ; platform_system != "Linux"
+    # via -r base.in
 opencv-python-headless==4.14.0.94 ; platform_system == "Linux"
     # via -r base.in
 opentelemetry-api==1.45.3
