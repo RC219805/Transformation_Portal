@@ -18,7 +18,6 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 from urllib.parse import quote
 
-from transformation_portal.lux_depth_v3.config import PBR_ROUGHNESS_PLACEHOLDER_LABEL, SURFACE_PBR_RECIPE
 from transformation_portal.lux_depth_v3.run_card_contract import infer_run_card_version
 from transformation_portal.stage_graph.registry import StageRegistryIdentifier
 
@@ -718,6 +717,8 @@ def _run_card_used_surface_pbr(run_card: Mapping[str, Any]) -> bool:
         return False
     for node in nodes:
         if isinstance(node, Mapping) and node.get("stage_registry_id") == StageRegistryIdentifier.LUX_PBR.value:
+            from transformation_portal.lux_depth_v3.config import SURFACE_PBR_RECIPE
+
             configuration = node.get("configuration")
             return isinstance(configuration, Mapping) and configuration.get("recipe") == SURFACE_PBR_RECIPE
     return False
@@ -769,10 +770,13 @@ def _build_scoped_job_artifacts_from_run_metadata(
                     fingerprint_max_bytes=fingerprint_max_bytes,
                     fingerprint_chunk_bytes=fingerprint_chunk_bytes,
                 )
-                for item in items:
-                    if item["relative_path"] in roughness_previews:
-                        item["display_hint"]["label"] = PBR_ROUGHNESS_PLACEHOLDER_LABEL
-                        item.update(kind="depth_derived_preview", physical_material_estimate=False)
+                if roughness_previews:
+                    from transformation_portal.lux_depth_v3.config import PBR_ROUGHNESS_PLACEHOLDER_LABEL
+
+                    for item in items:
+                        if item["relative_path"] in roughness_previews:
+                            item["display_hint"]["label"] = PBR_ROUGHNESS_PLACEHOLDER_LABEL
+                            item.update(kind="depth_derived_preview", physical_material_estimate=False)
                 return items, lookup, truncated
 
     if metadata.batch_manifest_path is not None:
