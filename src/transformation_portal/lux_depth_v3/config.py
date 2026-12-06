@@ -23,6 +23,9 @@ if TYPE_CHECKING:
 
 _XXHASH_AVAILABLE = importlib.util.find_spec("xxhash") is not None
 
+LEGACY_PBR_RECIPE = "legacy_minmax_sobel_laplacian_gradient"
+SURFACE_PBR_RECIPE = "relative_depth_surface_v1"
+
 
 class DeprecatedOutputFlagWarning(FutureWarning):
     """Visible warning for legacy output switches pending major removal."""
@@ -606,9 +609,14 @@ class EnhanceConfig:
     # Excluded from repr/equality; never serialised.
     _apex_strict_requested: bool = field(default=False, repr=False, compare=False)
 
+    # Prior frozen plans omit this option and replay the legacy recipe.
+    pbr_recipe: str = SURFACE_PBR_RECIPE
+
     def __post_init__(self) -> None:
         """Normalize backend identifiers and compatibility fields."""
         validate_geometry_recipe(self.geometry_recipe)
+        if self.pbr_recipe not in (LEGACY_PBR_RECIPE, SURFACE_PBR_RECIPE):
+            raise ValueError(f"Unsupported V3 PBR recipe: {self.pbr_recipe!r}")
         native_requested = self.native_materials_manifest is not None or self.native_materials_binding is not None
         if self.native_materials_policy is not None and not native_requested:
             raise ValueError("Native Materials policy requires an explicit manifest")

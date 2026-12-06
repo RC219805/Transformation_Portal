@@ -44,7 +44,7 @@ from ..core.da3_runtime import REPO_LOCAL_DA3_PYTHON, find_repo_root, repo_local
 from ..core.raw_runtime import RAW_RUNTIME_ENV_VAR, REPO_LOCAL_RAW_PYTHON, repo_local_raw_python_path
 from ..ingest.canonical_json import canonicalize_json, dumps_json
 from ._backend_contract import normalize_backend_id
-from .config import DA3Config, EnhanceConfig, ModelVariant, Preset
+from .config import LEGACY_PBR_RECIPE, DA3Config, EnhanceConfig, ModelVariant, Preset
 from .manifest import ConfigFingerprint
 from .model_registry import resolve_legacy_model_variant_key
 from .model_resolution import (
@@ -706,6 +706,7 @@ def build_pbr_fingerprint_payload(config: EnhanceConfig) -> Dict[str, Any]:
         "ao_strength": float(config.pbr_ao_strength),
         "ao_blur_radius": int(config.pbr_ao_blur_radius),
         "ao_bias": float(config.pbr_ao_bias),
+        **({"recipe": config.pbr_recipe} if config.generate_pbr and config.pbr_recipe != LEGACY_PBR_RECIPE else {}),
     }
 
 

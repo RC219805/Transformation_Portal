@@ -157,8 +157,6 @@ from .manifest import (
     get_git_revision,
 )
 from .path_aliasing import relative_to_path_alias
-from .pbr import generate_pbr_maps
-from .pbr_writer import write_pbr_maps
 from .postprocessing import Postprocessor
 from .provenance import ExiftoolNotFoundError, ProvenanceError, capture_provenance
 from .reconstruction_manifest import build_reconstruction_manifest, write_reconstruction_manifest
@@ -239,8 +237,8 @@ _resolve_requested_backend = resolve_requested_backend
 _select_backend = select_backend
 
 # ADR-043 Phase 6: Execution engine extracted to execution_engine.py
-# NOTE: The orchestrator keeps its own _generate_pbr_stage and _run_v2_stage methods
-# because they have different signatures and return types than the standalone functions.
+# The orchestrator adapts the PBR result to its manifest dictionary and keeps
+# a separate _run_v2_stage method for its legacy return type.
 # - EnhanceOrchestrator._generate_pbr_stage(self, depth, output_key) -> Optional[dict]
 # - EnhanceOrchestrator._run_v2_stage(self, image_input, ...) -> tuple[dict, float, Optional[Path]]
 # The extracted functions are the new canonical API for standalone use:
@@ -4936,92 +4934,11 @@ class EnhanceOrchestrator:
             depth_attempts,
         )
 
-    def _generate_pbr_stage(
-        self,
-        depth: Any,
-        output_key: Path,
-    ) -> Optional[dict]:
-        """Generate PBR maps from depth data.
-
-        Args:
-            depth: Depth array (numpy)
-            output_key: Output key for artifact naming
-
-        Returns:
-            Dictionary with PBR asset paths
-                and metadata, or None
-        """
+    def _generate_pbr_stage(self, depth: Any, output_key: Path) -> Optional[dict]:
+        """Publish the configured V3 PBR map bundle and its provenance."""
         if not self.config.generate_pbr:
             return None
-
-        try:
-            logger.info("Generating PBR maps...")
-            pbr_t0 = time.time()
-            pbr_perf_t0 = time.perf_counter()
-
-            # Use to_pbr_config() for consistent parameter conversion
-            pbr_config = self.config.to_pbr_config()
-
-            # Generate maps from depth
-            pbr_generate_t0 = time.perf_counter()
-            normal_map, roughness_map, ao_map = generate_pbr_maps(depth, config=pbr_config)
-            pbr_generate_ms = round((time.perf_counter() - pbr_generate_t0) * 1000.0, 3)
-
-            # Write PBR maps
-            pbr_write_t0 = time.perf_counter()
-            pbr_dir = self.output_root / "pbr"
-            pbr_dir.mkdir(parents=True, exist_ok=True)
-
-            # An output key is ``<stem>_<ext>_<hash8>`` and carries no file
-            # extension, so its full name is the artifact base name.
-            # ``Path.stem`` would cut a key with an interior dot (input
-            # ``2024.05.01_front.jpg``) before its discriminating hash.
-            pbr_paths = write_pbr_maps(
-                normal_map=normal_map,
-                roughness_map=roughness_map,
-                ao_map=ao_map,
-                output_dir=pbr_dir,
-                base_name=output_key.name,
-            )
-            pbr_write_ms = round((time.perf_counter() - pbr_write_t0) * 1000.0, 3)
-
-            pbr_runtime = time.time() - pbr_t0
-            pbr_total_ms = round((time.perf_counter() - pbr_perf_t0) * 1000.0, 3)
-            logger.info(
-                "PBR maps generated in" " %.2fs: %s",
-                pbr_runtime,
-                list(pbr_paths.keys()),
-            )
-
-            # Store paths for manifest
-            pbr_assets = {
-                "normal_path": str(pbr_paths["normal"]),
-                "roughness_path": str(pbr_paths["roughness"]),
-                "ao_path": str(pbr_paths["ao"]),
-                "runtime_seconds": pbr_runtime,
-                "timing_ms": {
-                    "generate_maps": pbr_generate_ms,
-                    "write_maps": pbr_write_ms,
-                    "total": pbr_total_ms,
-                },
-                "config": {
-                    "normal_strength": pbr_config.normal_strength,
-                    "normal_blur_radius": pbr_config.normal_blur_radius,
-                    "roughness_strength": pbr_config.roughness_strength,
-                    "roughness_blur_radius": (pbr_config.roughness_blur_radius),
-                    "ao_strength": pbr_config.ao_strength,
-                    "ao_blur_radius": pbr_config.ao_blur_radius,
-                    "ao_bias": pbr_config.ao_bias,
-                },
-            }
-            return pbr_assets
-
-        except Exception as pbr_error:
-            logger.warning(
-                "PBR generation failed" " (non-blocking): %s",
-                pbr_error,
-            )
-            return None
+        return generate_pbr_stage(depth, output_key, self.output_root, self.config).to_dict()
 
     def _expected_materials_v3_enhanced_path(
         self,

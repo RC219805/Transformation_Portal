@@ -558,7 +558,7 @@ class TestDottedInputNamesKeepSeparateArtifacts:
     def test_prepared_batch_writes_one_pbr_set_per_dotted_input(self, tmp_path: Path) -> None:
         """The production path delivered one input the other input's maps and still passed evidence."""
         from transformation_portal.lux_depth_v3.artifact_manager import make_output_key
-        from transformation_portal.lux_depth_v3.config import EnhanceConfig
+        from transformation_portal.lux_depth_v3.config import SURFACE_PBR_RECIPE, EnhanceConfig
         from transformation_portal.lux_depth_v3.execution_lifecycle import prepare_lux_execution
         from transformation_portal.lux_depth_v3.orchestrator import EnhanceOrchestrator
 
@@ -586,12 +586,45 @@ class TestDottedInputNamesKeepSeparateArtifacts:
         for result in results:
             key = make_output_key(Path(result["image"]), inputs)
             pbr_assets = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))["pbr_assets"]
+            assert pbr_assets["config"]["recipe"] == SURFACE_PBR_RECIPE
+            assert pbr_assets["config"]["physical_material_estimate"] is False
             normal_path = Path(pbr_assets["normal_path"])
             assert normal_path.name == f"{key.name}_normal.png"
             with Image.open(normal_path) as normal:
                 assert normal.size == sizes[Path(result["image"]).name]
             normal_names.add(normal_path.name)
         assert len(normal_names) == 2
+
+    def test_current_pbr_recipe_replaces_legacy_map_reuse_in_place(self, tmp_path: Path) -> None:
+        from transformation_portal.lux_depth_v3.config import LEGACY_PBR_RECIPE, SURFACE_PBR_RECIPE, EnhanceConfig
+        from transformation_portal.lux_depth_v3.execution_lifecycle import prepare_lux_execution
+        from transformation_portal.lux_depth_v3.orchestrator import EnhanceOrchestrator
+
+        inputs = tmp_path / "inputs"
+        inputs.mkdir()
+        image = inputs / "source.png"
+        Image.fromarray(np.arange(256, dtype=np.uint8).reshape(16, 16)).convert("RGB").save(image)
+        output = tmp_path / "output"
+
+        def run(recipe: str) -> dict:
+            config = EnhanceConfig(depth_backend="synthetic", enable_v2=False, generate_pbr=True, pbr_recipe=recipe)
+            prepared = prepare_lux_execution(config, inputs, [image])
+            (result,) = EnhanceOrchestrator.from_prepared(prepared, output).enhance_batch(inputs)
+            assert result["status"] == "ok"
+            return json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))["pbr_assets"]
+
+        legacy = run(LEGACY_PBR_RECIPE)
+        assert "recipe" not in legacy["config"]
+        assert "physical_material_estimate" not in legacy["config"]
+        legacy_bytes = {key: Path(legacy[key]).read_bytes() for key in ("normal_path", "roughness_path", "ao_path")}
+
+        surface = run(SURFACE_PBR_RECIPE)
+        assert surface["config"]["recipe"] == SURFACE_PBR_RECIPE
+        assert surface["config"]["physical_material_estimate"] is False
+        for key, data in legacy_bytes.items():
+            assert Path(surface[key]).is_file()
+            assert surface[key] != legacy[key]
+            assert Path(legacy[key]).read_bytes() == data
 
     def test_materials_handoff_and_mask_artifacts_keep_dotted_keys_distinct(self, tmp_path: Path) -> None:
         """The Materials V3 temp hand-off and both mask artifacts are named from the full key."""

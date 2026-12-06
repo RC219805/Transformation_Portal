@@ -38,7 +38,14 @@ from ..ingest.canonical_json import TP_CANONICAL_JSON_PROFILE
 from ..stage_graph.registry import StageRegistryIdentifier, get_output_definition, get_stage_definition
 from ._backend_contract import normalize_backend_id
 from .camera_metadata_loader import SCENE_CAMERA_SIDECAR_MAX_BYTES
-from .config import EnhanceConfig, ModelVariant, PostprocessingConfig, Preset, deprecated_output_flag_notices
+from .config import (
+    LEGACY_PBR_RECIPE,
+    EnhanceConfig,
+    ModelVariant,
+    PostprocessingConfig,
+    Preset,
+    deprecated_output_flag_notices,
+)
 from .config_resolver import (
     build_materials_fingerprint_payload,
     compute_config_fingerprint,
@@ -736,6 +743,7 @@ def _stage_configuration(
                 "ao_strength": float(config.pbr_ao_strength),
                 "ao_blur_radius": int(config.pbr_ao_blur_radius),
                 "ao_bias": float(config.pbr_ao_bias),
+                **({"recipe": config.pbr_recipe} if config.pbr_recipe != LEGACY_PBR_RECIPE else {}),
             }
         )
     elif stage == "v2":
@@ -1533,6 +1541,7 @@ def runtime_config_from_execution_plan(
                 "pbr_ao_strength": pbr["ao_strength"],
                 "pbr_ao_blur_radius": pbr["ao_blur_radius"],
                 "pbr_ao_bias": pbr["ao_bias"],
+                "pbr_recipe": pbr.get("recipe", LEGACY_PBR_RECIPE),
             }
         )
     if reconstruction is not None:

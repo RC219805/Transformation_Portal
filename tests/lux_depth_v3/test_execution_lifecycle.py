@@ -23,8 +23,8 @@ from transformation_portal.core.execution_plan import (
 )
 from transformation_portal.depth.backends.registry import DepthBackendRegistry
 from transformation_portal.ingest.canonical_json import canonicalize_json
-from transformation_portal.lux_depth_v3.config import EnhanceConfig
-from transformation_portal.lux_depth_v3.config_resolver import ConfigResolver
+from transformation_portal.lux_depth_v3.config import LEGACY_PBR_RECIPE, SURFACE_PBR_RECIPE, EnhanceConfig
+from transformation_portal.lux_depth_v3.config_resolver import ConfigResolver, build_depth_cache_payload
 from transformation_portal.lux_depth_v3.execution_lifecycle import (
     authorize_prepared_input,
     backend_candidate_authority,
@@ -34,6 +34,7 @@ from transformation_portal.lux_depth_v3.execution_lifecycle import (
     validate_prepared_lux_execution,
 )
 from transformation_portal.lux_depth_v3.execution_plan_adapter import LuxExecutionPlanAuthorityError
+from transformation_portal.stage_graph.registry import StageRegistryIdentifier
 
 pytestmark = pytest.mark.unit
 
@@ -74,6 +75,40 @@ def test_prepare_is_deterministic_and_does_not_mutate_source(tmp_path: Path) -> 
     assert first.runtime_config is not source
     assert first.runtime_config.execution_plan_authority is first.plan
     assert first.plan.configuration_completeness == "execution_complete"
+
+
+def test_pbr_recipe_binds_new_plans_and_replays_historical_plan_bytes(tmp_path: Path) -> None:
+    root, image = _input_tree(tmp_path)
+    config = _synthetic_config(generate_pbr=True)
+    surface = prepare_lux_execution(config, root, [image])
+    legacy = prepare_lux_execution(_synthetic_config(generate_pbr=True, pbr_recipe=LEGACY_PBR_RECIPE), root, [image])
+    surface_payload = surface.plan.to_payload()
+    legacy_payload = legacy.plan.to_payload()
+    surface_stage = next(
+        node["configuration"]
+        for node in surface_payload["nodes"]
+        if node["stage_registry_id"] == StageRegistryIdentifier.LUX_PBR.value
+    )
+    legacy_stage = next(
+        node["configuration"]
+        for node in legacy_payload["nodes"]
+        if node["stage_registry_id"] == StageRegistryIdentifier.LUX_PBR.value
+    )
+
+    assert surface_stage["recipe"] == SURFACE_PBR_RECIPE
+    assert "recipe" not in legacy_stage
+    assert surface.plan.config_fingerprint_sha256 != legacy.plan.config_fingerprint_sha256
+    assert surface.plan_fingerprint_sha256 != legacy.plan_fingerprint_sha256
+    assert build_depth_cache_payload(surface.runtime_config) == build_depth_cache_payload(legacy.runtime_config)
+    for prepared, recipe in ((surface, SURFACE_PBR_RECIPE), (legacy, LEGACY_PBR_RECIPE)):
+        replay = consume_lux_execution_plan(prepared.canonical_plan_bytes, authorized_input_root=root)
+        assert replay.canonical_plan_bytes == prepared.canonical_plan_bytes
+        assert replay.runtime_config.pbr_recipe == recipe
+
+    surface_stage.pop("recipe")
+    stripped = canonicalize_json(with_execution_plan_fingerprint(surface_payload))
+    with pytest.raises(LuxExecutionPlanAuthorityError, match="carried config fingerprint"):
+        consume_lux_execution_plan(stripped, authorized_input_root=root)
 
 
 def test_direct_python_and_cli_plan_bytes_are_identical(
