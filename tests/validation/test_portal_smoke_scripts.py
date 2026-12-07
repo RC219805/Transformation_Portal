@@ -155,7 +155,7 @@ def test_portal_browser_main_terminates_spawned_backend_on_setup_failure(monkeyp
     archive_index.write_text("fixture", encoding="utf-8")
 
     monkeypatch.setattr(module, "_spawn_local_backend", lambda *_args, **_kwargs: runtime_handle)
-    monkeypatch.setattr(module, "_terminate_runtime", lambda handle: terminated.append(handle))
+    monkeypatch.setattr(module, "_terminate_runtime", terminated.append)
 
     with pytest.raises(module.SmokeFailure, match="Archive root fixture does not exist"):
         module.main(
@@ -1281,7 +1281,7 @@ def test_frontdoor_browser_main_terminates_spawned_runtimes_on_setup_failure(mon
         "_spawn_local_frontdoor",
         lambda **kwargs: frontdoor_launches.append(kwargs) or frontdoor_runtime,
     )
-    monkeypatch.setattr(module, "_terminate_runtime", lambda handle: terminated.append(handle))
+    monkeypatch.setattr(module, "_terminate_runtime", terminated.append)
     monkeypatch.setattr(module, "_resolve_chrome_binary", lambda _raw: str(tmp_path / "missing-chrome"))
 
     with pytest.raises(module.SmokeFailure, match="Chrome binary does not exist"):
