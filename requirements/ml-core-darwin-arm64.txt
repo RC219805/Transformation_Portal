@@ -51,7 +51,7 @@ efficientsam==1.0.0
     # via -r ml-core-darwin-arm64.in
 einops==0.8.2
     # via controlnet-aux
-filelock==4.2.4
+filelock==4.3.3
     # via
     #   -r ml-core-darwin-arm64.in
     #   controlnet-aux

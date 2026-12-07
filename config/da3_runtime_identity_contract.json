@@ -5,7 +5,7 @@
   "source_revision": "95a2adea1a8180104bf51937409034bdec70a244",
   "dependency_closure_complete": true,
   "dependency_lock_path": "requirements/da3-runtime-darwin-arm64.txt",
-  "dependency_lock_sha256": "36d44653060899bd6c29d7bef4c8971029b8c789076f522d80846777e856d113",
+  "dependency_lock_sha256": "f119c1ff81a694ccd623e45aadb110a026036b8dfe2cde200238b82bc8c8bf95",
   "governed_additional_distributions": {
     "depth-anything-3": "0.0.0",
     "pip": "26.2.2",
