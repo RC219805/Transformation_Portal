@@ -41,6 +41,7 @@ except ImportError:
     print("Error: typer not installed. Install with: pip install typer", file=sys.stderr)
     sys.exit(1)
 
+from .config import PBR_ROUGHNESS_PLACEHOLDER_LABEL
 from .pbr import PBRConfig
 from .pbr_presets import get_preset, list_presets
 from .pbr_processor import PBRProcessor
@@ -49,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 app = typer.Typer(
     name="pbr",
-    help="Generate PBR maps from cached depth files",
+    help="Generate legacy depth-derived PBR previews from cached depth files",
     add_completion=False,
 )
 
@@ -119,7 +120,9 @@ def generate(
         None, "--normal-strength", help="Normal map strength multiplier (overrides preset)"
     ),
     roughness_strength: Optional[float] = typer.Option(
-        None, "--roughness-strength", help="Roughness map strength multiplier (overrides preset)"
+        None,
+        "--roughness-strength",
+        help=f"{PBR_ROUGHNESS_PLACEHOLDER_LABEL} depth-detail strength (overrides preset)",
     ),
     ao_strength: Optional[float] = typer.Option(
         None, "--ao-strength", help="Ambient occlusion strength multiplier (overrides preset)"
@@ -152,9 +155,10 @@ def generate(
     ),
     overwrite: bool = typer.Option(True, "--overwrite/--no-overwrite", help="Overwrite existing output files"),
 ) -> None:
-    """Generate PBR maps from cached depth file(s).
+    """Generate legacy depth-derived PBR previews from cached depth files.
 
-    Requires either --depth (single file) or --depth-dir (batch mode).
+    Roughness (placeholder) shows depth detail without estimating material
+    properties. Use --depth for one file or --depth-dir for a batch.
     """
     # JSON mode implies quiet (suppress non-JSON stdout)
     if json_output:
@@ -287,7 +291,8 @@ def generate(
             else:
                 typer.echo(f"✓ Generated PBR maps in {output}/ ({elapsed:.2f}s)")
                 for map_type, path in paths.items():
-                    typer.echo(f"  • {map_type:10s}: {path.name}")
+                    label = PBR_ROUGHNESS_PLACEHOLDER_LABEL if map_type == "roughness" else map_type
+                    typer.echo(f"  • {label:10s}: {path.name}")
 
             if manifest:
                 _write_manifest(manifest, [paths], config_fingerprint, preset)
@@ -437,8 +442,9 @@ def info() -> None:
     typer.echo("  • Strength: multiplier for gradient magnitude")
     typer.echo("  • Blur: pre-smoothing before gradient (0=sharp)")
     typer.echo()
-    typer.echo("Roughness Map:")
-    typer.echo("  • Encodes surface micro-detail (Laplacian)")
+    typer.echo(f"{PBR_ROUGHNESS_PLACEHOLDER_LABEL}:")
+    typer.echo("  • Shows a legacy depth-detail proxy computed from the depth Laplacian")
+    typer.echo("  • Depth alone cannot estimate material roughness")
     typer.echo("  • Strength: multiplier for detail sensitivity")
     typer.echo("  • Blur: smoothing kernel size")
     typer.echo()

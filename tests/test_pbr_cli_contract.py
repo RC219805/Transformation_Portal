@@ -137,6 +137,8 @@ class TestCLIOutputFiles:
 
         assert result.exit_code == 0
 
+        assert "Roughness (placeholder)" in result.stdout
+
         # Check expected outputs
         base_name = sample_depth_npy.stem.replace("_depth", "")
         assert (output_dir / f"{base_name}_normal.png").exists()
@@ -415,5 +417,6 @@ class TestCLIInfo:
         result = runner.invoke(app, ["info"])
         assert result.exit_code == 0
         assert "Normal Map" in result.stdout
-        assert "Roughness" in result.stdout
+        assert "Roughness (placeholder)" in result.stdout
+        assert "legacy depth-detail proxy" in result.stdout
         assert "Ambient Occlusion" in result.stdout

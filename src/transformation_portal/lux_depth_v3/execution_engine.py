@@ -45,7 +45,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from ..ingest.canonical_json import dumps_json
-from .config import EnhanceConfig
+from .config import LEGACY_PBR_RECIPE, PBR_ROUGHNESS_PLACEHOLDER_LABEL, SURFACE_PBR_RECIPE, EnhanceConfig
 from .depth_writer import atomic_write_depth_u16_png_with_stats
 from .io_atomic import atomic_temp_file, atomic_write_bytes, atomic_write_pil_png
 from .manifest import BackendSelectionMetadata, DepthMetadata
@@ -303,7 +303,16 @@ def generate_pbr_stage(
 
         # Generate maps from depth
         pbr_generate_t0 = time.perf_counter()
-        normal_map, roughness_map, ao_map = generate_pbr_maps(depth, config=pbr_config)
+        recipe_provenance: Dict[str, Any] = {}
+        if config.pbr_recipe == LEGACY_PBR_RECIPE:
+            normal_map, roughness_map, ao_map = generate_pbr_maps(depth, config=pbr_config)
+        elif config.pbr_recipe == SURFACE_PBR_RECIPE:
+            from .pbr_surface import generate_surface_pbr_maps
+
+            normal_map, roughness_map, ao_map = generate_surface_pbr_maps(depth, config=pbr_config)
+            recipe_provenance = {"recipe": config.pbr_recipe, "physical_material_estimate": False}
+        else:
+            raise ValueError(f"Unsupported V3 PBR recipe: {config.pbr_recipe!r}")
         pbr_generate_ms = round((time.perf_counter() - pbr_generate_t0) * 1000.0, 3)
 
         # Write PBR maps
@@ -328,7 +337,10 @@ def generate_pbr_stage(
         logger.info(
             "PBR maps generated in %.2fs: %s",
             pbr_runtime,
-            list(pbr_paths.keys()),
+            [
+                PBR_ROUGHNESS_PLACEHOLDER_LABEL if map_type == "roughness" and recipe_provenance else map_type
+                for map_type in pbr_paths
+            ],
         )
 
         return PBRStageResult(
@@ -350,6 +362,7 @@ def generate_pbr_stage(
                 "ao_strength": pbr_config.ao_strength,
                 "ao_blur_radius": pbr_config.ao_blur_radius,
                 "ao_bias": pbr_config.ao_bias,
+                **recipe_provenance,
             },
         )
 

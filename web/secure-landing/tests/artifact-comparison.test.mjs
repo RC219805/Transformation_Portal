@@ -76,10 +76,34 @@ test("download accessibility describes the full selected file while retaining it
   assert.equal(button.disabled, false);
   assert.equal(button.dataset.url, delivery.url, "TIFF download must not switch to its PNG display derivative");
   assert.equal(button.attributes.get("aria-label"), "Download full file: delivery.tif (4096 bytes)");
+  assert.equal(button.attributes.get("aria-describedby"), "artifactSelectionMeta");
 
   const resetSource = source.slice(source.indexOf("function _resetArtifactActionButtons("), source.indexOf("function _reviewSurfaceDeferredEnabled("));
   new Function("els", `${resetSource}; _resetArtifactActionButtons();`)(els);
   assert.equal(button.disabled, true);
   assert.equal(button.dataset.url, undefined);
   assert.equal(button.attributes.has("aria-label"), false, "a previous artifact filename must not survive clearing selection");
+});
+
+
+test("Review preserves the indexed roughness placeholder label and full-file target", () => {
+  vm.runInContext(source.slice(source.indexOf("function normalizeArtifactItems("), source.indexOf("function upsertArtifact(")), context);
+  const path = "pbr/execution/batch/site_roughness.png";
+  const url = `/v1/jobs/job-v3/artifacts/${path}`;
+  const base = artifact(path, { url, download_url: url, size_bytes: 68 });
+  const hint = { role: "supporting_preview", priority: 700, compare_group: "site" };
+  const [placeholder, existing, successor] = context.normalizeArtifactItems({ items: [
+    { ...base, kind: "depth_derived_preview", physical_material_estimate: false,
+      display_hint: { ...hint, label: "Roughness (placeholder)" } },
+    { ...base, display_hint: { ...hint, label: "Supporting Preview" } },
+    { ...base, display_hint: { ...hint, label: "Depth-derived preview" } },
+  ] });
+
+  assert.equal(context.artifactDisplayLabel(placeholder), "Roughness (placeholder)");
+  assert.equal(context.artifactDisplayLabel(existing), "Supporting Preview");
+  assert.equal(context.artifactDisplayLabel(successor), "Depth-derived preview");
+  assert.equal(context.artifactDisplayPriority(placeholder), 700);
+  assert.equal(context.artifactCompareGroup(placeholder), "site");
+  assert.equal(context.artifactNameParts(placeholder).fileName, "site_roughness.png");
+  assert.equal(context.buildArtifactUrl({ id: "job-v3" }, placeholder), url);
 });

@@ -1458,6 +1458,7 @@
       "required": ["schema", "configuration_completeness"],
       "properties": {
         "schema": { "const": "tp.stage.config.lux.pbr.v1" },
+        "recipe": { "const": "relative_depth_surface_v1" },
         "configuration_completeness": { "$ref": "#/$defs/configurationCompleteness" },
         "normal_strength": { "type": "number", "minimum": 0, "maximum": 1000000 },
         "normal_blur_radius": { "type": "integer", "minimum": 0, "maximum": 4096 },

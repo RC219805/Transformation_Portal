@@ -19,6 +19,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 from urllib.parse import quote
 
 from transformation_portal.lux_depth_v3.run_card_contract import infer_run_card_version
+from transformation_portal.stage_graph.registry import StageRegistryIdentifier
 
 MAX_INDEXED_ARTIFACTS = 200
 ARTIFACT_FINGERPRINT_MAX_BYTES = 8 * 1024 * 1024
@@ -707,6 +708,22 @@ def _build_scoped_job_artifacts(
     return items, selected_lookup, truncated
 
 
+def _run_card_used_surface_pbr(run_card: Mapping[str, Any]) -> bool:
+    config = run_card.get("effective_config")
+    contract = config.get("execution_contract") if isinstance(config, Mapping) else None
+    plan = contract.get("authoritative_plan") if isinstance(contract, Mapping) else None
+    nodes = plan.get("nodes") if isinstance(plan, Mapping) else None
+    if not isinstance(nodes, list):
+        return False
+    for node in nodes:
+        if isinstance(node, Mapping) and node.get("stage_registry_id") == StageRegistryIdentifier.LUX_PBR.value:
+            from transformation_portal.lux_depth_v3.config import SURFACE_PBR_RECIPE
+
+            configuration = node.get("configuration")
+            return isinstance(configuration, Mapping) and configuration.get("recipe") == SURFACE_PBR_RECIPE
+    return False
+
+
 def _build_scoped_job_artifacts_from_run_metadata(
     *,
     job_id: str,
@@ -720,6 +737,8 @@ def _build_scoped_job_artifacts_from_run_metadata(
         artifact_index = metadata.run_card_payload.get("artifact_index")
         if isinstance(artifact_index, list):
             candidate_paths: List[Path] = [metadata.run_card_path]
+            surface_pbr = _run_card_used_surface_pbr(metadata.run_card_payload)
+            roughness_previews: set[str] = set()
             for artifact_entry in artifact_index:
                 if not isinstance(artifact_entry, dict):
                     continue
@@ -732,10 +751,18 @@ def _build_scoped_job_artifacts_from_run_metadata(
                 )
                 if resolved is None:
                     continue
-                _, resolved_path = resolved
+                relative_path, resolved_path = resolved
                 candidate_paths.append(resolved_path)
+                if (
+                    surface_pbr
+                    and artifact_entry.get("artifact_type") == "pbr_roughness"
+                    and relative_path == artifact_relative_path
+                    and relative_path.startswith("pbr/")
+                    and relative_path.endswith("_roughness.png")
+                ):
+                    roughness_previews.add(relative_path)
             if len(candidate_paths) > 1:
-                return _build_scoped_job_artifacts(
+                items, lookup, truncated = _build_scoped_job_artifacts(
                     job_id=job_id,
                     output_dir=metadata.output_dir,
                     candidate_paths=candidate_paths,
@@ -743,6 +770,14 @@ def _build_scoped_job_artifacts_from_run_metadata(
                     fingerprint_max_bytes=fingerprint_max_bytes,
                     fingerprint_chunk_bytes=fingerprint_chunk_bytes,
                 )
+                if roughness_previews:
+                    from transformation_portal.lux_depth_v3.config import PBR_ROUGHNESS_PLACEHOLDER_LABEL
+
+                    for item in items:
+                        if item["relative_path"] in roughness_previews:
+                            item["display_hint"]["label"] = PBR_ROUGHNESS_PLACEHOLDER_LABEL
+                            item.update(kind="depth_derived_preview", physical_material_estimate=False)
+                return items, lookup, truncated
 
     if metadata.batch_manifest_path is not None:
         candidate_paths = [metadata.batch_manifest_path]

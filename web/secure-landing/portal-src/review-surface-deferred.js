@@ -1162,6 +1162,7 @@ export function createDeferredReviewSurfaceApi(host) {
       els.downloadArtifactBtn.disabled = !downloadUrl;
       els.downloadArtifactBtn.dataset.url = downloadUrl;
       els.downloadArtifactBtn.dataset.filename = selectedArtifact ? artifactNameParts(selectedArtifact).fileName : "";
+      els.downloadArtifactBtn.setAttribute("aria-describedby", "artifactSelectionMeta");
       els.downloadArtifactBtn.setAttribute("aria-label", selectedArtifact
         ? `Download full file: ${els.downloadArtifactBtn.dataset.filename} (${formatBytes(selectedArtifact.size_bytes)})`
         : "Download");
@@ -1381,6 +1382,7 @@ export function createDeferredReviewSurfaceApi(host) {
     if (els.artifactViewerResetZoomBtn) els.artifactViewerResetZoomBtn.disabled = !inlinePreview;
     if (els.artifactViewerOpenRawBtn) {
       els.artifactViewerOpenRawBtn.disabled = !downloadUrl;
+      els.artifactViewerOpenRawBtn.setAttribute("aria-describedby", "artifactViewerMeta");
       if (downloadUrl) {
         els.artifactViewerOpenRawBtn.dataset.url = downloadUrl;
       } else {
