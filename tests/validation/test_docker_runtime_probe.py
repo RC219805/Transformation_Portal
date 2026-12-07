@@ -262,7 +262,7 @@ def test_installed_inventory_records_metadata_and_actual_ca_without_importing_pi
     ca.write_bytes(b"task-owned installed CA bytes")
     real_run = subprocess.run
 
-    def run(command, **options):
+    def run(command, *, check, **options):
         assert command[:3] == ["/task/python", "-I", "-c"]
         prelude = (
             "from types import SimpleNamespace as S\n"
@@ -271,7 +271,7 @@ def test_installed_inventory_records_metadata_and_actual_ca_without_importing_pi
             'read_text=lambda _: \'{"url":"file:///app","dir_info":{"editable":true}}\')]\n'
             f"m.distribution = lambda _: S(locate_file=lambda _: {str(ca)!r})\n"
         )
-        return real_run([sys.executable, "-I", "-c", prelude + command[3]], **options)
+        return real_run([sys.executable, "-I", "-c", prelude + command[3]], check=check, **options)
 
     monkeypatch.setattr(probe.subprocess, "run", run)
     inventory = probe._installed_inventory(Path("/task/python"))
