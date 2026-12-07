@@ -9,12 +9,16 @@ import os
 import shlex
 import shutil
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 from fastvlm_runtime_manifest import (
     default_manifest_path,
     load_manifest,
+    model_target_dir,
+    python_runtime_path,
+    repo_root,
     runtime_root,
     selected_model_roles,
 )
@@ -57,6 +61,12 @@ _LOCAL_BACKEND_ENV = {
 }
 
 
+@dataclass(frozen=True)
+class _AuditedRuntimePaths:
+    python: Path
+    model: Path
+
+
 def _argv_preview_tokens(preview: Dict[str, Any]) -> list[str]:
     argv_preview = str(preview.get("argv_preview") or "").strip()
     if not argv_preview:
@@ -76,7 +86,7 @@ def _expect_status(status: int, expected: int, context: str, body: Dict[str, Any
         raise SmokeFailure(f"{context} returned HTTP {status}, expected {expected}: {json.dumps(body, sort_keys=True)}")
 
 
-def _validate_runtime_ready(model_role: str, *, expected_base_python: Path) -> None:
+def _validate_runtime_ready(model_role: str, *, expected_base_python: Path) -> _AuditedRuntimePaths:
     manifest = load_manifest()
     root = runtime_root(manifest)
     roles = selected_model_roles(manifest, models=model_role)
@@ -95,16 +105,22 @@ def _validate_runtime_ready(model_role: str, *, expected_base_python: Path) -> N
             "FastVLM runtime prerequisites are not ready; " f"audited validation reported {evidence['error_count']} error(s)",
             kind="environment",
         )
+    return _AuditedRuntimePaths(
+        python=python_runtime_path(manifest, root=root).resolve(),
+        model=model_target_dir(manifest, model_role, root=root).resolve(),
+    )
 
 
 def _spawn_audited_local_backend(api_key: str, *, timeout_seconds: float) -> LocalRuntimeHandle:
     """Spawn canonical audited paths with no external worker delegation."""
 
-    controlled_names = (*_FASTVLM_RUNTIME_PATH_ENV, *_LOCAL_BACKEND_ENV)
+    controlled_names = (*_FASTVLM_RUNTIME_PATH_ENV, *_LOCAL_BACKEND_ENV, "PYTHONPATH")
     preserved = {name: os.environ[name] for name in controlled_names if name in os.environ}
     for name in _FASTVLM_RUNTIME_PATH_ENV:
         os.environ.pop(name, None)
     os.environ.update(_LOCAL_BACKEND_ENV)
+    # A shared venv may have an editable install from another checkout.
+    os.environ["PYTHONPATH"] = str(repo_root() / "src")
     try:
         return _spawn_local_backend(api_key, timeout_seconds=timeout_seconds)
     finally:
@@ -267,7 +283,9 @@ def _validate_sse_replay(base_url: str, *, api_key: str, job_id: str) -> None:
         raise SmokeFailure(f"SSE replay missing done event for {job_id}: {events_text[:400]!r}", kind="contract")
 
 
-def _validate_captioning_outputs(job_data: Dict[str, Any]) -> Dict[str, Any]:
+def _validate_captioning_outputs(
+    job_data: Dict[str, Any], *, audited_runtime: _AuditedRuntimePaths | None = None
+) -> Dict[str, Any]:
     items = _artifact_items(job_data)
     output_dir = _output_dir_from_job(job_data)
     sidecar_relative_path = _find_relative_path(items, prefix="captioning/", suffix=".vlm_captioning.sidecar.json")
@@ -306,6 +324,13 @@ def _validate_captioning_outputs(job_data: Dict[str, Any]) -> Dict[str, Any]:
     diagnostics = captioning.get("runtime_diagnostics")
     if not isinstance(diagnostics, dict) or diagnostics.get("success") is not True:
         raise SmokeFailure(f"Sidecar runtime diagnostics are not successful: {diagnostics}", kind="product")
+    if audited_runtime is not None:
+        model = str(audited_runtime.model)
+        command = diagnostics.get("command")
+        if not isinstance(command, list) or command[:3] != [str(audited_runtime.python), "-m", "mlx_vlm.generate"]:
+            raise SmokeFailure("Local FastVLM command did not use the audited Python executable", kind="contract")
+        if captioning.get("model_path") != model or not _tokens_contain_pair(command, "--model", model):
+            raise SmokeFailure("Local FastVLM sidecar did not identify the audited model", kind="contract")
     if not raw_path.is_file() or raw_path.stat().st_size <= 0:
         raise SmokeFailure(f"Raw FastVLM caption output is empty: {raw_path}", kind="product")
     if not proxy_path.is_file() or proxy_path.stat().st_size <= 0:
@@ -320,6 +345,8 @@ def _validate_captioning_outputs(job_data: Dict[str, Any]) -> Dict[str, Any]:
         raise SmokeFailure("Run card missing captioning_status", kind="product")
     if status.get("role") != "advisory" or status.get("used_for_quality_gate") is not False:
         raise SmokeFailure(f"Run card captioning_status is not advisory-only: {status}", kind="product")
+    if audited_runtime is not None and status.get("model_path") != str(audited_runtime.model):
+        raise SmokeFailure("Local FastVLM run card did not identify the audited model", kind="contract")
     if int(status.get("sidecar_count") or 0) < 1:
         raise SmokeFailure(f"Run card captioning_status missing sidecar count: {status}", kind="product")
     return {
@@ -342,6 +369,7 @@ def _run_validation(
     fastvlm_timeout_seconds: int,
     timeout_seconds: float,
     poll_interval_seconds: float,
+    audited_runtime: _AuditedRuntimePaths | None = None,
 ) -> Dict[str, Any]:
     payload = _build_captioning_payload(
         input_dir=input_dir,
@@ -360,7 +388,7 @@ def _run_validation(
     )
     job_data = _ensure_job_succeeded(terminal)
     _validate_sse_replay(base_url, api_key=api_key, job_id=job_id)
-    return {"job_id": job_id, **_validate_captioning_outputs(job_data)}
+    return {"job_id": job_id, **_validate_captioning_outputs(job_data, audited_runtime=audited_runtime)}
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -470,6 +498,7 @@ def _should_validate_local_runtime(
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     backend_runtime: Optional[LocalRuntimeHandle] = None
+    audited_runtime: _AuditedRuntimePaths | None = None
     input_dir: Optional[Path] = None
     output_dir: Optional[Path] = None
     input_dir_is_temp = False
@@ -484,7 +513,7 @@ def main(argv: list[str] | None = None) -> int:
             skip_local_runtime_check=bool(args.skip_local_runtime_check),
             require_local_runtime_check=bool(args.require_local_runtime_check),
         ):
-            _validate_runtime_ready(
+            audited_runtime = _validate_runtime_ready(
                 str(args.model_role),
                 expected_base_python=Path(args.base_python),
             )
@@ -516,6 +545,7 @@ def main(argv: list[str] | None = None) -> int:
             fastvlm_timeout_seconds=int(args.fastvlm_timeout_seconds),
             timeout_seconds=float(args.timeout_seconds),
             poll_interval_seconds=float(args.poll_interval_seconds),
+            audited_runtime=audited_runtime if args.spawn_local_backend else None,
         )
         print(json.dumps({"status": "ok", **result}, indent=2, sort_keys=True))
         return 0

@@ -838,7 +838,20 @@ def test_portal_fastvlm_captioning_preview_requires_ready_advisory_summary(
     assert result is preview
 
 
-def test_portal_fastvlm_captioning_output_validation_requires_advisory_artifacts(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("mismatch", "failure"),
+    [
+        (None, None),
+        ("external", None),
+        ("python", "audited Python executable"),
+        ("command_model", "sidecar did not identify the audited model"),
+        ("sidecar_model", "sidecar did not identify the audited model"),
+        ("run_card_model", "run card did not identify the audited model"),
+    ],
+)
+def test_portal_fastvlm_captioning_output_validation_binds_the_audited_runtime(
+    tmp_path: Path, mismatch: str | None, failure: str | None
+):
     module = _load_portal_fastvlm_captioning_module("tests_validate_portal_fastvlm_captioning_outputs")
     output_dir = tmp_path / "output"
     caption_dir = output_dir / "captioning"
@@ -846,6 +859,13 @@ def test_portal_fastvlm_captioning_output_validation_requires_advisory_artifacts
     sidecar_relative_path = "captioning/image.vlm_captioning.sidecar.json"
     raw_relative_path = "captioning/image.vlm_captioning.raw.txt"
     proxy_relative_path = "captioning/image_proxy.png"
+    expected = module._AuditedRuntimePaths(python=tmp_path / "local" / "python", model=tmp_path / "local" / "model")
+    different_python = tmp_path / "other" / "python"
+    different_model = tmp_path / "other" / "model"
+    interpreter = different_python if mismatch in {"python", "external"} else expected.python
+    command_model = different_model if mismatch in {"command_model", "external"} else expected.model
+    sidecar_model = different_model if mismatch in {"sidecar_model", "external"} else expected.model
+    run_card_model = different_model if mismatch in {"run_card_model", "external"} else expected.model
     (output_dir / sidecar_relative_path).write_text(
         json.dumps(
             {
@@ -853,7 +873,11 @@ def test_portal_fastvlm_captioning_output_validation_requires_advisory_artifacts
                     "provider": "fastvlm",
                     "role": "advisory",
                     "used_for_quality_gate": False,
-                    "runtime_diagnostics": {"success": True},
+                    "model_path": str(sidecar_model),
+                    "runtime_diagnostics": {
+                        "success": True,
+                        "command": [str(interpreter), "-m", "mlx_vlm.generate", "--model", str(command_model)],
+                    },
                 }
             }
         ),
@@ -869,24 +893,31 @@ def test_portal_fastvlm_captioning_output_validation_requires_advisory_artifacts
                     "role": "advisory",
                     "used_for_quality_gate": False,
                     "sidecar_count": 1,
+                    "model_path": str(run_card_model),
                 }
             }
         ),
         encoding="utf-8",
     )
 
-    result = module._validate_captioning_outputs(
-        {
-            "artifacts": {
-                "output_dir": str(output_dir),
-                "items": [
-                    {"relative_path": sidecar_relative_path, "artifact_type": "vlm_caption_sidecar"},
-                    {"relative_path": raw_relative_path, "artifact_type": "vlm_caption_raw_text"},
-                    {"relative_path": proxy_relative_path, "artifact_type": "image"},
-                ],
-            }
+    job_data = {
+        "artifacts": {
+            "output_dir": str(output_dir),
+            "items": [
+                {"relative_path": sidecar_relative_path, "artifact_type": "vlm_caption_sidecar"},
+                {"relative_path": raw_relative_path, "artifact_type": "vlm_caption_raw_text"},
+                {"relative_path": proxy_relative_path, "artifact_type": "image"},
+            ],
         }
-    )
+    }
+    audited_runtime = None if mismatch == "external" else expected
+    if failure:
+        with pytest.raises(module.SmokeFailure, match=failure) as exc_info:
+            module._validate_captioning_outputs(job_data, audited_runtime=audited_runtime)
+        assert exc_info.value.kind == "contract"
+        return
+
+    result = module._validate_captioning_outputs(job_data, audited_runtime=audited_runtime)
 
     assert result["sidecar_relative_path"] == sidecar_relative_path
     assert result["raw_relative_path"] == raw_relative_path
@@ -936,7 +967,10 @@ def test_portal_fastvlm_captioning_runtime_ready_uses_audited_validator(
     monkeypatch: pytest.MonkeyPatch,
 ):
     module = _load_portal_fastvlm_captioning_module("tests_validate_portal_fastvlm_captioning_runtime_missing_python")
-    manifest = {"schema_version": "fastvlm-runtime.v2"}
+    manifest = {
+        "schema_version": "fastvlm-runtime.v2",
+        "models": {"smoke": {"target_dir": "checkpoints/FastVLM-Smoke"}},
+    }
     runtime_root = tmp_path / "fastvlm"
     trusted_base = tmp_path / "trusted-python"
     calls: list[dict] = []
@@ -947,8 +981,12 @@ def test_portal_fastvlm_captioning_runtime_ready_uses_audited_validator(
     monkeypatch.setattr(module, "default_manifest_path", lambda: tmp_path / "manifest.json")
     monkeypatch.setattr(module, "build_runtime_evidence", lambda **kwargs: calls.append(kwargs) or {"errors": []})
 
-    module._validate_runtime_ready("smoke", expected_base_python=trusted_base)
+    audited_runtime = module._validate_runtime_ready("smoke", expected_base_python=trusted_base)
 
+    assert audited_runtime == module._AuditedRuntimePaths(
+        python=module.python_runtime_path(manifest, root=runtime_root),
+        model=runtime_root / "checkpoints" / "FastVLM-Smoke",
+    )
     assert len(calls) == 1
     assert calls[0]["manifest"] is manifest
     assert calls[0]["root"] == runtime_root
@@ -981,6 +1019,7 @@ def test_portal_fastvlm_captioning_runtime_ready_reports_audited_failure(
 
 
 def test_portal_fastvlm_captioning_local_backend_isolates_audited_runtime(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
     module = _load_portal_fastvlm_captioning_module("tests_validate_portal_fastvlm_captioning_clean_env")
@@ -990,8 +1029,10 @@ def test_portal_fastvlm_captioning_local_backend_isolates_audited_runtime(
             "TP_ORCHESTRATOR_IN_PROCESS_WORKERS_ENABLED": "0",
             "TP_ORCHESTRATOR_QUEUE_BACKEND": "redis",
             "TP_ORCHESTRATOR_STATE_BACKEND": "postgres",
+            "PYTHONPATH": str(tmp_path / "other-checkout" / "src"),
         }
     )
+    monkeypatch.setattr(module, "repo_root", lambda: tmp_path / "audited-checkout")
     for name, value in original.items():
         monkeypatch.setenv(name, value)
     handle = object()
@@ -1001,6 +1042,7 @@ def test_portal_fastvlm_captioning_local_backend_isolates_audited_runtime(
         assert timeout_seconds == 12.0
         assert all(name not in os.environ for name in module._FASTVLM_RUNTIME_PATH_ENV)
         assert {name: os.environ[name] for name in module._LOCAL_BACKEND_ENV} == module._LOCAL_BACKEND_ENV
+        assert os.environ["PYTHONPATH"] == str(tmp_path / "audited-checkout" / "src")
         return handle
 
     monkeypatch.setattr(module, "_spawn_local_backend", spawn)
@@ -1044,6 +1086,33 @@ def test_portal_fastvlm_captioning_main_audits_before_local_backend_spawn(
     assert events[0] == ("audit", ("review", trusted_base))
     assert events[1][0] == "spawn"
     assert events[2] == ("request", None)
+
+
+@pytest.mark.parametrize("spawn_local", [True, False])
+def test_portal_fastvlm_captioning_main_binds_only_its_spawned_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spawn_local: bool
+):
+    module = _load_portal_fastvlm_captioning_module("tests_validate_portal_fastvlm_captioning_runtime_binding")
+    expected = module._AuditedRuntimePaths(python=tmp_path / "python", model=tmp_path / "model")
+    monkeypatch.setattr(module, "_validate_runtime_ready", lambda *_args, **_kwargs: expected)
+    monkeypatch.setattr(module, "_prepare_input_dir", lambda *_args: (tmp_path / "input", False))
+    monkeypatch.setattr(module, "_resolve_output_dir", lambda *_args: (tmp_path / "output", False))
+    monkeypatch.setattr(
+        module,
+        "_spawn_audited_local_backend",
+        lambda *_args, **_kwargs: SimpleNamespace(base_url="http://127.0.0.1:4567"),
+    )
+    monkeypatch.setattr(module, "_terminate_runtime", lambda _handle: None)
+    monkeypatch.setattr(module, "_request_json", lambda *_args, **_kwargs: (200, {"ok": True}))
+
+    def run_validation(base_url, *, audited_runtime, **_kwargs):  # noqa: ANN001
+        assert base_url == "http://127.0.0.1:4567"
+        assert audited_runtime == (expected if spawn_local else None)
+        return {}
+
+    monkeypatch.setattr(module, "_run_validation", run_validation)
+    external = ["--no-spawn-local-backend", "--require-local-runtime-check", "--base-url", "http://127.0.0.1:4567"]
+    assert module.main([] if spawn_local else external) == 0
 
 
 def test_portal_lux_materials_sam2_prerequisite_reports_missing_checkpoint(tmp_path: Path):
