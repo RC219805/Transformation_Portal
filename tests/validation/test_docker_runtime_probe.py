@@ -164,8 +164,11 @@ def test_cli_failure_returns_nonzero_without_success_evidence(
 
 
 @pytest.fixture(name="gpu_modules")
-def _gpu_modules(probe, monkeypatch: pytest.MonkeyPatch):
-    versions = dict(probe.GPU_VERSIONS)
+def _gpu_modules(probe, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    versions = {**probe.GPU_VERSIONS, "filelock": "99.1.0"}
+    lock = tmp_path / "all.txt"
+    lock.write_text(f"packaging==26.4\nfilelock=={versions['filelock']}\n", encoding="utf-8")
+    monkeypatch.setattr(probe, "FILELOCK_LOCK", lock)
     modules = {
         "torch": SimpleNamespace(__version__=versions["torch"], version=SimpleNamespace(cuda="12.6")),
         "torchvision": SimpleNamespace(__version__=versions["torchvision"]),
@@ -185,6 +188,20 @@ def test_cuda_packages_are_verified_without_gpu_hardware(probe, gpu_modules) -> 
         "cuda_build": "12.6",
         "hardware_validation": "not_performed",
     }
+
+
+@pytest.mark.parametrize("lock_lines", ["", "filelock==\n", "filelock==99.1.0\nfilelock==99.2.0\n"])
+def test_missing_or_ambiguous_gpu_filelock_pin_is_rejected(probe, gpu_modules, lock_lines: str) -> None:
+    probe.FILELOCK_LOCK.write_text(lock_lines, encoding="utf-8")
+    with pytest.raises(RuntimeError, match="must contain exactly one filelock pin"):
+        probe._check_gpu_packages()
+
+
+def test_vulnerable_gpu_filelock_is_rejected(probe, gpu_modules) -> None:
+    versions, _ = gpu_modules
+    versions["filelock"] = "4.2.4"
+    with pytest.raises(RuntimeError, match="GPU package filelock must be"):
+        probe._check_gpu_packages()
 
 
 @pytest.mark.parametrize("problem", ["torch-metadata", "vision-metadata", "torch-module", "vision-module", "cuda-build"])
@@ -245,7 +262,7 @@ def test_installed_inventory_records_metadata_and_actual_ca_without_importing_pi
     ca.write_bytes(b"task-owned installed CA bytes")
     real_run = subprocess.run
 
-    def run(command, **options):
+    def run(command, *, check, **options):
         assert command[:3] == ["/task/python", "-I", "-c"]
         prelude = (
             "from types import SimpleNamespace as S\n"
@@ -254,7 +271,7 @@ def test_installed_inventory_records_metadata_and_actual_ca_without_importing_pi
             'read_text=lambda _: \'{"url":"file:///app","dir_info":{"editable":true}}\')]\n'
             f"m.distribution = lambda _: S(locate_file=lambda _: {str(ca)!r})\n"
         )
-        return real_run([sys.executable, "-I", "-c", prelude + command[3]], **options)
+        return real_run([sys.executable, "-I", "-c", prelude + command[3]], check=check, **options)
 
     monkeypatch.setattr(probe.subprocess, "run", run)
     inventory = probe._installed_inventory(Path("/task/python"))

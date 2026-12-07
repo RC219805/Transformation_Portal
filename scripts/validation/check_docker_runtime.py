@@ -24,6 +24,7 @@ EXPECTED_HOME = Path("/home/tp")
 LEGACY_PREFIX = Path("/usr/local/lib/python3.11")
 BOOTSTRAP_VERSIONS = {"pip": "26.2.2", "setuptools": "84.1.0"}
 GPU_VERSIONS = {"torch": "2.13.0+cu126", "torchvision": "0.28.0+cu126"}
+FILELOCK_LOCK = Path(__file__).resolve().parents[2] / "requirements/all.txt"
 MACHINES = {"amd64": {"x86_64"}, "arm64": {"aarch64", "arm64"}}
 IMPORTS = (
     "bz2",
@@ -165,6 +166,16 @@ def _check_module_launcher() -> None:
 def _check_gpu_packages() -> dict:
     for name, expected in GPU_VERSIONS.items():
         _require(importlib.metadata.version(name) == expected, f"GPU package {name} must be {expected}")
+    pins = [
+        line.removeprefix("filelock==")
+        for line in FILELOCK_LOCK.read_text(encoding="utf-8").splitlines()
+        if line.startswith("filelock==")
+    ]
+    _require(len(pins) == 1 and bool(pins[0]), "requirements/all.txt must contain exactly one filelock pin")
+    _require(
+        importlib.metadata.version("filelock") == pins[0],
+        f"GPU package filelock must be {pins[0]}",
+    )
     torch = importlib.import_module("torch")
     torchvision = importlib.import_module("torchvision")
     _require(torch.__version__ == GPU_VERSIONS["torch"], "Imported torch version must match its CUDA package pin")

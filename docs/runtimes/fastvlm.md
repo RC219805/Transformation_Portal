@@ -251,11 +251,11 @@ existing runtime automatically or authenticate every installed package byte.
 Governed validation also rejects unexpected distributions and malformed package
 metadata. Recover by reinstalling the complete governed closure.
 
-The current compatibility closure pins `yarl==1.25.1`, `filelock==3.32.5`, and
-`protobuf==7.36.2` alongside `coremltools==9.0`. Validate this closure in a fresh
-runtime: compare installed versions and freeze evidence with the exact
-requirements, load and round-trip the pinned `fastvithd.mlpackage` CoreML
-specification, then run the import/Metal and real-caption Make targets below.
+The requirements file holds the exact `yarl`, `filelock`, `protobuf`, and
+`coremltools` compatibility pins. After a pin changes, compare installed
+versions and freeze evidence against that file in a fresh runtime. Load and
+round-trip the pinned `fastvithd.mlpackage` CoreML specification, then run the
+import/Metal and real-caption Make targets below.
 Static manifest verification alone does not establish protobuf/CoreML or
 caption-inference compatibility.
 

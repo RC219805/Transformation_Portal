@@ -285,6 +285,10 @@ RUN python3.11 -m pip install --no-cache-dir --upgrade \
 COPY requirements.txt .
 COPY requirements/ requirements/
 RUN python3.11 -m pip install --no-cache-dir -r requirements.txt
+# Install the governed filelock pin before Torch resolves its dependencies from cu126.
+RUN filelock_pin="$(grep '^filelock==' requirements/all.txt)" \
+    && python3.11 -m pip install --no-cache-dir --only-binary=:all: --no-deps \
+        --index-url https://pypi.org/simple "${filelock_pin}"
 RUN python3.11 -m pip install --no-cache-dir \
     torch==2.13.0+cu126 torchvision==0.28.0+cu126 \
     --index-url https://download.pytorch.org/whl/cu126
