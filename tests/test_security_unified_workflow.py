@@ -19,6 +19,11 @@ pytestmark = [pytest.mark.unit, pytest.mark.security]
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "security-unified.yml"
 AUDIT_STEP_NAME = "Run pip-audit (BLOCKING on any advisory)"
+FASTVLM_AUDIT_STEP_NAME = "Audit the pinned FastVLM runtime"
+NPM_SETUP_STEP_NAME = "Set up patched Node 22 for npm audit"
+NPM_ACTIVATION_STEP_NAME = "Activate governed npm for audits"
+NPM_AUDIT_STEP_NAME = "Audit committed npm locks"
+NPM_PROJECTS = (".", "cloudflare/transformationportal-worker", "web/secure-landing")
 
 
 def _load_workflow() -> dict:
@@ -60,6 +65,10 @@ def test_required_dependency_security_check_is_read_only_and_bounded() -> None:
         AUDIT_STEP_NAME,
         "Check unsafe torch.load() usage (CVE-2025-32434)",
         "Check Accelerate checkpoint loader reachability",
+        FASTVLM_AUDIT_STEP_NAME,
+        NPM_SETUP_STEP_NAME,
+        NPM_ACTIVATION_STEP_NAME,
+        NPM_AUDIT_STEP_NAME,
     ],
 )
 def test_required_dependency_security_evidence_cannot_skip_or_ignore_failure(step_name: str) -> None:
@@ -67,6 +76,73 @@ def test_required_dependency_security_evidence_cannot_skip_or_ignore_failure(ste
 
     assert "if" not in step
     assert step.get("continue-on-error", "false") == "false"
+
+
+def test_fastvlm_audit_scans_exact_pins_without_resolving_or_installing_packages() -> None:
+    requirement = "config/fastvlm_runtime_requirements.txt"
+    assert shlex.split(_workflow_step(FASTVLM_AUDIT_STEP_NAME)["run"]) == [
+        "pip-audit",
+        "--strict",
+        "--no-deps",
+        "--disable-pip",
+        "--requirement",
+        requirement,
+    ]
+    assert requirement in _load_workflow()["on"]["push"]["paths"]
+    step_names = [step.get("name") for step in _load_workflow()["jobs"]["dependency-scan"]["steps"]]
+    assert step_names.index("Install security tools") < step_names.index(FASTVLM_AUDIT_STEP_NAME)
+
+
+def test_npm_audits_use_the_frontdoor_ci_toolchain_without_package_manager_caching() -> None:
+    setup = _workflow_step(NPM_SETUP_STEP_NAME)
+    activation = _workflow_step(NPM_ACTIVATION_STEP_NAME)["run"]
+    build = yaml.load((WORKFLOW_PATH.parent / "build.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    frontdoor_steps = build["jobs"]["frontdoor-contract"]["steps"]
+    frontdoor_setup = next(step for step in frontdoor_steps if step.get("uses", "").startswith("actions/setup-node@"))
+    assert setup["uses"] == frontdoor_setup["uses"]
+    assert setup["with"] == {"node-version": frontdoor_setup["with"]["node-version"], "package-manager-cache": "false"}
+    for project in NPM_PROJECTS:
+        package = json.loads((REPO_ROOT / project / "package.json").read_text(encoding="utf-8"))
+        name, version = package["packageManager"].split("@")
+        assert name == "npm"
+        assert f"npm install --global npm@{version} --ignore-scripts " in activation
+        assert f'test "$(npm --version)" = "{version}"' in activation
+        lock = (Path(project) / "package-lock.json").as_posix()
+        assert lock in _load_workflow()["on"]["push"]["paths"]
+
+
+@pytest.mark.parametrize("failing_project", ["", "."])
+def test_npm_audit_checks_every_committed_lock_and_preserves_failure(tmp_path: Path, failing_project: str) -> None:
+    npm = tmp_path / "npm"
+    npm.write_text(
+        '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$AUDIT_INVOCATIONS"\ntest "$2" != "$AUDIT_FAILURE"\n',
+        encoding="utf-8",
+    )
+    npm.chmod(npm.stat().st_mode | stat.S_IXUSR)
+    invocations = tmp_path / "npm-invocations.txt"
+    env = os.environ.copy()
+    env.update(
+        PATH=f"{tmp_path}:{env.get('PATH', '')}",
+        AUDIT_INVOCATIONS=str(invocations),
+        AUDIT_FAILURE=failing_project,
+    )
+
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", _workflow_step(NPM_AUDIT_STEP_NAME)["run"]],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == int(bool(failing_project)), result.stderr
+    assert invocations.read_text(encoding="utf-8").splitlines() == [
+        f"--prefix {project} audit --package-lock-only --audit-level=info "
+        "--include=prod --include=dev --include=optional --include=peer --ignore-scripts "
+        "--registry=https://registry.npmjs.org"
+        for project in NPM_PROJECTS
+    ]
 
 
 def _run_audit_step(tmp_path: Path, report: dict | None, audit_exit: int) -> subprocess.CompletedProcess[str]:

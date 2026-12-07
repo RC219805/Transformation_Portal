@@ -2,13 +2,13 @@
 
 **Purpose**: Canonical reference for all GitHub Actions workflows. Tracks the full inventory and the consolidation roadmap.
 **Owner**: Transformation Portal Architect
-**Last Updated**: 2026-11-18
+**Last Updated**: 2026-12-07
 
 ---
 
 ## Status Snapshot
 
-- **Workflow files**: 31 (`.github/workflows/*.yml`), 8,690 lines total
+- **Workflow files**: 31 (`.github/workflows/*.yml`), 8,723 lines total
 - **Required PR check snapshot (2026-11-15 UTC)**: GitHub main protection requires `CI Gate` and `Dependency Security`, both bound to GitHub Actions app `15368`, with strict up-to-date checking. Re-read remote settings before merge.
 - **Additional remote rules**: active default-branch ruleset `9331244` configures Copilot review, code quality (`all`), and CodeQL scanning (both alert thresholds `all`); status contexts alone are not the entire merge policy. The Code Quality setup API currently reports that the feature is unavailable; configured severity is not proof of analysis or zero findings.
 - **Historical consolidation target**: 31 → ~19 workflows; the [roadmap](#consolidation-roadmap) is a proposal, not current authorization to remove gates.
@@ -28,7 +28,7 @@ Every `.github/workflows/*.yml` file, current as of the timestamp above. The **R
 | 4 | `enforcement.yml` | Enforcement | push, PR, schedule | ⚠️ Partial | 334 | **Keep** — owns action-pin, banned-deps, HF-revision, artifact-boundary, full non-ML Layer 1, conditional ML, explicit Golden contracts, and an advisory Postgres/Redis service job on PRs and pushes. |
 | 5 | `quality-gate.yml` | Quality Gate | PR, push | ⚠️ Advisory | 41 | **Investigate → Replace with pre-commit** — runs `scripts/lint_runner.sh advisory` and `scripts/setup/pre-commit-check.sh --all`. If those advisory lint and pre-commit checks are run by devs locally and by `build.yml`'s lint job, this duplicates. |
 | 6 | `codeql.yml` | CodeQL Advanced | push, PR, schedule | Analysis and SARIF upload | 114 | **Keep** — GitHub semantic SAST for Actions, Python, and JavaScript/TypeScript; includes frontdoor and Worker source. |
-| 7 | `security-unified.yml` | Security Unified | schedule, push, PR, manual | Dependency Security required on main | 279 | **Keep** — pip-audit + checkpoint-loading source gates; distinct from CodeQL. Unfiltered main PR trigger, read-only dependency job, no secret dependency or soft failure. |
+| 7 | `security-unified.yml` | Security Unified | schedule, push, PR, manual | Dependency Security required on main | 312 | **Keep** — pip-audit covers the installed CI environment and exact FastVLM pins. npm audit covers the root, Cloudflare Worker, and secure landing locks, including tooling dependencies. Checkpoint-loading source gates run in the same unfiltered, read-only PR job. |
 | 8 | `dependency-review.yml` | Dependency Review | PR | ⚠️ Advisory (warn-only) | 30 | **Keep** — GitHub-native PR dependency check; minimal cost. The workflow sets `warn-only: true` and the job name is "Dependency Review (advisory)", so findings never fail a PR — they only post warnings. |
 | 9 | `dependency-submission.yml` | Dependency Submission | push, PR, manual | ❌ No | 232 | **Keep** — submits verified committed Python lock inventories; API failures remain advisory. |
 | 10 | `dependency-update.yml` | Dependency Updates | schedule, manual | ❌ No | 228 | **Keep** — Dependabot supplement; scheduled. |

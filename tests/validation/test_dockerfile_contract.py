@@ -172,6 +172,11 @@ def test_gpu_build_uses_matching_python_headers_and_patched_cuda_wheels() -> Non
     assert "python3-pip" not in builder
     assert "python3.11 -m venv ${VIRTUAL_ENV}" in builder
     assert "pip==26.2.2 setuptools==84.1.0 wheel==0.48.0" in builder
+    filelock_pin = "grep '^filelock==' requirements/all.txt"
+    filelock_install = '--index-url https://pypi.org/simple "${filelock_pin}"'
+    assert builder.index(filelock_pin) < builder.index(filelock_install) < builder.index("torch==2.13.0+cu126")
+    assert "COPY requirements/ requirements/" in builder
+    assert "COPY --from=gpu-build --chown=tp:tp /app /app" in stages["gpu"]
     assert "torch==2.13.0+cu126 torchvision==0.28.0+cu126" in builder
     assert "--index-url https://download.pytorch.org/whl/cu126" in builder
     assert "cu121" not in builder
