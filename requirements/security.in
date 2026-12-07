@@ -24,7 +24,7 @@ markdown-it-py>=4.3.0,<5
 msgpack>=1.2.1,<2
 
 # Transitive cachecontrol[filecache] dependency; retain the patched lock-file implementation.
-filelock>=4.2.1,<5
+filelock>=4.3.0,<5
 
 # Independent scanner closure must not downgrade the patched runtime HTTP client.
 urllib3>=2.8.0,<3  # CVE-2026-97687/97688/97689

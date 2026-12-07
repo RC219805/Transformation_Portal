@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 PYTHON_RESOLVER="${REPO_ROOT}/scripts/setup/resolve_python_311.sh"
 DA3_LOCK_PATH="${REPO_ROOT}/requirements/da3-runtime-darwin-arm64.txt"
-DA3_LOCK_SHA256="36d44653060899bd6c29d7bef4c8971029b8c789076f522d80846777e856d113"
+DA3_LOCK_SHA256="f119c1ff81a694ccd623e45aadb110a026036b8dfe2cde200238b82bc8c8bf95"
 PIP_VERSION="26.2.2"
 SETUPTOOLS_VERSION="84.1.0"
 

@@ -92,7 +92,7 @@ execnet==2.1.2
     # via pytest-xdist
 fastapi==0.163.2
     # via -r base.in
-filelock==4.2.4
+filelock==4.3.3
     # via
     #   -r all.in
     #   python-discovery

@@ -302,6 +302,7 @@ def test_black_security_pin_is_shared_by_lint_and_generic_development_tools() ->
 
 
 def test_filelock_security_floor_covers_scanner_input_and_generic_locks() -> None:
+    minimum = Version("4.3.0")
     for filename in ("all.in", "security.in"):
         security_input = (REPO_ROOT / "requirements" / filename).read_text(encoding="utf-8")
         declarations = [Requirement(line.strip()) for line in security_input.splitlines() if line.startswith("filelock")]
@@ -309,12 +310,10 @@ def test_filelock_security_floor_covers_scanner_input_and_generic_locks() -> Non
         requirement = declarations[0]
         assert requirement.name == "filelock"
         assert requirement.url is None and requirement.marker is None and not requirement.extras
-        assert Version("4.1.1") not in requirement.specifier
-        assert Version("4.2.1") in requirement.specifier
-        assert any(
-            specifier.operator == ">=" and Version(specifier.version) >= Version("4.2.1")
-            for specifier in requirement.specifier
-        )
+        for vulnerable in ("4.1.1", "4.2.1", "4.2.4", "4.2.12"):
+            assert Version(vulnerable) not in requirement.specifier
+        assert minimum in requirement.specifier
+        assert any(specifier.operator == ">=" and Version(specifier.version) >= minimum for specifier in requirement.specifier)
 
     for filename in ("all.txt", "ci.txt", "dev.txt", "security.txt"):
         declarations = [
@@ -330,7 +329,7 @@ def test_filelock_security_floor_covers_scanner_input_and_generic_locks() -> Non
         assert len(pins) == 1 and pins[0].operator == "=="
         version = Version(pins[0].version)
         assert not version.is_prerelease and not version.is_devrelease and version.local is None
-        assert version >= Version("4.2.1"), f"{filename} must exclude the vulnerable filelock closure"
+        assert version >= minimum, f"{filename} must exclude the vulnerable filelock closure"
 
 
 @pytest.mark.parametrize(
