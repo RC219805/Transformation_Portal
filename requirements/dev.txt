@@ -29,11 +29,11 @@ black==26.10.1
     # via
     #   -c all.txt
     #   -r dev.in
-boto3==1.43.111
+boto3==1.43.127
     # via
     #   -c all.txt
     #   moto
-botocore==1.43.111
+botocore==1.43.127
     # via
     #   -c all.txt
     #   boto3
@@ -169,7 +169,7 @@ mccabe==0.7.0
     #   -c all.txt
     #   flake8
     #   pylint
-moto[s3]==5.2.4
+moto[s3]==5.2.7
     # via
     #   -c all.txt
     #   -r dev.in
@@ -312,7 +312,7 @@ rpds-py==2026.9.1
     #   -c all.txt
     #   jsonschema
     #   referencing
-s3transfer==0.19.2
+s3transfer==0.19.3
     # via
     #   -c all.txt
     #   boto3
