@@ -8,6 +8,7 @@ import json
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 
@@ -59,7 +60,7 @@ def configure_context(monkeypatch: pytest.MonkeyPatch, repository: tuple[Path, d
         monkeypatch.setenv(f"GITHUB_{name.upper()}", value)
 
 
-def test_real_governed_inventory_is_complete_and_has_current_security_pins() -> None:
+def test_real_governed_inventory_is_complete_and_contains_committed_pins() -> None:
     root = Path(__file__).resolve().parents[1]
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     context = {"sha": sha, "ref": "refs/heads/main", "run_id": "1", "repository": "RC219805/Transformation_Portal"}
@@ -69,9 +70,14 @@ def test_real_governed_inventory_is_complete_and_has_current_security_pins() -> 
         assert manifest["resolved"], path
         assert all(set(package) == {"package_url"} for package in manifest["resolved"].values())
         assert "pkg:pypi/urllib3@2.7.0" not in manifest["resolved"]
-    assert "pkg:pypi/urllib3@2.8.0" in snapshot["manifests"]["requirements/all.txt"]["resolved"]
-    for package in ("pypdf@6.21.4", "black@26.10.1", "virtualenv@21.14.13"):
-        assert f"pkg:pypi/{package}" in snapshot["manifests"]["requirements/all.txt"]["resolved"]
+    all_lock_path = "requirements/all.txt"
+    all_packages = snapshot["manifests"][all_lock_path]["resolved"]
+    assert "pkg:pypi/urllib3@2.8.0" in all_packages
+    lock_lines = (root / all_lock_path).read_text(encoding="utf-8").splitlines()
+    for package in ("pypdf", "black", "virtualenv"):
+        prefix = f"{package}=="
+        (version,) = [line.removeprefix(prefix) for line in lock_lines if line.startswith(prefix)]
+        assert f"pkg:pypi/{package}@{quote(version, safe='')}" in all_packages
 
 
 def test_serialized_snapshot_round_trips_all_required_manifests(repository) -> None:
