@@ -110,7 +110,7 @@ httpcore==1.0.9
     # via httpx
 httpx==0.28.1
     # via -r dev.in
-hypothesis==6.169.0
+hypothesis==6.170.28
     # via -r dev.in
 id==1.6.1
     # via twine
@@ -186,7 +186,7 @@ more-itertools==11.1.0
     #   jaraco-functools
 moto[s3]==5.2.7
     # via -r dev.in
-mypy==2.4.0
+mypy==2.4.1
     # via -r dev.in
 mypy-extensions==1.1.0
     # via
@@ -295,7 +295,7 @@ pytest-xdist==3.8.0
     # via -r dev.in
 python-dateutil==2.9.0.post0
     # via botocore
-python-discovery==1.6.2
+python-discovery==1.9.10
     # via
     #   tox
     #   virtualenv
@@ -372,7 +372,7 @@ tomli-w==1.2.0
     # via tox
 tomlkit==0.15.1
     # via pylint
-tox==4.65.4
+tox==4.67.20
     # via -r ci.in
 tqdm==4.70.1
     # via -r base.in
