@@ -15408,7 +15408,7 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "174d96625c50e207cb81db0d2f6b5d63765fe76f",
+      "source_commit": "47879036897b00a246c1ec2fde2e157c5865f537",
       "content_sha256": "955a8ef147ecdf80c7c81b21f9a236ae1a10b63c1a8584b7c1e40147cfe98d03",
       "source_sha256": {
         "app.py": "027b9630ee6706358bf285ea5d5d9e583ca0f1d92f5846e0e631a4d1ccf91a2f",
@@ -15438,7 +15438,7 @@
         "web/secure-landing/portal-src/internal/photographic-profiles.js": "a3a47598808d61b68cdec5b75d0320e42c4145b51ce9d0efc0cee2073e0d40b1",
         "web/secure-landing/portal-src/photographic-review.js": "1b8d34de2eea444668f3e5b8bceb138897f442ed61e02aff483b8e499831a98e",
         "web/secure-landing/portal-src/portal.template.js": "3cea525ea5ce84b9aa331d3bf5d582a2b878ac07cfe389af047d92078c94bc76",
-        "web/secure-landing/package.json": "6322ea0319a24c96582182f7ec5b34ac7d72ef0fe708fc3412c59fdee952d212",
+        "web/secure-landing/package.json": "2fe7e2db56f5bd3e9401da9fb52d055d7c96fc06d98c993eab88dc342049a941",
         "config/portal_asset_budgets.json": "2d81465a8e78009bb3de87f37a649c548c87ea71be0953f0c4b9ba651d8a8d98",
         "tests/orchestrator/test_photographic_review_access.py": "ce26e93505e14b904d6330f14c0a1bd07fd06408bb3880e4931938f06d276848",
         "tests/orchestrator/test_photographic_review_http.py": "48d7ae202dee06dbbfac5d1b8d11d595d9f0d1a51ece1b48c85d505c591b6df4",
