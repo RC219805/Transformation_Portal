@@ -96,7 +96,7 @@ def generate_surface_pbr_maps(depth: np.ndarray, config: PBRConfig = PBRConfig()
     else:
         relative = ((depth.astype(np.float64) - near) / (far - near)).astype(np.float32)
 
-    longest = max(relative.shape)
+    longest = max(depth.shape)
     radius = max(1, round(longest / _REFERENCE_WIDTH))
     dx, recess_x, support_x, jump_x = _axis_surface(relative, axis=1, radius=radius)
     dy, recess_y, support_y, jump_y = _axis_surface(relative, axis=0, radius=radius)

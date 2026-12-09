@@ -147,10 +147,12 @@ def test_openapi_derived_html_is_escaped_and_schema_anchors_handle_special_names
 
 
 @pytest.mark.parametrize("opening_tag, closing_tag", [("script", "script"), ("SCRIPT", "SCRIPT"), ("ScRiPt", "sCrIpT")])
-def test_oauth_compatibility_uses_exact_trusted_script_as_external_asset(monkeypatch, opening_tag, closing_tag):
-    original = get_swagger_ui_oauth2_redirect_html().body.decode("utf-8")
+@pytest.mark.parametrize("body_type", [bytes, memoryview])
+def test_oauth_compatibility_uses_exact_trusted_script_as_external_asset(monkeypatch, opening_tag, closing_tag, body_type):
+    original = bytes(get_swagger_ui_oauth2_redirect_html().body).decode("utf-8")
     document = original.replace("<script>", f"<{opening_tag}>").replace("</script>", f"</{closing_tag}>")
-    monkeypatch.setattr(docs, "get_swagger_ui_oauth2_redirect_html", lambda: Response(document))
+    body = body_type(document.encode("utf-8"))
+    monkeypatch.setattr(docs, "get_swagger_ui_oauth2_redirect_html", lambda: Response(body))
     application = _app()
     application.include_router(docs.create_api_docs_router(application))
     with TestClient(application) as client:
