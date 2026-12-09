@@ -111,7 +111,7 @@ httpx==0.28.1
     # via
     #   -c all.txt
     #   -r dev.in
-hypothesis==6.169.0
+hypothesis==6.170.28
     # via
     #   -c all.txt
     #   -r dev.in
@@ -173,7 +173,7 @@ moto[s3]==5.2.7
     # via
     #   -c all.txt
     #   -r dev.in
-mypy==2.4.0
+mypy==2.4.1
     # via
     #   -c all.txt
     #   -r dev.in
@@ -278,7 +278,7 @@ python-dateutil==2.9.0.post0
     # via
     #   -c all.txt
     #   botocore
-python-discovery==1.6.2
+python-discovery==1.9.10
     # via
     #   -c all.txt
     #   virtualenv

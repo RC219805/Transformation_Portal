@@ -9316,7 +9316,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "b8a58dabb89f2317f4b234ad7d96025f6de2545e",
+      "source_commit": "af05a70a03b0951a2d6101e5d63fd591e77ca3ac",
       "content_sha256": "2a6f2bea011393d405ada181fd9b4274ddb807d8b73a8fcd72330c596c982490",
       "source_references": [
         "Makefile",
@@ -9326,7 +9326,7 @@
       "source_sha256": {
         "Makefile": "8b1142bc9087d03a790984cba842ee371d31584b78cfbe4409cc9f4c38cb39af",
         "requirements/base.txt": "d46650e796e6968396c6e2cf90977d776e87da3ea40c7cdd5d178a8b526a3621",
-        "requirements/dev.txt": "42fc2a69b382fd1f15ab335c51502a7bf88db190cc2201828fb3b3ae7270b752"
+        "requirements/dev.txt": "08541f12ca03d727ee85fdafe1325c2fd93e356d3aa1193734573425b4fedbed"
       },
       "validation_commands": [
         "make check-documentation-catalog"
@@ -9762,7 +9762,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "b8a58dabb89f2317f4b234ad7d96025f6de2545e",
+      "source_commit": "af05a70a03b0951a2d6101e5d63fd591e77ca3ac",
       "content_sha256": "e06f97c74909e60c951910a60cce133f4908fcff07b7d98b0830a916361a2217",
       "source_references": [
         "Makefile",
@@ -9772,7 +9772,7 @@
       "source_sha256": {
         "Makefile": "8b1142bc9087d03a790984cba842ee371d31584b78cfbe4409cc9f4c38cb39af",
         "requirements/base.txt": "d46650e796e6968396c6e2cf90977d776e87da3ea40c7cdd5d178a8b526a3621",
-        "requirements/dev.txt": "42fc2a69b382fd1f15ab335c51502a7bf88db190cc2201828fb3b3ae7270b752"
+        "requirements/dev.txt": "08541f12ca03d727ee85fdafe1325c2fd93e356d3aa1193734573425b4fedbed"
       },
       "validation_commands": [
         "make check-documentation-catalog"
