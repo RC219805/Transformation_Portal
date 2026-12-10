@@ -48,7 +48,7 @@ condition = "AND"
 regexTarget = "secret"
 # v8.21.x can start a catalog chunk mid-line, hiding the structured source key.
 # These exact public source digests remain byte-verified by the catalog checker.
-regexes = ['''^(?:7194b5cc25808899836fcbd4651b2f93c79616458b3ccca69b49febded7bcde1|4c9265b65315d7b5e19704ec7bbff490d18ba9da06267f9094923e1c6f9f1e7a)$''']
+regexes = ['''^(?:7194b5cc25808899836fcbd4651b2f93c79616458b3ccca69b49febded7bcde1|28f79941183008b1b4b0d40571bef0e86de2515a6fc9e7536bd4e500040d4dbb)$''']
 paths = ['''^docs/governance/documentation_catalog\.json$''']
 
 [[rules.allowlists]]
