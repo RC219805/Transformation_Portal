@@ -92,8 +92,8 @@ def _normalize_relative_path(relative_path: str) -> str:
     so callers only need to import one exception class; the original
     subclass identity is preserved as the ``__cause__`` for forensics.
     """
-    raw = str(relative_path or "").strip()
-    if not raw or raw.startswith("~") or "\x00" in raw or "\\" in raw:
+    raw = str(relative_path or "")
+    if not raw.strip() or raw.startswith("~") or "\x00" in raw or "\\" in raw:
         raise ArtifactPathValidationError("invalid_artifact_path") from InvalidArtifactPathError()
 
     candidate = PurePosixPath(raw)

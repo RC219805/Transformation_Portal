@@ -181,6 +181,137 @@ def test_archive_bagit_validate_accepts_freshly_built_bag(tmp_path: Path) -> Non
     assert report["tag_rows"] == 3
 
 
+@pytest.mark.parametrize("matching_digests", [True, False])
+def test_archive_bagit_counts_one_payload_file_for_multiple_archive_records(tmp_path: Path, matching_digests: bool) -> None:
+    archive_root = tmp_path / "archive_root"
+    archive_root.mkdir()
+    payload = b"image"
+    (archive_root / "image.tif").write_bytes(payload)
+    digest = _sha256_bytes(payload)
+    manifest_path = tmp_path / "archive_manifest.jsonl"
+    _write_manifest_jsonl(
+        manifest_path,
+        [
+            {"relpath": "image.tif", "origin_drive": "DriveA", "sha256": digest, "hash_status": "ok"},
+            {
+                "relpath": "image.tif",
+                "origin_drive": "DriveB",
+                "sha256": digest if matching_digests else "a" * 64,
+                "hash_status": "ok",
+            },
+        ],
+    )
+    bag_dir = tmp_path / "bag"
+    build_report = tmp_path / "build.json"
+
+    build = _run_bagit(
+        "build",
+        "--manifest-jsonl",
+        str(manifest_path),
+        "--archive-root",
+        str(archive_root),
+        "--bag-dir",
+        str(bag_dir),
+        "--report-json",
+        str(build_report),
+    )
+
+    if matching_digests:
+        assert build.returncode == 0, build.stderr
+        assert _read_json(build_report)["payload_oxum"] == f"{len(payload)}.1"
+        assert (bag_dir / "manifest-sha256.txt").read_text(encoding="utf-8") == f"{digest}  data/image.tif\n"
+        result, issues = _validate_bag(bag_dir, tmp_path / "validate_report.json")
+        assert result.returncode == 0, issues
+    else:
+        assert build.returncode == 3
+        assert "sha256 mismatch" in build.stderr
+        assert not build_report.exists()
+        assert not bag_dir.exists()
+
+
+@pytest.mark.parametrize("existing_empty_directory", [False, True])
+def test_archive_bagit_build_can_retry_after_fixity_failure(tmp_path: Path, existing_empty_directory: bool) -> None:
+    archive_root = tmp_path / "archive_root"
+    archive_root.mkdir()
+    payload = b"intact archive material"
+    source = archive_root / "image.tif"
+    source.write_bytes(b"changed archive material")
+    manifest_path = tmp_path / "archive_manifest.jsonl"
+    _write_manifest_jsonl(manifest_path, [{"relpath": source.name, "sha256": _sha256_bytes(payload), "hash_status": "ok"}])
+    bag_dir = tmp_path / "bag"
+    if existing_empty_directory:
+        bag_dir.mkdir()
+    report = tmp_path / "build.json"
+    args = (
+        "build",
+        "--manifest-jsonl",
+        str(manifest_path),
+        "--archive-root",
+        str(archive_root),
+        "--bag-dir",
+        str(bag_dir),
+        "--report-json",
+        str(report),
+    )
+
+    failed = _run_bagit(*args)
+
+    assert failed.returncode == 3
+    assert "sha256 mismatch" in failed.stderr
+    assert bag_dir.exists() == existing_empty_directory
+    if existing_empty_directory:
+        assert list(bag_dir.iterdir()) == []
+    assert not report.exists()
+    assert not list(tmp_path.glob(".tp-bag-*"))
+
+    source.write_bytes(payload)
+    built = _run_bagit(*args)
+    assert built.returncode == 0, built.stderr
+    assert (bag_dir / "data" / source.name).read_bytes() == payload
+    assert _read_json(report)["payload_manifest"] == str(bag_dir / "manifest-sha256.txt")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires POSIX filename support")
+@pytest.mark.parametrize(
+    ("version", "paths"),
+    [
+        ("0.97", {"literal%0A.tif": "literal%0A.tif", "trailing.tif ": "trailing.tif "}),
+        (
+            "1.0",
+            {
+                "line\nbreak.tif": "line%0Abreak.tif",
+                "carriage\rreturn.tif": "carriage%0Dreturn.tif",
+                "line%0Abreak.tif": "line%250Abreak.tif",
+                "trailing.tif ": "trailing.tif ",
+            },
+        ),
+    ],
+)
+def test_archive_bagit_preserves_exact_payload_filenames(tmp_path: Path, version: str, paths: dict[str, str]) -> None:
+    archive_root = tmp_path / "archive_root"
+    archive_root.mkdir()
+    manifest_path = tmp_path / "archive_manifest.jsonl"
+    bag_dir = tmp_path / "bag"
+    entries = []
+    for name in paths:
+        payload = name.encode()
+        (archive_root / name).write_bytes(payload)
+        entries.append({"relpath": name, "sha256": _sha256_bytes(payload), "hash_status": "ok"})
+    _write_manifest_jsonl(manifest_path, entries)
+
+    build = _run_bagit(
+        "build", "--manifest-jsonl", str(manifest_path), "--archive-root", str(archive_root), "--bag-dir", str(bag_dir)
+    )
+
+    assert build.returncode == 0, build.stderr
+    assert (bag_dir / "bagit.txt").read_text(encoding="utf-8").splitlines()[0] == f"BagIt-Version: {version}"
+    manifest_rows = (bag_dir / "manifest-sha256.txt").read_text(encoding="utf-8").splitlines()
+    assert {row.split("  ", 1)[1] for row in manifest_rows} == {f"data/{encoded}" for encoded in paths.values()}
+    assert {p.name for p in (bag_dir / "data").iterdir()} == paths.keys()
+    result, issues = _validate_bag(bag_dir, tmp_path / "validate_report.json")
+    assert result.returncode == 0, issues
+
+
 def test_archive_bagit_validate_accepts_empty_payload_bag(tmp_path: Path) -> None:
     archive_root = tmp_path / "archive_root"
     archive_root.mkdir()

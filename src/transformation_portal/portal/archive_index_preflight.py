@@ -289,7 +289,7 @@ def _validate_archive_index_relpath(
     archive_root: Path,
     listing_cache: Optional[_ArchiveRootListing] = None,
 ) -> Tuple[bool, str, str]:
-    relpath = str(raw_relpath or "").strip()
+    relpath = str(raw_relpath or "")
     if not relpath:
         return False, relpath, "empty_relpath"
     if "\x00" in relpath:

@@ -10,6 +10,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -32,6 +33,7 @@ _RAW_EXTENSIONS = {
     ".raf",
     ".rw2",
 }
+_XML_ATTRIBUTE_WHITESPACE = str.maketrans({"\t": "&#9;", "\n": "&#10;", "\r": "&#13;"})
 
 
 def _load_manifest(path: Path) -> list[dict[str, Any]]:
@@ -52,7 +54,7 @@ def _load_manifest(path: Path) -> list[dict[str, Any]]:
 
 
 def _escape(value: str) -> str:
-    return html.escape(value, quote=True)
+    return html.escape(value, quote=True).translate(_XML_ATTRIBUTE_WHITESPACE)
 
 
 def _file_group_for_extension(extension: str) -> str:
@@ -87,7 +89,9 @@ def main(argv: list[str] | None = None) -> int:
         mime = str(row.get("mime") or "application/octet-stream")
         group = _file_group_for_extension(extension)
         file_id = f"F{index:06d}"
-        href = f"{args.href_prefix.rstrip('/')}/{relpath}" if args.href_prefix else relpath
+        href = quote(relpath, safe="/")
+        if args.href_prefix:
+            href = f"{args.href_prefix.rstrip('/')}/{href}"
         file_entries.append(
             {
                 "id": file_id,

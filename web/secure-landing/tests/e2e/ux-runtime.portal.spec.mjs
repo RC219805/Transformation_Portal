@@ -424,7 +424,7 @@ async function installHydratedPortalRoutes(page, options = {}) {
         await fulfillJson(route, previewHttpError.payload, previewHttpError.status);
         return;
       }
-      const responsePreview = options.previewForPayload?.(requestPayload) || preview;
+      const responsePreview = await options.previewForPayload?.(requestPayload) || preview;
       if (options.previewTenantDenied && args.input_dir !== '/tenant/input') {
         await fulfillJson(route, { schema: 'tp.orchestrator.error.v1', success: false, data: null,
           error: { code: 'FORBIDDEN', message: 'tenant admission failed', details: {
@@ -481,6 +481,7 @@ async function installHydratedPortalRoutes(page, options = {}) {
           server: { status: "ready" },
           pipelines: {
             "lux-depth-v3": { status: "ready", missing_prerequisites: [] },
+            ...options.readinessPipelines,
           },
         },
       });
@@ -3138,6 +3139,96 @@ test('@portal-browser module path guidance maps Gate A archive root rejection to
   await expect(page.locator('#inputDir')).not.toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('#archiveIndexGuidance')).toContainText('CSV or CSV.gz');
   expect(runtime.jobSubmissions).toBe(0);
+});
+
+for (const [pipeline, field, selector] of [
+  ['archive-gate-a', 'archive_index', '#archiveIndexPath'],
+  ['archive-gate-b', 'manifest_jsonl', '#rightsManifestPath'],
+  ['archive-gate-c', 'manifest_jsonl', '#rightsManifestPath'],
+]) {
+  test(`@portal-browser ${pipeline} gates dispatch on the current server preview`, async ({ page }) => {
+    const validPath = '/tenant/input/valid';
+    const invalidPath = '/tenant/input/invalid';
+    const deniedPath = '/tenant/input/denied';
+    const validationMessage = 'The supplied archive prerequisite is invalid.';
+    let resolveInvalidPreview;
+    const invalidPreview = new Promise(resolve => { resolveInvalidPreview = resolve; });
+    const runtime = await installHydratedPortalRoutes(page, {
+      readinessPipelines: { [pipeline]: { status: 'ready', missing_prerequisites: [] } },
+      previewForPayload: async ({ args }) => {
+        if (args[field] !== invalidPath) return EMPTY_PREVIEW;
+        await invalidPreview;
+        return { ...EMPTY_PREVIEW, field_errors: [{ field, code: 'invalid_path', message: validationMessage }] };
+      },
+      previewHttpErrorForPayload: ({ args }) => args[field] === deniedPath ? {
+        status: 403,
+        payload: { success: false, data: null, error: { code: 'FORBIDDEN', message: 'tenant admission failed',
+          details: { field, reason: 'tenant_path_outside_workspace' } } },
+      } : null,
+    });
+    await gotoHydratedPortal(page, '/portal?view=build');
+    await page.locator('#pipelineSelect').selectOption(pipeline);
+    await page.locator('#buildStepTab2').click();
+    await page.locator('#inputDir').fill('/tenant/archive');
+    await page.locator('#inputDir').blur();
+    await page.locator('#outputDir').fill('/tenant/output');
+    await page.locator('#outputDir').blur();
+    const run = page.locator('#runJobBtn');
+    const path = page.locator(selector);
+    const setPath = async (value) => {
+      await page.locator('#buildStepTab2').click();
+      await path.fill(value);
+      await path.blur();
+      await page.locator('#buildStepTab4').click();
+      await expect.poll(() => runtime.previewPayloads.at(-1)?.args[field]).toBe(value);
+    };
+    try {
+      await setPath(validPath);
+      await expect(run).toBeEnabled();
+      await setPath(invalidPath);
+      await expect(run).toBeDisabled();
+      resolveInvalidPreview();
+      await expect(page.locator('#nextBestActionDetail')).toHaveText(validationMessage);
+      await expect(run).toBeDisabled();
+      await setPath(deniedPath);
+      await expect(page.locator('#dispatchReadinessReason')).toContainText('path authorized for this workspace');
+      await expect(run).toBeDisabled();
+      expect(runtime.jobSubmissions).toBe(0);
+      await setPath(validPath);
+      await expect(run).toBeEnabled();
+      await run.click();
+      await expect.poll(() => runtime.jobSubmissions).toBe(1);
+      expect(runtime.submittedPayloads[0]).toEqual(runtime.previewPayloads.at(-1));
+    } finally {
+      resolveInvalidPreview();
+    }
+  });
+}
+
+test('@portal-browser Gate B Review keeps distinct artifact paths through selection and reload', async ({ page }) => {
+  const jobId = 'job-bag-paths';
+  const plain = 'bag/data/asset.txt';
+  const spaced = `${plain} `;
+  const artifactUrl = (path) => `/v1/jobs/${jobId}/artifacts/${path.split('/').map(encodeURIComponent).join('/')}`;
+  await installHydratedPortalRoutes(page, { jobs: [{
+    id: jobId,
+    pipeline: 'archive-gate-b',
+    state: 'succeeded',
+    progress: 100,
+    artifacts: { items: [plain, spaced].map(path => ({ path, relative_path: path, url: artifactUrl(path) })) },
+    events_url: '',
+  }] });
+  await gotoHydratedPortal(page, `/portal?view=review&job=${jobId}`);
+  const rail = page.locator('#artifactThumbnailRail');
+  const spacedButton = rail.locator(`[data-artifact-path="${spaced}"]`);
+  await spacedButton.click();
+  await expect(spacedButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(rail.locator(`[data-artifact-path="${plain}"]`)).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => new URL(page.url()).searchParams.get('artifact')).toBe(spaced);
+  await expect(page.locator('#downloadArtifactBtn')).toHaveAttribute('data-url', artifactUrl(spaced));
+  await page.reload();
+  await expect(spacedButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#downloadArtifactBtn')).toHaveAttribute('data-url', artifactUrl(spaced));
 });
 
 for (const [pipeline, workflow] of [['lux-depth-v5'], ['lux-depth-v6'], ['lux-depth', 'process'], ['lux-depth', 'infer']]) {

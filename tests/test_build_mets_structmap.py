@@ -6,6 +6,8 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
+from xml.etree import ElementTree
 
 import pytest
 
@@ -72,3 +74,43 @@ def test_structmap_item_labels_use_full_relpath_to_avoid_stem_collisions(tmp_pat
     assert 'LABEL="dirA/img001.jpg"' in xml_text
     assert 'LABEL="dirB/img001.jpg"' in xml_text
     assert xml_text.count('TYPE="item"') == 2
+
+
+@pytest.mark.parametrize(
+    ("prefix_args", "expected_href"),
+    [
+        ((), "data/folder/caf%C3%A9%20%231%3F%2097%25%0A.tif%20"),
+        (("--href-prefix", ""), "folder/caf%C3%A9%20%231%3F%2097%25%0A.tif%20"),
+        (
+            ("--href-prefix", "https://example.org/bag%20one/"),
+            "https://example.org/bag%20one/folder/caf%C3%A9%20%231%3F%2097%25%0A.tif%20",
+        ),
+    ],
+)
+def test_mets_links_resolve_to_exact_archive_filenames(
+    tmp_path: Path, prefix_args: tuple[str, ...], expected_href: str
+) -> None:
+    relpath = "folder/café #1? 97%\n.tif "
+    manifest_path = tmp_path / "manifest.jsonl"
+    out_xml = tmp_path / "mets.xml"
+    _write_manifest_jsonl(manifest_path, [{"relpath": relpath, "hash_status": "ok"}])
+
+    result = _run_tool(
+        "--manifest-jsonl",
+        str(manifest_path),
+        "--out-xml",
+        str(out_xml),
+        "--out-summary",
+        str(tmp_path / "summary.json"),
+        *prefix_args,
+    )
+
+    assert result.returncode == 0, result.stderr
+    xml = ElementTree.parse(out_xml)
+    ns = {"mets": "http://www.loc.gov/METS/"}
+    href = xml.find(".//mets:FLocat", ns).attrib["{http://www.w3.org/1999/xlink}href"]
+    assert href == expected_href
+    url = urlsplit(href)
+    assert not url.fragment and not url.query
+    assert unquote(url.path).endswith(relpath)
+    assert xml.find(".//mets:div[@TYPE='item']", ns).attrib["LABEL"] == relpath

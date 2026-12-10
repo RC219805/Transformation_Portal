@@ -1482,8 +1482,9 @@ def test_portal_browser_smoke_tracks_archive_readiness_fields_and_canonical_comm
     assert "/tmp/gate-a-smoke-portal" in content
     assert "archive-gate-b" in content
     assert "archive-gate-c" in content
-    assert '--archive-command "bag-build"' in content
-    assert '--archive-command "mets-export"' in content
+    assert 'value.get("archiveCanonicalCommand", "")) == "bag-build"' in content
+    assert 'value.get("archiveCanonicalCommand", "")) == "mets-export"' in content
+    assert 'value.get("cliFirstLine") == "# Preview blocked"' in content
     assert "view=operate&job=" in content
     assert "artifact=" in content
     assert "compare=1" in content

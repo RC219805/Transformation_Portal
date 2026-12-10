@@ -1318,15 +1318,18 @@ def test_archive_config_preview_rejects_non_directory_bag_dir(client: TestClient
     assert errors["bag_dir"]["code"] == "not_a_directory"
 
 
+@pytest.mark.parametrize("relpath", ["asset-001.dng", " leading dir/asset-001.dng "])
 def test_archive_gate_a_config_preview_returns_authoritative_readiness_and_argv(
     client: TestClient,
     tmp_path: Path,
+    relpath: str,
 ) -> None:
     archive_root = (tmp_path / "archive_root").resolve()
-    archive_root.mkdir(parents=True, exist_ok=True)
-    (archive_root / "asset-001.dng").write_bytes(b"raw")
+    asset = archive_root / relpath
+    asset.parent.mkdir(parents=True)
+    asset.write_bytes(b"raw")
     archive_index = (tmp_path / "archive_index_normalized.csv.gz").resolve()
-    _write_archive_index(archive_index, ["asset-001.dng"])
+    _write_archive_index(archive_index, [relpath])
     output_dir = (tmp_path / "preview-output").resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 

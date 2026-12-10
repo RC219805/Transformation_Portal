@@ -426,8 +426,8 @@ def _load_bounded_json_object(
 
 
 def _normalize_artifact_relative_path(artifact_path: str) -> str:
-    raw = str(artifact_path or "").strip()
-    if not raw or raw.startswith("~") or "\x00" in raw or "\\" in raw:
+    raw = str(artifact_path or "")
+    if not raw.strip() or raw.startswith("~") or "\x00" in raw or "\\" in raw:
         raise InvalidArtifactPathError
 
     candidate = PurePosixPath(raw)
@@ -858,10 +858,46 @@ def _iter_job_artifact_files(output_dir: Path) -> Iterator[Path]:
             yield root_path / filename
 
 
+def _bag_build_artifact_paths(request: Mapping[str, Any] | None, output_dir: Path) -> set[str] | None:
+    if not request or request.get("pipeline") != "archive-gate-b":
+        return None
+    args = request.get("args")
+    if not isinstance(args, Mapping):
+        return None
+    command = args.get("archive_command") or args.get("archiveCommand") or "bag-build"
+    if command != "bag-build":
+        return None
+
+    # A fenced worker writes in a private output root using paths relative to the
+    # requested root. Derive those same relative paths even for customized targets.
+    requested_root = args.get("output_dir") or args.get("outputDir")
+    base = Path(os.path.realpath(Path(requested_root).expanduser())) if isinstance(requested_root, str) else output_dir
+
+    def relative_target(value: Any, default: str) -> Path | None:
+        if not isinstance(value, str) or not value:
+            return Path(default)
+        try:
+            return Path(os.path.realpath(Path(value).expanduser())).relative_to(base)
+        except (OSError, ValueError):
+            return None
+
+    paths = set()
+    report = relative_target(args.get("report_json") or args.get("reportJson"), "bag_build_report.json")
+    if report is not None:
+        paths.add(report.as_posix())
+    bag = relative_target(args.get("bag_dir") or args.get("bagDir"), "bag")
+    if bag is not None:
+        paths.update(
+            (bag / name).as_posix() for name in ("bagit.txt", "bag-info.txt", "manifest-sha256.txt", "tagmanifest-sha256.txt")
+        )
+    return paths
+
+
 def _index_job_artifacts(
     *,
     job_id: str,
     output_dir: Optional[Path],
+    job_request: Mapping[str, Any] | None = None,
     max_indexed_artifacts: int = MAX_INDEXED_ARTIFACTS,
     fingerprint_max_bytes: int = ARTIFACT_FINGERPRINT_MAX_BYTES,
     fingerprint_chunk_bytes: int = _ARTIFACT_FINGERPRINT_CHUNK_BYTES,
@@ -897,12 +933,15 @@ def _index_job_artifacts(
         return JobArtifactIndexResult(items=[], artifact_lookup={}, artifacts=artifacts)
 
     output_dir = Path(os.path.realpath(output_dir.expanduser()))
-    metadata = _resolve_job_run_metadata(
-        output_dir,
-        max_bytes=run_summary_max_bytes,
-        not_before=not_before,
-        not_after=not_after,
-    )
+    preferred_bag_paths = _bag_build_artifact_paths(job_request, output_dir)
+    metadata = None
+    if preferred_bag_paths is None:
+        metadata = _resolve_job_run_metadata(
+            output_dir,
+            max_bytes=run_summary_max_bytes,
+            not_before=not_before,
+            not_after=not_after,
+        )
     if metadata is not None:
         scoped_artifacts = _build_scoped_job_artifacts_from_run_metadata(
             job_id=job_id,
@@ -921,8 +960,9 @@ def _index_job_artifacts(
             }
             return JobArtifactIndexResult(items=items, artifact_lookup=artifact_lookup, artifacts=artifacts)
 
-    selected: List[tuple[tuple[str, str], str, Path]] = []
-    selected_keys: List[tuple[str, str]] = []
+    selected: List[tuple[tuple[bool, str, str], str, Path]] = []
+    selected_keys: List[tuple[bool, str, str]] = []
+    preferred_paths = preferred_bag_paths or set()
     total_files = 0
     for path in _iter_job_artifact_files(output_dir):
         if not path.is_file():
@@ -941,7 +981,7 @@ def _index_job_artifacts(
         except ValueError:
             relative_path = path.name
 
-        key = (relative_path.casefold(), relative_path)
+        key = (relative_path not in preferred_paths, relative_path.casefold(), relative_path)
 
         if len(selected) < max_indexed_artifacts:
             insert_at = bisect_left(selected_keys, key)

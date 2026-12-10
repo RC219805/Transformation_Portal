@@ -506,6 +506,18 @@ async def test_list_for_job_orders_by_relative_path_string_not_path_components(s
     assert listed == ["scene 2/x.png", "scene-preview.png", "scene.json", "scene/depth.png"]
 
 
+async def test_artifact_store_keeps_filenames_with_trailing_spaces_distinct(store: ArtifactStore) -> None:
+    plain = "bag/data/asset.txt"
+    spaced = "bag/data/asset.txt "
+    first = await store.write_bytes("job-bag", plain, b"plain")
+    second = await store.write_bytes("job-bag", spaced, b"spaced")
+
+    assert [item.relative_path for item in await store.list_for_job("job-bag")] == [plain, spaced]
+    assert (await store.head("job-bag", plain)).sha256_hex == first.sha256_hex
+    assert (await store.head("job-bag", spaced)).sha256_hex == second.sha256_hex
+    assert first.sha256_hex != second.sha256_hex
+
+
 async def test_list_for_job_empty_when_no_writes(store: ArtifactStore) -> None:
     assert await store.list_for_job("ghost-job") == []
 
