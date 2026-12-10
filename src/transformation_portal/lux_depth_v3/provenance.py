@@ -307,13 +307,17 @@ def _classify_exiftool_warnings(exif_metadata: Dict[str, Any]) -> Optional[Dict[
     }
 
 
-def get_toolchain_versions() -> Dict[str, Optional[str]]:
+# RawPy exposes its LibRaw version as a tuple, which JSON loads as a list.
+_ToolchainVersion = str | tuple[int, int, int] | list[int] | None
+
+
+def get_toolchain_versions() -> Dict[str, _ToolchainVersion]:
     """Capture versions of all tools in the processing toolchain.
 
     Returns:
         Dictionary with tool versions (None if tool not available)
     """
-    versions = {
+    versions: Dict[str, _ToolchainVersion] = {
         "python_version": sys.version,
         "exiftool_version": get_exiftool_version(),
     }
@@ -441,7 +445,7 @@ class ProvenanceMetadata:
     schema_version: str
     input: InputFileMetadata
     exif: Dict[str, Any]
-    toolchain: Dict[str, Optional[str]]
+    toolchain: Dict[str, _ToolchainVersion]
     ingest_context: IngestContext
     warning_classification: Optional[Dict[str, Any]] = None
 

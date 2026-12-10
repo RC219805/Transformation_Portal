@@ -9,7 +9,9 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -408,24 +410,23 @@ class TestExifMetadataExtraction:
 class TestToolchainVersions:
     """Test toolchain version capture."""
 
-    def test_get_toolchain_versions_all_available(self):
-        """Test toolchain version capture when all tools available."""
-        with patch("subprocess.run") as mock_run:
-            # Mock exiftool version
-            mock_run.return_value = MagicMock(returncode=0, stdout="12.76\n")
+    @pytest.mark.parametrize(
+        ("rawpy_module", "rawpy_version", "libraw_version"),
+        [
+            pytest.param(SimpleNamespace(__version__="0.27.0", libraw_version=(0, 22, 1)), "0.27.0", (0, 22, 1), id="tuple"),
+            pytest.param(SimpleNamespace(__version__="0.18.1", libraw_version="0.21.2"), "0.18.1", "0.21.2", id="text"),
+            pytest.param(SimpleNamespace(__version__="0.27.0"), "0.27.0", None, id="missing-attribute"),
+            pytest.param(None, None, None, id="missing-package"),
+        ],
+    )
+    def test_get_toolchain_versions_captures_rawpy(self, monkeypatch, tmp_path, rawpy_module, rawpy_version, libraw_version):
+        monkeypatch.setenv("PATH", str(tmp_path))
+        monkeypatch.setitem(sys.modules, "rawpy", rawpy_module)
 
-            with patch("importlib.import_module") as mock_import:
-                # Mock rawpy module
-                mock_rawpy = MagicMock()
-                mock_rawpy.__version__ = "0.18.1"
-                mock_rawpy.libraw_version = "0.21.2"
-                mock_import.return_value = mock_rawpy
+        versions = get_toolchain_versions()
 
-                versions = get_toolchain_versions()
-
-                assert "python_version" in versions
-                assert "exiftool_version" in versions
-                # Note: rawpy might not be imported in this test context
+        assert versions["rawpy_version"] == rawpy_version
+        assert versions["libraw_version"] == libraw_version
 
     def test_get_toolchain_versions_python_always_present(self):
         """Test that Python version is always captured."""
@@ -739,13 +740,20 @@ class TestSidecarFileOperations:
         # File should not exist
         assert not sidecar_path.exists()
 
+    @pytest.mark.parametrize(
+        ("captured_libraw_version", "persisted_libraw_version"),
+        [pytest.param("0.21.2", "0.21.2", id="text"), pytest.param((0, 22, 1), [0, 22, 1], id="array")],
+    )
     def test_load_sidecar_success(
         self,
         valid_provenance_metadata: ProvenanceMetadata,
         tmp_path: Path,
+        captured_libraw_version,
+        persisted_libraw_version,
     ):
         """Test loading sidecar file."""
         sidecar_path = tmp_path / "test_provenance.json"
+        valid_provenance_metadata.toolchain["libraw_version"] = captured_libraw_version
         valid_provenance_metadata.write_sidecar(sidecar_path)
 
         # Load it back
@@ -753,6 +761,8 @@ class TestSidecarFileOperations:
 
         assert loaded.schema_version == valid_provenance_metadata.schema_version
         assert loaded.input.file_path == valid_provenance_metadata.input.file_path
+        assert json.loads(sidecar_path.read_text(encoding="utf-8"))["toolchain"]["libraw_version"] == persisted_libraw_version
+        assert loaded.toolchain["libraw_version"] == persisted_libraw_version
 
     def test_load_sidecar_file_not_found(self, tmp_path: Path):
         """Test loading non-existent sidecar fails."""
