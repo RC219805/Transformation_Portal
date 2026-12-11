@@ -123,6 +123,25 @@ def test_svg_artifacts_are_not_browser_previewable_and_are_served_as_attachments
 
 
 @pytest.mark.parametrize(
+    ("basename", "expected"),
+    [
+        ("plain.bin", 'attachment; filename="plain.bin"'),
+        ("", 'attachment; filename="download"'),
+        ("asset\udc80.bin", 'attachment; filename="asset_.bin"'),
+        (
+            'line\r\n折"%.bin',
+            "attachment; filename=\"line_____.bin\"; filename*=UTF-8''line%0D%0A%E6%8A%98%22%25.bin",
+        ),
+    ],
+)
+def test_attachment_header_preserves_only_the_basename(basename: str, expected: str) -> None:
+    module = importlib.import_module("transformation_portal.portal.job_artifacts")
+    path = Path("private-parent") / basename if basename else Path()
+
+    assert module._artifact_response_headers(path)["Content-Disposition"] == expected
+
+
+@pytest.mark.parametrize(
     ("filename", "content_type"),
     [
         ("animated.gif", "image/gif"),

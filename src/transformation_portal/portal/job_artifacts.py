@@ -13,6 +13,7 @@ import mimetypes
 import os
 import re
 from bisect import bisect_left
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
@@ -181,7 +182,13 @@ def _artifact_response_headers(path: Path) -> Dict[str, str]:
     }
     if not _artifact_is_previewable(path):
         filename = _safe_artifact_attachment_filename(path)
-        headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+        disposition = f'attachment; filename="{filename}"'
+        basename = path.name
+        if basename and basename != filename:
+            # Some filesystem names contain undecodable bytes. Keep their ASCII fallback.
+            with suppress(UnicodeEncodeError):
+                disposition += f"; filename*=UTF-8''{quote(basename, safe='')}"
+        headers["Content-Disposition"] = disposition
     return headers
 
 

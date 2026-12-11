@@ -1157,18 +1157,18 @@ export function createDeferredReviewSurfaceApi(host) {
       els.openArtifactBtn.disabled = !openUrl;
       els.openArtifactBtn.dataset.url = openUrl;
     }
+    const selectedPath = _artifactRouteKey(selectedArtifact);
     if (els.downloadArtifactBtn) {
       const downloadUrl = selectedArtifact ? buildArtifactUrl(selected, selectedArtifact) : "";
       els.downloadArtifactBtn.disabled = !downloadUrl;
       els.downloadArtifactBtn.dataset.url = downloadUrl;
-      els.downloadArtifactBtn.dataset.filename = selectedArtifact ? artifactNameParts(selectedArtifact).fileName : "";
+      els.downloadArtifactBtn.dataset.filename = selectedPath.split("/").at(-1);
       els.downloadArtifactBtn.setAttribute("aria-describedby", "artifactSelectionMeta");
       els.downloadArtifactBtn.setAttribute("aria-label", selectedArtifact
-        ? `Download full file: ${els.downloadArtifactBtn.dataset.filename} (${formatBytes(selectedArtifact.size_bytes)})`
+        ? `Download full file: ${artifactNameParts(selectedArtifact).fileName} (${formatBytes(selectedArtifact.size_bytes)})`
         : "Download");
     }
     if (els.copyArtifactPathBtn) {
-      const selectedPath = _artifactRouteKey(selectedArtifact);
       els.copyArtifactPathBtn.disabled = !selectedPath;
       els.copyArtifactPathBtn.dataset.path = selectedPath;
     }

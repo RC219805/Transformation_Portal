@@ -3222,13 +3222,30 @@ test('@portal-browser Gate B Review keeps distinct artifact paths through select
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: async (path) => { window.copiedArtifactPath = path; } },
     });
+    const clickAnchor = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.hasAttribute('download')) window.requestedArtifactFilename = this.download;
+      return clickAnchor.call(this);
+    };
   });
   await gotoHydratedPortal(page, `/portal?view=review&job=${jobId}`);
   const rail = page.locator('#artifactThumbnailRail');
+  const plainButton = rail.locator(`[data-artifact-path="${plain}"]`);
   const spacedButton = rail.locator(`[data-artifact-path="${spaced}"]`);
-  await spacedButton.click();
+  const downloadButton = page.locator('#downloadArtifactBtn');
+  for (const [button, path, filename] of [[plainButton, plain, 'asset.txt'], [spacedButton, spaced, 'asset.txt ']]) {
+    await button.click();
+    await expect(downloadButton).toHaveAttribute('data-url', artifactUrl(path));
+    await expect(downloadButton).toHaveAttribute('data-filename', filename);
+    const downloadEvent = page.waitForEvent('download');
+    await downloadButton.click();
+    const download = await downloadEvent;
+    expect(new URL(download.url()).pathname).toBe(artifactUrl(path));
+    expect(await page.evaluate(() => window.requestedArtifactFilename)).toBe(filename);
+    if (path === plain) expect(download.suggestedFilename()).toBe(filename);
+  }
   await expect(spacedButton).toHaveAttribute('aria-pressed', 'true');
-  await expect(rail.locator(`[data-artifact-path="${plain}"]`)).toHaveAttribute('aria-pressed', 'false');
+  await expect(plainButton).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => new URL(page.url()).searchParams.get('artifact')).toBe(spaced);
   await expect(page.locator('#downloadArtifactBtn')).toHaveAttribute('data-url', artifactUrl(spaced));
   const copyPath = page.locator('#copyArtifactPathBtn');
@@ -3237,7 +3254,8 @@ test('@portal-browser Gate B Review keeps distinct artifact paths through select
   await expect.poll(() => page.evaluate(() => window.copiedArtifactPath)).toBe(spaced);
   await page.reload();
   await expect(spacedButton).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#downloadArtifactBtn')).toHaveAttribute('data-url', artifactUrl(spaced));
+  await expect(downloadButton).toHaveAttribute('data-url', artifactUrl(spaced));
+  await expect(downloadButton).toHaveAttribute('data-filename', 'asset.txt ');
   await expect(copyPath).toHaveAttribute('data-path', spaced);
 });
 
