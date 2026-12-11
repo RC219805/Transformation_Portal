@@ -2454,6 +2454,28 @@ def _readiness_issue(
     return issue
 
 
+def _execution_storage_readiness_issue() -> Optional[Dict[str, Any]]:
+    from transformation_portal.orchestrator.execution_workspace import execution_workspace_base
+
+    try:
+        execution_workspace_base(require_configured=True)
+    except (OSError, ArtifactStoreError):
+        return _readiness_issue(
+            "execution_storage_unavailable",
+            severity="blocked",
+            message="The server's protected execution storage is unavailable. Contact your portal operator.",
+        )
+    return None
+
+
+def _with_readiness_blocker(readiness_payload: Dict[str, Any], issue: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        **readiness_payload,
+        "status": "blocked",
+        "missing_prerequisites": [*(readiness_payload.get("missing_prerequisites") or []), issue],
+    }
+
+
 def _module_available(module_name: str) -> bool:
     try:
         return find_spec(module_name) is not None
@@ -9951,6 +9973,8 @@ async def readiness(request: Request) -> JSONResponse:
             _pilot_identity_memberships()
         except IdentityConfigurationError:
             return _pilot_identity_configuration_error()
+    has_api_key = _has_valid_api_key(request)
+    storage_issue = _execution_storage_readiness_issue() if has_api_key and _uses_dispatch_authority() else None
     pipeline_data: Dict[str, Any] = {}
     for pipeline_name in (
         "lux-depth-v3",
@@ -9961,8 +9985,11 @@ async def readiness(request: Request) -> JSONResponse:
         "archive-gate-b",
         "archive-gate-c",
     ):
-        pipeline_data[pipeline_name] = _evaluate_pipeline_readiness(pipeline_name)
-    if not _has_valid_api_key(request):
+        pipeline_readiness = _evaluate_pipeline_readiness(pipeline_name)
+        if storage_issue is not None:
+            pipeline_readiness = _with_readiness_blocker(pipeline_readiness, storage_issue)
+        pipeline_data[pipeline_name] = pipeline_readiness
+    if not has_api_key:
         # The route is public; interpreter, script and runtime paths are for
         # authenticated operators only.
         pipeline_data = redact_pipeline_readiness_host_details(pipeline_data)
@@ -10101,6 +10128,17 @@ async def config_preview(request: Request, payload: Dict[str, Any]) -> JSONRespo
     )
     if pipeline_error is not None:
         return pipeline_error
+    storage_issue = (
+        _execution_storage_readiness_issue() if _uses_dispatch_authority() and _has_valid_api_key(request) else None
+    )
+    if storage_issue is not None:
+        preview["readiness"] = _with_readiness_blocker(preview["readiness"], storage_issue)
+        preview["next_best_action"] = _preview_next_best_action(
+            pipeline=pipeline,
+            errors=preview["field_errors"],
+            warnings=preview["field_warnings"],
+            readiness_snapshot=preview["readiness"],
+        )
     audit_response = await _record_pilot_audit(
         action="config_preview",
         decision="accepted",
@@ -12308,14 +12346,11 @@ async def _create_distributed_job(
     submission: Optional[SubmissionIdentity] = None,
 ) -> JSONResponse:
     from transformation_portal.orchestrator.execution_dispatch import prepare_dispatch_plan
-    from transformation_portal.orchestrator.execution_workspace import execution_workspace_base
 
     if submission is not None and (request is None or pilot_tenant is None):
         return _submission_provider_unavailable()
 
-    try:
-        execution_workspace_base(require_configured=True)
-    except (OSError, ArtifactStoreError):
+    if _execution_storage_readiness_issue() is not None:
         return _error_response(
             503, code="AUTH_CONFIGURATION_ERROR", message="protected shared execution storage is not configured"
         )

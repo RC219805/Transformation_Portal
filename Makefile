@@ -363,11 +363,10 @@ test-artifact-s3-contract:
 	@echo "Running ArtifactStore contract suite against local and S3/moto backends..."
 	@"$(PY)" -m pytest -q tests/orchestrator/test_artifact_store_contract.py
 
-# Phase 1.B - durable orchestrator state. Requires TP_TEST_POSTGRES_URL pointing
-# at an empty Postgres database; the conftest under tests/orchestrator/ runs
-# `await repo.reset()` between cases to drop+recreate the schema, so do NOT
-# point this at a production database. `make db-upgrade` is the canonical
-# bootstrap for an empty database.
+# Phase 1.B - durable orchestrator state. TP_TEST_POSTGRES_URL must select a
+# disposable database: repository contract fixtures drop and recreate tables.
+# Photographic review requires a migrated schema and runs in its own lane in
+# scripts/validation/run_orchestrator_service_contracts.py.
 test-orchestrator-postgres-contract:
 	@echo "Running orchestrator contract suite against Postgres backend..."
 	@if [ -z "$(TP_TEST_POSTGRES_URL)" ]; then \
@@ -377,7 +376,8 @@ test-orchestrator-postgres-contract:
 		echo "    make test-orchestrator-postgres-contract"; \
 		exit 1; \
 	fi
-	@TP_TEST_POSTGRES_URL="$(TP_TEST_POSTGRES_URL)" "$(PY)" -m pytest -q tests/orchestrator -m unit
+	@TP_TEST_POSTGRES_URL="$(TP_TEST_POSTGRES_URL)" "$(PY)" -m pytest -q tests/orchestrator -m unit \
+		--ignore=tests/orchestrator/test_photographic_review_store.py
 
 test-orchestrator-postgres-app-contract:
 	@echo "Running Postgres-backed orchestrator app authority smoke..."

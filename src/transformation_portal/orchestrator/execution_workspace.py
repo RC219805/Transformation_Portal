@@ -14,6 +14,7 @@ import stat
 import tempfile
 from pathlib import Path
 
+from transformation_portal.core.security.path_safety import resolve_rejecting_symlink_loops
 from transformation_portal.orchestrator.artifact_store._filesystem import open_directory
 from transformation_portal.orchestrator.artifact_store.base import ArtifactStoreError
 
@@ -25,7 +26,7 @@ def execution_workspace_base(*, require_configured: bool = False) -> Path:
     if require_configured and not configured:
         raise ArtifactStoreError(f"{EXECUTION_ROOT_ENV} must name protected shared execution storage")
     base = Path(configured) if configured else Path(tempfile.gettempdir()).resolve() / f"tp-execution-{os.geteuid()}"
-    if not base.is_absolute() or ".." in base.parts or base.resolve(strict=False) != base:
+    if not base.is_absolute() or ".." in base.parts or resolve_rejecting_symlink_loops(base) != base:
         raise ArtifactStoreError("execution storage must be an absolute canonical directory")
     if base.exists():
         descriptor = open_directory(base)

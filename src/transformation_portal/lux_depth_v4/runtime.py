@@ -120,6 +120,15 @@ def _read_bytecode_input(path: Path, maximum: int) -> tuple[bytes, tuple[int, in
     return payload, _stat_identity(before)
 
 
+def _stale_timestamp_cache(cached: bytes, source_stat: os.stat_result) -> bool:
+    # The source loader rejects timestamp caches with either header field out of date.
+    # Hash-based caches retain the source comparison regardless of interpreter settings.
+    return cached[4:8] == b"\0" * 4 and (
+        int.from_bytes(cached[8:12], "little") != (int(source_stat.st_mtime) & 0xFFFFFFFF)
+        or int.from_bytes(cached[12:16], "little") != (source_stat.st_size & 0xFFFFFFFF)
+    )
+
+
 def _verify_source_bytecode(
     path: Path,
     receipts: _BytecodeReceipts,
@@ -132,9 +141,9 @@ def _verify_source_bytecode(
     """Verify current-interpreter caches using compiled source, never marshal.loads.
 
     Other interpreter tags and orphan caches cannot satisfy normal source imports.
-    Current caches are compared with this interpreter's compilation of their
-    corresponding source. This bounds hostile payloads before allocation and
-    avoids unmarshalling attacker-controlled code objects entirely.
+    Loadable caches are compared with this interpreter's compilation of their
+    corresponding source. Stale timestamp caches cannot satisfy a source import.
+    This bounds payloads before allocation and avoids unmarshalling cached code.
     """
     if source is None:
         cache_name = str(path)
@@ -167,9 +176,9 @@ def _verify_source_bytecode(
         raise RuntimeError("Photographic bytecode verification exceeds its aggregate byte bound")
     cached, cache_identity = _read_bytecode_input(path, _MAX_BYTECODE_BYTES)
     source_bytes, source_identity = _read_bytecode_input(source, _MAX_BYTECODE_SOURCE_BYTES)
-    if expected_source_identity is not None and source_identity != expected_source_identity:
-        raise RuntimeError(f"Photographic bytecode source changed after materialization: {source}")
-    if len(cached) >= 16 and cached[:4] == importlib.util.MAGIC_NUMBER:
+    if source_identity != _stat_identity(source_stat):
+        raise RuntimeError(f"Photographic bytecode source changed during verification: {source}")
+    if len(cached) >= 16 and cached[:4] == importlib.util.MAGIC_NUMBER and not _stale_timestamp_cache(cached, source_stat):
         try:
             cached_digest = source_cache_semantic_digest(cached[16:])
             matches = False

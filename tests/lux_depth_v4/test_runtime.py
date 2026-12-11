@@ -206,6 +206,43 @@ def test_legitimate_source_bytecode_churn_preserves_runtime_identity(closure, op
     prepared.verify()
 
 
+@pytest.mark.parametrize("stale_field", ["timestamp", "size"])
+def test_old_timestamp_bytecode_after_source_update_preserves_runtime_identity(closure, stale_field):
+    source = closure.code
+    cached = Path(importlib.util.cache_from_source(str(source)))
+    py_compile.compile(
+        str(source), cfile=str(cached), doraise=True, invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP
+    )
+    before = source.stat()
+    if stale_field == "timestamp":
+        source.write_text("value = 2\n")
+        os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
+    else:
+        source.write_text("value = 200\n")
+        os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+    stale_payload = cached.read_bytes()
+    prepared = runtime.PhotographyRuntime()
+    prepared.verify()
+    assert cached.read_bytes() == stale_payload
+    _source_cache(source)
+    prepared.verify()
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [py_compile.PycInvalidationMode.CHECKED_HASH, py_compile.PycInvalidationMode.UNCHECKED_HASH],
+)
+def test_stale_hash_bytecode_retains_source_comparison(closure, mode):
+    source = closure.code
+    cached = Path(importlib.util.cache_from_source(str(source)))
+    py_compile.compile(str(source), cfile=str(cached), doraise=True, invalidation_mode=mode)
+    source.write_text("value = 2\n")
+
+    with pytest.raises(RuntimeError, match="cached bytecode differs from its source"):
+        runtime.PhotographyRuntime()
+
+
 def test_forged_timestamp_valid_bytecode_is_rejected_before_lazy_import(closure, monkeypatch):
     prepared = runtime.PhotographyRuntime()
     _source_cache(closure.code, replacement="value = 999\n")

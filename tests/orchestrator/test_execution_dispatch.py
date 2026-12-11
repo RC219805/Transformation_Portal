@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
 
 import app
-from transformation_portal.core.archive_execution_plan import ARCHIVE_OPERATIONS, archive_configuration_fingerprint
+from transformation_portal.core.archive_execution_plan import (
+    ARCHIVE_OPERATIONS,
+    BAG_COMPLETE_ARTIFACT_NAME,
+    archive_configuration_fingerprint,
+)
 from transformation_portal.core.execution_plan import (
     CanonicalExecutionPlan,
     ExecutionPlanError,
@@ -26,6 +32,7 @@ from transformation_portal.orchestrator.execution_dispatch import (
     execute_dispatch_plan,
     prepare_dispatch_plan,
 )
+from transformation_portal.portal.job_artifacts import _index_job_artifacts
 
 pytestmark = pytest.mark.unit
 
@@ -134,6 +141,89 @@ def test_changed_input_cannot_execute_or_create_output(tmp_path: Path, monkeypat
     with pytest.raises(ExecutionPlanError, match="no longer matches"):
         execute_dispatch_plan(data, output_root=output)
     assert not output.exists()
+
+
+@pytest.mark.parametrize("payload_count", [3, 256])
+def test_managed_bag_build_delivers_a_complete_bag_across_the_review_cap(tmp_path, monkeypatch, payload_count):
+    request, _ = _request(tmp_path, monkeypatch, "bag-build")
+    args = request["args"]
+    inputs = Path(args["input_dir"])
+    requested = Path(args["output_dir"])
+    args.update(bag_dir=str(requested / "custom" / "package"), validate_with_bagit_python=False)
+    nested_path = "photos/asset:000.txt"
+    (inputs / nested_path).parent.mkdir()
+    rows = []
+    for index in range(payload_count):
+        relative = nested_path if index == 0 else f"asset-{index:03}.txt"
+        content = f"archive payload {index}\n".encode()
+        (inputs / relative).write_bytes(content)
+        rows.append({"relpath": relative, "hash_status": "ok", "sha256": hashlib.sha256(content).hexdigest()})
+    Path(args["manifest_jsonl"]).write_text("".join(json.dumps(row) + "\n" for row in rows))
+    command = app._archive_gate_argv(request["pipeline"], args, str(inputs), str(requested))
+    plan = prepare_dispatch_plan(request, trusted_argv=command)
+    attempt = tmp_path / "attempt"
+    monkeypatch.setenv("TP_ORCHESTRATOR_EXECUTION_ROOT", str(tmp_path / "execution"))
+    from transformation_portal.orchestrator import execution_dispatch as dispatch
+
+    monkeypatch.setattr(dispatch, "MAX_GENERATION_FILES", 200)
+    assert execute_dispatch_plan(plan, output_root=attempt) == 0
+    indexed = _index_job_artifacts(job_id="job_bag", output_dir=attempt, job_request=request, max_indexed_artifacts=200)
+    package = attempt / BAG_COMPLETE_ARTIFACT_NAME
+    data_dir = attempt / "custom" / "package" / "data"
+    assert sum(path.is_file() for path in data_dir.rglob("*")) == payload_count
+    assert (data_dir / nested_path).read_bytes() == (inputs / nested_path).read_bytes()
+    if payload_count == 3:
+        assert not package.exists()
+        assert indexed.artifacts["indexed_count"] == 8
+        assert not indexed.artifacts["truncated"]
+        return
+
+    assert indexed.items[0]["path"] == BAG_COMPLETE_ARTIFACT_NAME
+    assert indexed.artifact_lookup[BAG_COMPLETE_ARTIFACT_NAME] == package
+    assert indexed.artifacts["indexed_count"] == 200
+    assert indexed.artifacts["truncated"]
+    assert {"report_json", "custom/package/manifest-sha256.txt"} <= indexed.artifact_lookup.keys()
+    extracted = tmp_path / "extracted"
+    with zipfile.ZipFile(package) as archive:
+        assert archive.namelist() == sorted(archive.namelist())
+        assert len(archive.namelist()) == payload_count + 4
+        assert archive.read(f"bag/data/{nested_path}") == (inputs / nested_path).read_bytes()
+        archive.extractall(extracted)
+    validation = subprocess.run(
+        [
+            sys.executable,
+            str(app.REPO_ROOT / "tools" / "archive_bagit.py"),
+            "validate",
+            "--bag-dir",
+            str(extracted / "bag"),
+            "--report-json",
+            str(tmp_path / "validation.json"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert validation.returncode == 0, validation.stdout + validation.stderr
+
+
+@pytest.mark.parametrize("bound", ["files", "bytes"])
+def test_bag_delivery_rejects_overflow_before_writing_a_package(tmp_path, monkeypatch, bound):
+    from transformation_portal.orchestrator import execution_dispatch as dispatch
+
+    bag = tmp_path / "bag"
+    bag.mkdir()
+    for index in range(3):
+        (bag / f"{index}.txt").write_text("content")
+    monkeypatch.setattr(dispatch, "MAX_GENERATION_FILES", 1)
+    if bound == "files":
+        monkeypatch.setattr(dispatch, "_MAX_BAG_EXPORT_FILES", 2)
+    else:
+        monkeypatch.setattr(dispatch, "MAX_GENERATION_FILE_BYTES", 32)
+
+    with pytest.raises(ExecutionPlanError, match="bounded regular files|Complete BagIt ZIP exceeds publication bounds"):
+        dispatch._prepare_bag_delivery(tmp_path, bag)
+    assert not (tmp_path / BAG_COMPLETE_ARTIFACT_NAME).exists()
+    assert len(list(bag.iterdir())) == 3
 
 
 def test_rehashed_archive_plan_cannot_make_its_bundle_optional(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

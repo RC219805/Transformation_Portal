@@ -7,7 +7,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from subprocess import CompletedProcess
+from subprocess import CompletedProcess, run
 from types import ModuleType
 from unittest.mock import AsyncMock
 
@@ -134,6 +134,19 @@ def test_dispatch_truncate_checks_the_connection_target():
         asyncio.run(_clear_dispatch_tables(connection, "dispatch_test"))
 
     connection.execute.assert_not_awaited()
+
+
+def test_make_postgres_reset_gate_leaves_review_to_the_migrated_service_lane(targets):
+    result = run(
+        ["make", "-n", "test-orchestrator-postgres-contract", f"TP_TEST_POSTGRES_URL={targets[0].url}"],
+        cwd=runner.ROOT,
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+
+    assert runner.REVIEW.args == (f"{runner.TESTS}/{runner.REVIEW_FILE}",)
+    assert f"--ignore={runner.REVIEW.args[0]}" in result.stdout
 
 
 def _results_for_plain():
