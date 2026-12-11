@@ -65,16 +65,18 @@ test("comparison copy identifies the selected artifacts without inferring before
 test("download accessibility describes the full selected file while retaining its original target", () => {
   const review = readFileSync(new URL("../portal-src/review-surface-deferred.js", import.meta.url), "utf8");
   const downloadBlock = review.slice(review.indexOf("if (els.downloadArtifactBtn) {"), review.indexOf("if (els.copyArtifactPathBtn) {"));
-  const renderDownload = new Function("els", "selectedArtifact", "selected", "buildArtifactUrl", "artifactNameParts", "formatBytes", downloadBlock);
+  const renderDownload = new Function("els", "selectedArtifact", "selected", "selectedPath", "buildArtifactUrl", "artifactNameParts", "formatBytes", downloadBlock);
   const button = {
     dataset: {}, attributes: new Map(), disabled: true,
     setAttribute(name, value) { this.attributes.set(name, value); },
     removeAttribute(name) { this.attributes.delete(name); },
   };
   const els = { downloadArtifactBtn: button };
-  renderDownload(els, { ...delivery, size_bytes: 4096 }, { id: "job-v5" }, context.buildArtifactUrl, context.artifactNameParts, (bytes) => `${bytes} bytes`);
+  renderDownload(els, { ...delivery, size_bytes: 4096 }, { id: "job-v5" }, delivery.relative_path,
+    context.buildArtifactUrl, context.artifactNameParts, (bytes) => `${bytes} bytes`);
   assert.equal(button.disabled, false);
   assert.equal(button.dataset.url, delivery.url, "TIFF download must not switch to its PNG display derivative");
+  assert.equal(button.dataset.filename, "delivery.tif");
   assert.equal(button.attributes.get("aria-label"), "Download full file: delivery.tif (4096 bytes)");
   assert.equal(button.attributes.get("aria-describedby"), "artifactSelectionMeta");
 
