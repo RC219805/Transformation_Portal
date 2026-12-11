@@ -12,9 +12,12 @@ import shutil
 import stat
 import sys
 import unicodedata
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from tempfile import TemporaryDirectory
+from typing import Any, Iterator
+from urllib.parse import unquote
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -32,9 +35,14 @@ READ_CHUNK_BYTES = 1024 * 1024
 # Tag files the tag manifest has to cover; without them an emptied tag manifest hides any edit to
 # the bag declaration, bag-info.txt or the payload manifest.
 REQUIRED_TAG_MANIFEST_ENTRIES = ("bagit.txt", "bag-info.txt", "manifest-sha256.txt")
-BAGIT_VERSION_LINE_RE = re.compile(r"BagIt-Version: \d+\.\d+")
+PAYLOAD_MANIFEST_NAME = "manifest-sha256.txt"
+TAG_MANIFEST_NAME = "tagmanifest-sha256.txt"
+BAG_BUILD_STAGING_NAME = ".tp-bag-build"
+BAGIT_VERSION_LINE_RE = re.compile(r"BagIt-Version: (\d+\.\d+)")
 BAGIT_ENCODING_LINE_RE = re.compile(r"Tag-File-Character-Encoding: UTF-8", re.IGNORECASE)
 PAYLOAD_OXUM_RE = re.compile(r"(\d+)\.(\d+)")
+MANIFEST_PATH_ESCAPES = str.maketrans({"%": "%25", "\r": "%0D", "\n": "%0A"})
+MANIFEST_PATH_ESCAPE_RE = re.compile(r"%25|%0[ad]", re.IGNORECASE)
 
 
 def _materialize_relpath(relpath: str) -> tuple[Path | None, str]:
@@ -154,27 +162,26 @@ def _derive_bagging_date(entries: list[dict[str, Any]]) -> str:
     return max(candidates).date().isoformat()
 
 
-def _bagit_txt() -> str:
-    return "BagIt-Version: 0.97\nTag-File-Character-Encoding: UTF-8\n"
+def _manifest_text(rows: list[tuple[str, str]], *, escape_paths: bool) -> str:
+    if escape_paths:
+        rows = [(digest, relpath.translate(MANIFEST_PATH_ESCAPES)) for digest, relpath in rows]
+    return "".join(f"{digest}  {relpath}\n" for digest, relpath in rows)
 
 
-def _write_manifest_file(path: Path, rows: list[tuple[str, str]]) -> None:
-    content = "".join(f"{digest}  {relpath}\n" for digest, relpath in rows)
-    atomic_write_text(path, content)
-
-
-def _parse_manifest_file(path: Path) -> list[tuple[str, str]]:
+def _parse_manifest_file(path: Path, *, escape_paths: bool) -> list[tuple[str, str]]:
     rows: list[tuple[str, str]] = []
     with path.open("r", encoding="utf-8") as handle:
         for line_number, line in enumerate(handle, start=1):
-            stripped = line.rstrip("\n")
-            if not stripped:
+            record = line.removesuffix("\n")
+            if not record:
                 continue
             try:
-                digest, relpath = stripped.split("  ", 1)
+                digest, relpath = record.split(maxsplit=1)
             except ValueError as exc:
-                raise ValueError(f"Invalid manifest line {line_number} in {path.name}: {stripped!r}") from exc
-            rows.append((digest.strip(), relpath.strip()))
+                raise ValueError(f"Invalid manifest line {line_number} in {path.name}: {record!r}") from exc
+            if escape_paths:
+                relpath = MANIFEST_PATH_ESCAPE_RE.sub(lambda match: unquote(match.group()), relpath)
+            rows.append((digest, relpath))
     return rows
 
 
@@ -183,16 +190,15 @@ def _bag_path_key(relpath_obj: Path) -> str:
     return unicodedata.normalize("NFC", relpath_obj.as_posix())
 
 
-def _bagit_declaration_is_valid(bagit_path: Path) -> bool:
+def _read_bagit_version(bagit_path: Path) -> str | None:
     try:
         lines = bagit_path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
-        return False
-    return (
-        len(lines) == 2
-        and BAGIT_VERSION_LINE_RE.fullmatch(lines[0]) is not None
-        and BAGIT_ENCODING_LINE_RE.fullmatch(lines[1]) is not None
-    )
+        return None
+    if len(lines) != 2 or BAGIT_ENCODING_LINE_RE.fullmatch(lines[1]) is None:
+        return None
+    version = BAGIT_VERSION_LINE_RE.fullmatch(lines[0])
+    return version.group(1) if version else None
 
 
 def _read_payload_oxum_values(bag_info_path: Path) -> list[str] | None:
@@ -257,6 +263,66 @@ def _bagit_validate_with_library(bag_dir: Path) -> tuple[bool, str | None]:
         return False, str(exc)
 
 
+def _empty_bag_destination(path: Path) -> os.stat_result | None:
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISDIR(metadata.st_mode):
+        raise NotADirectoryError(f"bag_dir is not a directory: {path}")
+    if any(path.iterdir()):
+        raise OSError(f"bag_dir must be empty before build: {path}")
+    return metadata
+
+
+def _has_inode(path: Path, expected: os.stat_result) -> bool:
+    try:
+        return os.path.samestat(path.lstat(), expected)
+    except FileNotFoundError:
+        return False
+
+
+@contextmanager
+def _bag_build_directory(target: Path, expected: os.stat_result | None) -> Iterator[tuple[Path, Path | None]]:
+    if expected is None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".tp-bag-", dir=target.parent) as staging:
+            staged_bag = Path(staging) / "bag"
+            staged_bag.mkdir()
+            yield staged_bag, None
+        return
+
+    # Create outputs at their final depth so even one-generation ACLs apply to
+    # the intended entries. The empty lock directory serializes bag builders.
+    lock = target / BAG_BUILD_STAGING_NAME
+    lock.mkdir(mode=0o700)
+    lock_inode = lock.lstat()
+    try:
+        if not _has_inode(target, expected) or set(target.iterdir()) != {lock}:
+            raise OSError(f"bag_dir changed during build: {target}")
+        yield target, lock
+    finally:
+        if _has_inode(lock, lock_inode):
+            lock.rmdir()
+
+
+def _remove_owned_output(path: Path, metadata: os.stat_result) -> None:
+    if _has_inode(path, metadata):
+        if stat.S_ISDIR(metadata.st_mode):
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+
+
+def _write_bag_text(path: Path, content: str, rollback: ExitStack) -> os.stat_result:
+    if path.exists() or path.is_symlink():
+        raise FileExistsError(f"bag_dir entry already exists: {path}")
+    atomic_write_text(path, content)
+    metadata = path.lstat()
+    rollback.callback(_remove_owned_output, path, metadata)
+    return metadata
+
+
 def _build_bag(
     *,
     manifest_path: Path,
@@ -274,24 +340,71 @@ def _build_bag(
 
     payload_entries = [entry for entry in entries if str(entry.get("hash_status") or "") == "ok"]
     payload_entries = sorted(payload_entries, key=lambda row: str(row.get("relpath") or ""))
-    bagging_date = _derive_bagging_date(payload_entries)
 
-    if bag_dir.exists():
-        if not bag_dir.is_dir():
-            print(f"Build error: bag_dir is not a directory: {bag_dir}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
-        if any(bag_dir.iterdir()):
-            print(f"Build error: bag_dir must be empty before build: {bag_dir}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
-    else:
-        bag_dir.mkdir(parents=True, exist_ok=False)
+    try:
+        # Resolve the publication location for "." and other relative targets
+        # without changing the operator-supplied paths in the build report.
+        target = bag_dir.resolve() if bag_dir.name in {"", ".."} else bag_dir.parent.resolve() / bag_dir.name
+        expected = _empty_bag_destination(target)
+        with _bag_build_directory(target, expected) as (working_bag, lock), ExitStack() as rollback:
+            report_payload = _populate_bag(
+                bag_dir=working_bag,
+                lock=lock,
+                rollback=rollback,
+                archive_root=archive_root,
+                payload_entries=payload_entries,
+                source_organization=source_organization,
+                validate_with_bagit_python=validate_with_bagit_python,
+            )
+            if report_payload is None:
+                return EXIT_BUILD_ERROR
+            if expected is None:
+                if _empty_bag_destination(target) is not None:
+                    raise OSError(f"bag_dir changed during build: {target}")
+                # A rename cannot replace a completed bag.
+                working_bag.rename(target)
+            rollback.pop_all()
 
+        if report_json is not None:
+            report_payload.update(
+                schema_version="tp.archive.bagit.build_report.v1",
+                bag_dir=str(bag_dir),
+                source_manifest=str(manifest_path),
+                archive_root=str(archive_root),
+                payload_manifest=str(bag_dir / PAYLOAD_MANIFEST_NAME),
+                tag_manifest=str(bag_dir / TAG_MANIFEST_NAME),
+            )
+            atomic_write_text(report_json, deterministic_json_dumps(report_payload, pretty=True) + "\n")
+    except OSError as exc:
+        print(f"Build error: {exc}", file=sys.stderr)
+        return EXIT_BUILD_ERROR
+
+    print(f"Built deterministic bag at {bag_dir}")
+    if report_json is not None:
+        print(f"Wrote build report to {report_json}")
+    return EXIT_SUCCESS
+
+
+def _populate_bag(
+    *,
+    bag_dir: Path,
+    lock: Path | None,
+    rollback: ExitStack,
+    archive_root: Path,
+    payload_entries: list[dict[str, Any]],
+    source_organization: str,
+    validate_with_bagit_python: bool,
+) -> dict[str, Any] | None:
+    bag_inode = bag_dir.lstat()
+    owned = {lock: lock.lstat()} if lock is not None else {}
     data_dir = bag_dir / "data"
     data_dir.mkdir(parents=False, exist_ok=False)
+    owned[data_dir] = data_dir.lstat()
+    rollback.callback(_remove_owned_output, data_dir, owned[data_dir])
     archive_root_resolved = archive_root.resolve(strict=False)
+    bagging_date = _derive_bagging_date(payload_entries)
 
-    manifest_rows: list[tuple[str, str]] = []
-    copied_files = 0
+    payload_digests: dict[str, str] = {}
     payload_bytes = 0
 
     for entry in payload_entries:
@@ -300,7 +413,7 @@ def _build_bag(
         relpath_obj, relpath_error = _materialize_relpath(relpath)
         if relpath_obj is None:
             print(f"Build error: invalid relpath for relpath={relpath}: {relpath_error}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
+            return None
 
         symlink_component_error = _check_symlink_components(archive_root, relpath_obj)
         if symlink_component_error:
@@ -308,58 +421,69 @@ def _build_bag(
                 f"Build error: source payload rejected for relpath={relpath}: {symlink_component_error}",
                 file=sys.stderr,
             )
-            return EXIT_BUILD_ERROR
+            return None
 
         source_path = archive_root / relpath_obj
         destination = data_dir / relpath_obj
         if not _resolves_within_root(data_dir, destination):
             print(f"Build error: destination escapes bag data directory for relpath={relpath}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
+            return None
         destination.parent.mkdir(parents=True, exist_ok=True)
 
         try:
             source_resolved = source_path.resolve(strict=True)
         except FileNotFoundError:
             print(f"Build error: source payload missing for relpath={relpath}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
+            return None
         except PermissionError:
             print(f"Build error: source payload unreadable for relpath={relpath}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
+            return None
         except OSError:
             print(f"Build error: source payload stat failed for relpath={relpath}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
+            return None
 
         if source_path.is_symlink():
             print(f"Build error: source payload symlink not allowed for relpath={relpath}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
+            return None
         if not source_resolved.is_file():
             print(f"Build error: source payload missing for relpath={relpath}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
+            return None
         try:
             source_resolved.relative_to(archive_root_resolved)
         except ValueError:
             print(f"Build error: source payload outside archive_root for relpath={relpath}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
+            return None
 
-        shutil.copy2(source_resolved, destination)
-        observed_sha = _sha256_for_path(destination)
+        bag_relpath = f"data/{relpath_obj.as_posix()}"
+        observed_sha = payload_digests.get(bag_relpath)
+        already_copied = observed_sha is not None
+        if observed_sha is None:
+            shutil.copy2(source_resolved, destination)
+            observed_sha = _sha256_for_path(destination)
         if expected_sha and observed_sha != expected_sha:
             print(
                 f"Build error: sha256 mismatch after copy for relpath={relpath}: expected={expected_sha} observed={observed_sha}",
                 file=sys.stderr,
             )
-            return EXIT_BUILD_ERROR
+            return None
+        if already_copied:
+            continue
 
         payload_bytes += int(destination.stat().st_size)
-        copied_files += 1
-        manifest_rows.append((observed_sha, f"data/{relpath_obj.as_posix()}"))
+        payload_digests[bag_relpath] = observed_sha
 
+    manifest_rows = [(digest, relpath) for relpath, digest in payload_digests.items()]
+    copied_files = len(manifest_rows)
     bagit_path = bag_dir / "bagit.txt"
     bag_info_path = bag_dir / "bag-info.txt"
-    payload_manifest_path = bag_dir / "manifest-sha256.txt"
-    tag_manifest_path = bag_dir / "tagmanifest-sha256.txt"
+    payload_manifest_path = bag_dir / PAYLOAD_MANIFEST_NAME
+    tag_manifest_path = bag_dir / TAG_MANIFEST_NAME
 
-    atomic_write_text(bagit_path, _bagit_txt())
+    # BagIt 1.0 defines escaping for filenames that span manifest lines. Keep 0.97 for
+    # bags with the existing unescaped format, including legacy literal percent signs.
+    escape_paths = any("\r" in relpath or "\n" in relpath for _, relpath in manifest_rows)
+    bagit_version = "1.0" if escape_paths else "0.97"
+    declaration = f"BagIt-Version: {bagit_version}\nTag-File-Character-Encoding: UTF-8\n"
 
     payload_oxum = f"{payload_bytes}.{copied_files}"
     bag_info = "".join(
@@ -369,15 +493,26 @@ def _build_bag(
             f"Payload-Oxum: {payload_oxum}\n",
         ]
     )
-    atomic_write_text(bag_info_path, bag_info)
-    _write_manifest_file(payload_manifest_path, manifest_rows)
+    owned[bag_info_path] = _write_bag_text(bag_info_path, bag_info, rollback)
+    owned[payload_manifest_path] = _write_bag_text(
+        payload_manifest_path, _manifest_text(manifest_rows, escape_paths=escape_paths), rollback
+    )
 
     tag_rows = [
-        (_sha256_for_path(bagit_path), "bagit.txt"),
+        (hashlib.sha256(declaration.encode("utf-8")).hexdigest(), "bagit.txt"),
         (_sha256_for_path(bag_info_path), "bag-info.txt"),
-        (_sha256_for_path(payload_manifest_path), "manifest-sha256.txt"),
+        (_sha256_for_path(payload_manifest_path), PAYLOAD_MANIFEST_NAME),
     ]
-    _write_manifest_file(tag_manifest_path, tag_rows)
+    owned[tag_manifest_path] = _write_bag_text(
+        tag_manifest_path, _manifest_text(tag_rows, escape_paths=escape_paths), rollback
+    )
+    if (
+        not _has_inode(bag_dir, bag_inode)
+        or set(bag_dir.iterdir()) != set(owned)
+        or any(not _has_inode(path, metadata) for path, metadata in owned.items())
+    ):
+        raise OSError(f"bag_dir changed during build: {bag_dir}")
+    _write_bag_text(bagit_path, declaration, rollback)
 
     library_validation: dict[str, Any] | None = None
     if validate_with_bagit_python:
@@ -389,29 +524,17 @@ def _build_bag(
         }
         if not valid:
             print(f"Build error: bagit-python validation failed: {message}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
+            return None
 
     report_payload: dict[str, Any] = {
-        "schema_version": "tp.archive.bagit.build_report.v1",
-        "bag_dir": str(bag_dir),
-        "source_manifest": str(manifest_path),
-        "archive_root": str(archive_root),
         "copied_files": copied_files,
         "payload_bytes": payload_bytes,
         "payload_oxum": payload_oxum,
-        "payload_manifest": str(payload_manifest_path),
-        "tag_manifest": str(tag_manifest_path),
     }
     if library_validation is not None:
         report_payload["bagit_python_validation"] = library_validation
 
-    if report_json is not None:
-        atomic_write_text(report_json, deterministic_json_dumps(report_payload, pretty=True) + "\n")
-
-    print(f"Built deterministic bag at {bag_dir}")
-    if report_json is not None:
-        print(f"Wrote build report to {report_json}")
-    return EXIT_SUCCESS
+    return report_payload
 
 
 def _validate_bag(
@@ -422,8 +545,8 @@ def _validate_bag(
 ) -> int:
     bagit_path = bag_dir / "bagit.txt"
     bag_info_path = bag_dir / "bag-info.txt"
-    payload_manifest_path = bag_dir / "manifest-sha256.txt"
-    tag_manifest_path = bag_dir / "tagmanifest-sha256.txt"
+    payload_manifest_path = bag_dir / PAYLOAD_MANIFEST_NAME
+    tag_manifest_path = bag_dir / TAG_MANIFEST_NAME
 
     missing_required = [
         str(path) for path in (bagit_path, bag_info_path, payload_manifest_path, tag_manifest_path) if not path.exists()
@@ -440,10 +563,12 @@ def _validate_bag(
         return EXIT_VALIDATE_ERROR
 
     mismatches: list[dict[str, Any]] = []
+    bagit_version = _read_bagit_version(bagit_path)
+    escape_paths = bagit_version is not None and bagit_version.startswith("1.")
 
     try:
-        payload_rows = _parse_manifest_file(payload_manifest_path)
-        tag_rows = _parse_manifest_file(tag_manifest_path)
+        payload_rows = _parse_manifest_file(payload_manifest_path, escape_paths=escape_paths)
+        tag_rows = _parse_manifest_file(tag_manifest_path, escape_paths=escape_paths)
     except ValueError as exc:
         print(f"Validation error: {exc}", file=sys.stderr)
         return EXIT_VALIDATE_ERROR
@@ -493,7 +618,7 @@ def _validate_bag(
     # Rows only prove that what is listed still matches. The checks below prove that nothing else
     # is in the payload, that the tag manifest covers the files the rows depend on, and that the
     # declared payload totals still hold.
-    if not _bagit_declaration_is_valid(bagit_path):
+    if bagit_version is None:
         mismatches.append({"scope": "tag", "path": "bagit.txt", "issue": "invalid_bag_declaration"})
 
     for required_tag in REQUIRED_TAG_MANIFEST_ENTRIES:

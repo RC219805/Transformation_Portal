@@ -7706,6 +7706,7 @@ def _index_job_artifacts(
     result = _portal_job_artifacts._index_job_artifacts(
         job_id=job.id,
         output_dir=_job_output_dir(job),
+        job_request=job.effective_request or job.request,
         max_indexed_artifacts=MAX_INDEXED_ARTIFACTS,
         fingerprint_max_bytes=ARTIFACT_FINGERPRINT_MAX_BYTES,
         fingerprint_chunk_bytes=_ARTIFACT_FINGERPRINT_CHUNK_BYTES,

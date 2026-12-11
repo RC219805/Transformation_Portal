@@ -48,8 +48,8 @@ def test_fastvlm_captioning_closure_excludes_incompatible_demo_ui_dependencies()
         if line.strip() and not line.startswith("#")
     }
 
-    # Upstream Gradio demos impose Pillow<13; governed captioning uses mlx_vlm.generate.
-    assert names.isdisjoint({"gradio", "gradio-client", "hf-gradio"})
+    # Gradio requires orjson and Pillow<13. Governed captioning uses mlx_vlm.generate.
+    assert names.isdisjoint({"gradio", "gradio-client", "hf-gradio", "orjson"})
 
 
 def test_fastvlm_pydantic_core_matches_the_reviewed_pydantic_release() -> None:

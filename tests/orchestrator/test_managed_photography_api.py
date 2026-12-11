@@ -409,10 +409,11 @@ def test_v5_cannot_enter_legacy_raw_command_builder(configured):
         app._argv_from_request(configured)
 
 
-@pytest.mark.asyncio
-async def test_readiness_exposes_v5_as_a_separate_opt_in_pipeline(configured, monkeypatch):
+def test_readiness_exposes_v5_as_a_separate_opt_in_pipeline(configured, monkeypatch):
     monkeypatch.setenv("TP_LUX_V5_MANAGED_ENABLED", "0")
-    response = await app.readiness(request=None)
-    payload = json.loads(response.body)
+    monkeypatch.setattr(app, "API_KEY_SECRET", "readiness-contract-key")
+    response = TestClient(app.app).get("/v1/readiness")
+    assert response.status_code == 200
+    payload = response.json()
     assert payload["data"]["pipelines"]["lux-depth-v5"]["status"] == "blocked"
     assert "lux-depth-v3" in payload["data"]["pipelines"]

@@ -255,10 +255,11 @@ def test_v6_cannot_enter_legacy_raw_command_builder(configured):
         app._argv_from_request(configured)
 
 
-@pytest.mark.asyncio
-async def test_readiness_keeps_v3_v5_and_independent_v6(configured):
-    payload = json.loads((await app.readiness(request=None)).body)
-    pipelines = payload["data"]["pipelines"]
+def test_readiness_keeps_v3_v5_and_independent_v6(configured, monkeypatch):
+    monkeypatch.setattr(app, "API_KEY_SECRET", "readiness-contract-key")
+    response = TestClient(app.app).get("/v1/readiness")
+    assert response.status_code == 200
+    pipelines = response.json()["data"]["pipelines"]
     assert pipelines["lux-depth-v6"]["status"] == "ready"
     assert pipelines["lux-depth-v5"]["status"] == "blocked"
     assert "lux-depth-v3" in pipelines

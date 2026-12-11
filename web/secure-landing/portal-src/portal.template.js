@@ -1029,7 +1029,8 @@ function _normalizeSelectedJobId(jobId) {
 }
 
 function _normalizeArtifactRoutePath(value) {
-    return String(value || '').trim();
+    const path = String(value || '');
+    return path.trim() ? path : '';
 }
 
 function _normalizeCompareQueryValue(value) {
@@ -2213,6 +2214,7 @@ function handleOperatorActionClick(event) {
 
 function _dispatchReadinessSnapshot(payload = null) {
     const currentPayload = payload || generatePayload();
+    const isLux = isLuxPipeline(currentPayload.pipeline);
     const readinessStatus = currentPipelineDispatchStatus(currentPayload);
 
     if (!_portalPrivilegesReady()) {
@@ -2236,7 +2238,7 @@ function _dispatchReadinessSnapshot(payload = null) {
     const outputIssue = _buildOutputDirectoryIssue(currentPayload);
     if (outputIssue) return { canRun: false, ...outputIssue };
 
-    if (isLuxPipeline(currentPayload.pipeline)) {
+    if (CONFIG_PREVIEW_SUPPORTED_PIPELINES.has(currentPayload.pipeline)) {
         const preview = _currentPreviewForPayload(currentPayload);
         if (!preview || preview.status === 'loading') {
             return {
@@ -2277,7 +2279,10 @@ function _dispatchReadinessSnapshot(payload = null) {
                     : String(firstError?.message || 'Preview validation blocked dispatch.'),
             };
         }
-        if (_effectiveDebugBundleEnabled(preview, currentPayload) && !state.portalUi.debugBundleAcknowledged) {
+        if (!isLux && (preview.status !== 'ready' || !preview.readiness?.status)) {
+            return { canRun: false, tone: 'info', detail: 'Archive dispatch requires readiness from the current preview.' };
+        }
+        if (isLux && _effectiveDebugBundleEnabled(preview, currentPayload) && !state.portalUi.debugBundleAcknowledged) {
             return {
                 canRun: false,
                 tone: 'blocked',
@@ -2307,7 +2312,7 @@ function _dispatchReadinessSnapshot(payload = null) {
         tone: 'ready',
         detail: isLuxPipeline(currentPayload.pipeline)
             ? 'Preview-backed validation, readiness, and acknowledgments are clear for dispatch.'
-            : 'Readiness checks are clear for the selected archive stage.',
+            : 'Preview and readiness checks are clear for the selected archive stage.',
     };
 }
 
@@ -3533,7 +3538,7 @@ function artifactLabel(artifact) {
 
 function _artifactRouteKey(artifact) {
     if (!artifact || typeof artifact !== 'object') return '';
-    return _normalizeArtifactRoutePath(artifactLabel(artifact));
+    return _normalizeArtifactRoutePath(artifact.relative_path || artifact.path);
 }
 
 function _normalizeArtifactDisplayHint(rawHint) {
@@ -8036,7 +8041,7 @@ function _previewFailureDetails(preview = null) {
             healthLabel: 'preview invalid',
             luxBlockedMessage: issue?.message
                 ? `BLOCKED: ${issue.message}`
-                : 'BLOCKED: Preview-backed validation rejected the current Lux configuration. Review the active inputs and retry.',
+                : 'BLOCKED: Preview-backed validation rejected the current configuration. Review the active inputs and retry.',
             archiveWarningMessage: 'WARNING: Preview-backed validation rejected the current configuration. Local rendering is shown until the request is corrected.',
             toastMessage: 'Preview-backed validation rejected the current configuration. Review the active inputs and retry.',
             telemetryReason: 'preview_validation_error'
@@ -10869,10 +10874,10 @@ function handleJobListKeydown(event) {
 
 function _focusArtifactRailButton(path) {
     if (!els.artifactThumbnailRail) return;
-    const targetPath = String(path || '').trim();
+    const targetPath = _normalizeArtifactRoutePath(path);
     if (!targetPath) return;
     const buttons = Array.from(els.artifactThumbnailRail.querySelectorAll('button[data-artifact-path]'));
-    const nextButton = buttons.find((candidate) => String(candidate.dataset.artifactPath || '').trim() === targetPath);
+    const nextButton = buttons.find((candidate) => candidate.dataset.artifactPath === targetPath);
     if (nextButton) nextButton.focus();
 }
 
@@ -11584,9 +11589,17 @@ async function submitJob(options) {
         return;
     }
     const payload = generatePayload();
-    const readinessStatus = currentPipelineDispatchStatus();
+    const readinessStatus = currentPipelineDispatchStatus(payload);
 
-    if (isLuxPipeline(payload.pipeline)) {
+    if (canonicalArchiveCommand(payload.pipeline)) {
+        const dispatch = _dispatchReadinessSnapshot(payload);
+        if (!dispatch.canRun) {
+            const fieldIssue = _currentPreviewForPayload(payload)?.field_errors?.[0];
+            createToast(dispatch.detail, dispatch.tone === 'info' ? 'info' : 'error');
+            if (fieldIssue) _focusInvalidBuildControl(_buildControlForPreviewField(fieldIssue.field));
+            return;
+        }
+    } else if (isLuxPipeline(payload.pipeline)) {
         const preview = _currentPreviewForPayload(payload);
         if (!preview || preview.status === 'loading') {
             createToast('Configuration preview is still refreshing. Try dispatch again in a moment.', 'info');
@@ -11933,7 +11946,7 @@ if (els.artifactThumbnailRail) {
         if (!button) return;
         const selectedJob = state.jobs.find((item) => item.id === state.selectedJobId);
         if (!selectedJob) return;
-        const path = String(button.dataset.artifactPath || '').trim();
+        const path = _normalizeArtifactRoutePath(button.dataset.artifactPath);
         if (!path) return;
         const shouldRestoreFocus = event.detail === 0;
         const select = () => {
@@ -11982,7 +11995,7 @@ if (els.downloadArtifactBtn) {
 
 if (els.copyArtifactPathBtn) {
     els.copyArtifactPathBtn.addEventListener('click', async () => {
-        const path = String(els.copyArtifactPathBtn.dataset.path || '').trim();
+        const path = _normalizeArtifactRoutePath(els.copyArtifactPathBtn.dataset.path);
         if (!path) {
             createToast('No artifact path is available for this selection.', 'error');
             return;
@@ -12476,7 +12489,7 @@ if (els.artifactViewerOpenRawBtn) {
 }
 if (els.artifactViewerCopyPathBtn) {
     els.artifactViewerCopyPathBtn.addEventListener('click', async () => {
-        const path = String(els.artifactViewerCopyPathBtn.dataset.path || '').trim();
+        const path = _normalizeArtifactRoutePath(els.artifactViewerCopyPathBtn.dataset.path);
         if (!path) {
             createToast('No artifact path is available for this selection.', 'error');
             return;

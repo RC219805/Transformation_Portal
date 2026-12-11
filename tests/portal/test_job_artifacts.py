@@ -123,6 +123,25 @@ def test_svg_artifacts_are_not_browser_previewable_and_are_served_as_attachments
 
 
 @pytest.mark.parametrize(
+    ("basename", "expected"),
+    [
+        ("plain.bin", 'attachment; filename="plain.bin"'),
+        ("", 'attachment; filename="download"'),
+        ("asset\udc80.bin", 'attachment; filename="asset_.bin"'),
+        (
+            'line\r\n折"%.bin',
+            "attachment; filename=\"line_____.bin\"; filename*=UTF-8''line%0D%0A%E6%8A%98%22%25.bin",
+        ),
+    ],
+)
+def test_attachment_header_preserves_only_the_basename(basename: str, expected: str) -> None:
+    module = importlib.import_module("transformation_portal.portal.job_artifacts")
+    path = Path("private-parent") / basename if basename else Path()
+
+    assert module._artifact_response_headers(path)["Content-Disposition"] == expected
+
+
+@pytest.mark.parametrize(
     ("filename", "content_type"),
     [
         ("animated.gif", "image/gif"),
@@ -183,6 +202,93 @@ def test_app_wrapper_injects_current_artifact_limits(
     assert job.artifacts["truncated"] is True
 
 
+@pytest.mark.parametrize("external_worker", [False, True])
+@pytest.mark.parametrize("target_style", ["absolute", "padded", "repo-relative"])
+def test_bag_build_keeps_receipt_and_manifests_in_a_capped_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, external_worker: bool, target_style: str
+) -> None:
+    orchestrator_app = importlib.import_module("app")
+    runtime = importlib.import_module("transformation_portal.orchestrator.execution_runtime")
+    dispatch = importlib.import_module("transformation_portal.orchestrator.dispatch")
+    requested = tmp_path / "requested"
+    actual = tmp_path / "attempt" if external_worker else requested
+    bag = actual / "custom-bag"
+    payload = bag / "data"
+    payload.mkdir(parents=True)
+    older_file = bag / "data" / "old-operator-file.bin"
+    older_file.write_bytes(b"outside the in-process run window")
+    monkeypatch.setattr(orchestrator_app, "MAX_INDEXED_ARTIFACTS", 200)
+    monkeypatch.setattr(runtime, "configured_max_indexed_artifacts", lambda: 200)
+    for index in range(210):
+        (payload / f"payload-{index:03}.bin").write_bytes(b"payload")
+    report = actual / "result" / "summary.json"
+    report.parent.mkdir()
+    report.write_text("{}", encoding="utf-8")
+    tag_names = ("bag-info.txt", "bagit.txt", "manifest-sha256.txt", "tagmanifest-sha256.txt")
+    for name in tag_names:
+        (bag / name).write_bytes(b"BagIt metadata")
+    started_at = (older_file.stat().st_ctime + (payload / "payload-000.bin").stat().st_ctime) / 2
+    requested_args = {
+        "output_dir": str(requested),
+        "bag_dir": str(requested / bag.name),
+        "report_json": str(requested / report.relative_to(actual)),
+    }
+    if target_style == "padded":
+        requested_args["archive_command"] = " bag-build "
+        requested_args["archiveCommand"] = "dedup-plan"
+        requested_args["output_dir"] = f" {requested_args['output_dir']} "
+        requested_args["report_json"] = f" {requested_args['report_json']} "
+    elif target_style == "repo-relative":
+        path_security = importlib.import_module("transformation_portal.portal.path_security")
+        monkeypatch.setattr(path_security, "REPO_ROOT", tmp_path)
+        monkeypatch.chdir(payload)
+        requested_args["output_dir"] = f"./{requested.name}"
+        requested_args["bag_dir"] = f"./{requested.name}/{bag.name}"
+    job = orchestrator_app.Job(
+        id="bag_build_artifact_limit",
+        created_at=started_at,
+        effective_request={"pipeline": "archive-gate-b", "args": requested_args},
+    )
+
+    if external_worker:
+        locator = dispatch.DispatchLocator(job.id, "attempt", "dispatch", "a" * 64, "tenant")
+        token = dispatch._dispatch_fence.set(dispatch.DispatchFence(locator, "worker", 1, 100, str(actual), str(requested)))
+        try:
+            indexed = runtime.index_artifacts(job)
+        finally:
+            dispatch._dispatch_fence.reset(token)
+    else:
+        monkeypatch.setattr(orchestrator_app, "_job_output_dir", lambda _: actual)
+        indexed = orchestrator_app._index_job_artifacts(job, not_before=started_at)
+
+    assert len(indexed) == 200
+    assert job.artifacts["truncated"] is True
+    priority = {f"{bag.name}/{name}" for name in tag_names} | {report.relative_to(actual).as_posix()}
+    assert {item["path"] for item in indexed[: len(priority)]} == priority
+    assert all(job.artifact_lookup[path] == (actual / path).resolve() for path in priority)
+    assert all(item["fingerprint_status"] == "ok" for item in indexed[: len(priority)])
+    if not external_worker:
+        assert older_file.relative_to(actual).as_posix() not in job.artifact_lookup
+
+
+def test_bag_build_priorities_exclude_unsafe_custom_targets(tmp_path: Path) -> None:
+    module = importlib.import_module("transformation_portal.portal.job_artifacts")
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    outside_bag = tmp_path / "other-bag"
+    outside_bag.mkdir()
+    bag_link = output_dir / "bag"
+    bag_link.symlink_to(outside_bag, target_is_directory=True)
+    report_loop = output_dir / "loop.json"
+    report_loop.symlink_to(report_loop.name)
+    request = {
+        "pipeline": "archive-gate-b",
+        "args": {"output_dir": str(output_dir), "bag_dir": str(bag_link), "report_json": str(report_loop)},
+    }
+
+    assert module._bag_build_artifact_paths(request, output_dir) == set()
+
+
 def test_app_index_wrapper_honors_job_output_dir_monkeypatch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -223,6 +329,24 @@ def test_direct_relative_path_validation_preserves_error_types(
 
     with pytest.raises(getattr(module, error_type)):
         module._normalize_artifact_relative_path(artifact_path)
+
+
+def test_artifact_lookup_hydrates_exact_bagit_member_paths(tmp_path: Path) -> None:
+    module = importlib.import_module("transformation_portal.portal.job_artifacts")
+    plain = "bag/data/asset.txt"
+    spaced = "bag/data/asset.txt "
+    (tmp_path / plain).parent.mkdir(parents=True)
+    (tmp_path / plain).write_bytes(b"plain")
+    (tmp_path / spaced).write_bytes(b"spaced")
+
+    items = module._index_job_artifacts(job_id="job_bag", output_dir=tmp_path).items
+    lookup = module._hydrate_artifact_lookup_from_items(items=items, output_dir=tmp_path)
+
+    assert {name: path.read_bytes() for name, path in lookup.items()} == {plain: b"plain", spaced: b"spaced"}
+    assert {item["download_url"] for item in items} == {
+        f"/v1/jobs/job_bag/artifacts/{plain}",
+        f"/v1/jobs/job_bag/artifacts/{plain}%20",
+    }
 
 
 def test_direct_index_skips_symlink_escape(tmp_path: Path) -> None:

@@ -33,6 +33,7 @@ import hashlib
 import json
 import os
 import secrets
+import shlex
 import shutil
 import socket
 import struct
@@ -2283,14 +2284,17 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         # inspecting V5's Outputs step; changing pipelines preserves later steps.
         connection.evaluate(_click_expression("#buildStepTab1"))
         print("portal-browser-smoke: verifying archive-gate-b blocked state", flush=True)
-        gate_b_state = _poll(
-            connection,
+        connection.evaluate(
             _set_pipeline_form_expression(
                 api_key=args.api_key,
                 pipeline="archive-gate-b",
                 input_dir=str(archive_root),
                 output_dir=str(output_dir),
-            ),
+            )
+        )
+        gate_b_state = _poll(
+            connection,
+            _state_probe_expression(),
             predicate=lambda value: (
                 isinstance(value, dict)
                 and str(value.get("pipeline", "")) == "archive-gate-b"
@@ -2298,6 +2302,8 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
                 and str(value.get("archiveCanonicalCommand", "")) == "bag-build"
                 and bool(value.get("runJobDisabled"))
                 and str(value.get("heroReadinessLabel", "")).strip() == "Dispatch blocked"
+                and value.get("cliFirstLine") == "# Preview blocked"
+                and "manifest_jsonl" in str(value.get("cliText", ""))
             ),
             timeout_seconds=args.timeout_seconds,
             description="archive-gate-b build state",
@@ -2325,25 +2331,25 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
             str(gate_b_state.get("heroReadinessLabel", "")).strip() == "Dispatch blocked",
             f"archive-gate-b should advertise blocked readiness before manifest input: {gate_b_state}",
         )
-        _expect(
-            '--archive-command "bag-build"' in str(gate_b_state.get("cliText", "")),
-            f"archive-gate-b CLI preview drifted from canonical command mapping: {gate_b_state}",
-        )
-
         print("portal-browser-smoke: verifying archive-gate-c blocked state", flush=True)
-        gate_c_state = _poll(
-            connection,
+        connection.evaluate(
             _set_pipeline_form_expression(
                 api_key=args.api_key,
                 pipeline="archive-gate-c",
                 input_dir=str(archive_root),
                 output_dir=str(output_dir),
-            ),
+            )
+        )
+        gate_c_state = _poll(
+            connection,
+            _state_probe_expression(),
             predicate=lambda value: (
                 isinstance(value, dict)
                 and str(value.get("pipeline", "")) == "archive-gate-c"
                 and str(value.get("archiveCanonicalCommand", "")) == "mets-export"
                 and bool(value.get("runJobDisabled"))
+                and value.get("cliFirstLine") == "# Preview blocked"
+                and "manifest_jsonl" in str(value.get("cliText", ""))
             ),
             timeout_seconds=args.timeout_seconds,
             description="archive-gate-c build state",
@@ -2367,11 +2373,6 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         _expect(
             bool(gate_c_state.get("runJobDisabled")), f"archive-gate-c should stay blocked without manifest: {gate_c_state}"
         )
-        _expect(
-            '--archive-command "mets-export"' in str(gate_c_state.get("cliText", "")),
-            f"archive-gate-c CLI preview drifted from canonical command mapping: {gate_c_state}",
-        )
-
         print("portal-browser-smoke: configuring archive-gate-a without an archive index", flush=True)
         missing_index_state = _poll(
             connection,
@@ -2437,7 +2438,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
                 isinstance(value, dict)
                 and str(value.get("pipeline", "")) == "archive-gate-a"
                 and str(value.get("archiveIndexPath", "")) == str(archive_index)
-                and '--archive-index "' in str(value.get("cliText", ""))
+                and str(archive_index) in str(value.get("cliText", ""))
                 and not bool(value.get("missingArchiveIndexWarningVisible"))
                 and not bool(value.get("runJobDisabled"))
             ),
@@ -2452,16 +2453,13 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
             str(configured_state.get("outputDir", "")) == str(output_dir),
             f"Restored output directory did not survive reconciliation: {configured_state}",
         )
+        preview_argv = shlex.split(str(configured_state.get("cliText", "")))
         _expect(
-            str(configured_state.get("cliFirstLine", "")).startswith("archive-gate-a"),
-            f"CLI preview did not update for archive-gate-a: {configured_state}",
-        )
-        _expect(
-            '--archive-command "fixity-scan"' in str(configured_state.get("cliText", "")),
+            "fixity-scan" in preview_argv and any(Path(arg).name == "archive_governance.py" for arg in preview_argv),
             f"archive-gate-a CLI preview drifted from canonical command mapping: {configured_state}",
         )
         _expect(
-            '--archive-index "' in str(configured_state.get("cliText", "")),
+            ("--archive-index", str(archive_index)) in zip(preview_argv, preview_argv[1:]),
             f"archive-gate-a CLI preview should include archive index path: {configured_state}",
         )
         _expect(

@@ -10,6 +10,8 @@ function section(start, end) {
   const a = source.indexOf(start), b = source.indexOf(end, a);
   assert.ok(a >= 0 && b > a); return source.slice(a, b);
 }
+const archiveCommandSource = section("function canonicalArchiveCommand(", "function _setContextVisibility(");
+
 test("an established backend owner freezes during context outage instead of falling back to actor names", () => {
   const owner = { schema: "tp.portal.recovery_context.v1", tenantId: "tenant-a", ownerId: "a".repeat(64) };
   const state = { portalUi: {}, auth: { mode: "managed", actor: { accessEmail: "a@example.test", username: "alice" }, features: {} } };
@@ -32,15 +34,21 @@ test("an established backend owner freezes during context outage instead of fall
 
 test("dispatch delegates only after readiness and never invents a local job for unknown transport", async () => {
   const calls = [], state = { backendOk: true, jobs: [], portalUi: {}, config: {} };
+  let archivePreviewReady = false;
   const h = vm.createContext({ state, configImportGeneration: 0, els: {}, generatePayload: () => ({ pipeline: "archive-gate-b" }),
     _blockManagedUnavailableAction: () => false, _firstInvalidBuildInput: () => null,
     _buildOutputDirectoryIssue: () => null,
     currentPipelineDispatchStatus: () => "ready", isLuxPipeline: () => false,
+    _dispatchReadinessSnapshot: () => ({ canRun: archivePreviewReady, tone: "info", detail: "Preview is refreshing" }),
+    _currentPreviewForPayload: () => null,
     _loadClientRecoverySurface: async () => ({ submit: async (...args) => { calls.push(args); return null; } }),
     _clientRecoveryOperationStamp: () => "stable-operation",
     renderWorkspaceGuidance() {}, _syncBootstrapGuardedControls() {}, createToast() {}, DISPATCH_BACKEND_OFFLINE_MESSAGE: "offline",
   });
-  vm.runInContext(section("async function submitJob(", "function startSseWatchdog("), h);
+  vm.runInContext(archiveCommandSource + section("async function submitJob(", "function startSseWatchdog("), h);
+  await h.submitJob();
+  assert.equal(calls.length, 0);
+  archivePreviewReady = true;
   await h.submitJob();
   assert.equal(calls.length, 1); assert.equal(state.jobs.length, 0); assert.equal(state.portalUi.dispatchPending, false);
   assert.equal(calls[0][1].separate, false);
@@ -123,6 +131,7 @@ function deferredOperationHarness() {
     _blockManagedUnavailableAction: () => false, _firstInvalidBuildInput: () => null,
     _buildOutputDirectoryIssue: () => null,
     currentPipelineDispatchStatus: () => 'ready', isLuxPipeline: () => false,
+    _dispatchReadinessSnapshot: () => ({ canRun: true }),
     _stagedUploadsEnabledForState: () => true, _isProtectedFamilySuppressed: () => false,
     _setStagedUploadState: patch => { state.portalUi.stagedUpload = { ...state.portalUi.stagedUpload, ...patch }; },
     _syncStagedUploadUi() {}, _loadClientRecoverySurface: () => pending,
@@ -135,6 +144,7 @@ function deferredOperationHarness() {
   });
   vm.runInContext(section('function _validRecoveryContext(', 'function _acceptRecoveredJob(')
     + section('function _applyStagedUploadResult(', 'function resumeBlockedJobStreamsAfterAuthUpdate(')
+    + archiveCommandSource
     + section('async function submitJob(', 'function startSseWatchdog('), h);
   return { state, h, files, submitted, uploaded, notices,
     release: () => release({ submit: data => submitted.push({ owner: state.auth.recoveryContext.ownerId, data }),

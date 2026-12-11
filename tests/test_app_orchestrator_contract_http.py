@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Tuple
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 from uuid import uuid4
 
 import pytest
@@ -1318,15 +1318,18 @@ def test_archive_config_preview_rejects_non_directory_bag_dir(client: TestClient
     assert errors["bag_dir"]["code"] == "not_a_directory"
 
 
+@pytest.mark.parametrize("relpath", ["asset-001.dng", " leading dir/asset-001.dng "])
 def test_archive_gate_a_config_preview_returns_authoritative_readiness_and_argv(
     client: TestClient,
     tmp_path: Path,
+    relpath: str,
 ) -> None:
     archive_root = (tmp_path / "archive_root").resolve()
-    archive_root.mkdir(parents=True, exist_ok=True)
-    (archive_root / "asset-001.dng").write_bytes(b"raw")
+    asset = archive_root / relpath
+    asset.parent.mkdir(parents=True)
+    asset.write_bytes(b"raw")
     archive_index = (tmp_path / "archive_index_normalized.csv.gz").resolve()
-    _write_archive_index(archive_index, ["asset-001.dng"])
+    _write_archive_index(archive_index, [relpath])
     output_dir = (tmp_path / "preview-output").resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -4100,10 +4103,16 @@ def test_job_artifact_endpoint_serves_local_store_after_source_file_is_gone(
 @pytest.mark.parametrize("jobs_base", ["/v1/jobs", "/v2/jobs"])
 @pytest.mark.parametrize("delivery", [None, "stream"])
 @pytest.mark.parametrize(
-    ("artifact_relative_path", "body", "content_type", "expect_disposition"),
+    ("artifact_relative_path", "body", "content_type", "expected_disposition"),
     [
-        ("outputs/payload.txt", b"s3-bytes", "text/plain", True),
-        ("outputs/preview.png", b"\x89PNG\r\n\x1a\npreview", "image/png", False),
+        ("outputs/payload.txt", b"s3-bytes", "text/plain", 'attachment; filename="payload.txt"'),
+        (
+            "outputs/Apr\u00e8s (50%).bin",
+            b"s3-bytes",
+            "application/octet-stream",
+            "attachment; filename=\"Apr_s__50__.bin\"; filename*=UTF-8''Apr%C3%A8s%20%2850%25%29.bin",
+        ),
+        ("outputs/preview.png", b"\x89PNG\r\n\x1a\npreview", "image/png", None),
     ],
 )
 def test_job_artifact_endpoint_redirects_to_s3_presigned_url_after_auth(
@@ -4115,7 +4124,7 @@ def test_job_artifact_endpoint_redirects_to_s3_presigned_url_after_auth(
     artifact_relative_path: str,
     body: bytes,
     content_type: str,
-    expect_disposition: bool,
+    expected_disposition: str | None,
 ) -> None:
     try:
         import boto3
@@ -4154,7 +4163,7 @@ def test_job_artifact_endpoint_redirects_to_s3_presigned_url_after_auth(
             asyncio.run(store.write_bytes(job.id, artifact_relative_path, body, content_type=content_type))
 
             response = client.get(
-                f"{jobs_base}/{job.id}/artifacts/{artifact_relative_path}",
+                f"{jobs_base}/{job.id}/artifacts/{quote(artifact_relative_path, safe='/')}",
                 headers={"X-TP-Artifact-Delivery": delivery} if delivery else {},
                 follow_redirects=False,
             )
@@ -4166,7 +4175,7 @@ def test_job_artifact_endpoint_redirects_to_s3_presigned_url_after_auth(
                 assert response.content == body
                 assert response.headers["content-type"].split(";", 1)[0] == content_type
                 assert "location" not in response.headers
-                assert ("attachment" in response.headers.get("content-disposition", "")) is expect_disposition
+                assert response.headers.get("content-disposition") == expected_disposition
                 return
             assert response.status_code == 307
             assert response.headers["location"].startswith("https://")
@@ -4174,8 +4183,8 @@ def test_job_artifact_endpoint_redirects_to_s3_presigned_url_after_auth(
             presign_query = parse_qs(urlparse(response.headers["location"]).query)
             assert presign_query["response-content-type"] == [content_type]
             assert presign_query["response-cache-control"] == ["no-store"]
-            if expect_disposition:
-                assert presign_query["response-content-disposition"][0].startswith("attachment; filename=")
+            if expected_disposition is not None:
+                assert presign_query["response-content-disposition"] == [expected_disposition]
             else:
                 assert "response-content-disposition" not in presign_query
 

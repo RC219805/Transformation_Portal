@@ -129,6 +129,7 @@ def index_artifacts(job: ExecutionJob) -> list[dict[str, Any]]:
     result = job_artifacts._index_job_artifacts(
         job_id=job.id,
         output_dir=_output_root(job),
+        job_request=job.effective_request or job.request,
         max_indexed_artifacts=configured_max_indexed_artifacts(),
         fingerprint_max_bytes=_configured_fingerprint_bytes(),
         fingerprint_chunk_bytes=1024 * 1024,
