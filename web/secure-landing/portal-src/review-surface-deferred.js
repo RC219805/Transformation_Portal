@@ -1361,6 +1361,7 @@ export function createDeferredReviewSurfaceApi(host) {
     }
 
     const { artifact, index, artifacts, inlinePreview, job, url, downloadUrl, zoomPercent } = context;
+    const artifactPath = _artifactRouteKey(artifact);
     const relPath = artifactLabel(artifact);
     const fingerprint = artifactFingerprint(artifact);
     const artifactName = artifactNameParts(artifact).fileName;
@@ -1391,8 +1392,8 @@ export function createDeferredReviewSurfaceApi(host) {
       }
     }
     if (els.artifactViewerCopyPathBtn) {
-      els.artifactViewerCopyPathBtn.disabled = !relPath;
-      els.artifactViewerCopyPathBtn.dataset.path = relPath;
+      els.artifactViewerCopyPathBtn.disabled = !artifactPath;
+      els.artifactViewerCopyPathBtn.dataset.path = artifactPath;
     }
     if (els.artifactViewerCopyFingerprintBtn) {
       els.artifactViewerCopyFingerprintBtn.disabled = !fingerprint;
@@ -1400,7 +1401,6 @@ export function createDeferredReviewSurfaceApi(host) {
     }
 
     if (inlinePreview && els.artifactViewerImage) {
-      const artifactPath = _artifactRouteKey(artifact);
       if (artifactViewerPreviewPath && artifactViewerPreviewPath !== artifactPath) {
         _clearArtifactViewerPreviewCache();
       }

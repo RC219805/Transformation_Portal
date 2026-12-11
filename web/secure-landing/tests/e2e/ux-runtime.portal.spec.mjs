@@ -3257,6 +3257,12 @@ test('@portal-browser Gate B Review keeps distinct artifact paths through select
   await expect(downloadButton).toHaveAttribute('data-url', artifactUrl(spaced));
   await expect(downloadButton).toHaveAttribute('data-filename', 'asset.txt ');
   await expect(copyPath).toHaveAttribute('data-path', spaced);
+  await page.locator('#openArtifactBtn').click();
+  await expect(page.locator('#artifactViewerModal')).toBeVisible();
+  const viewerCopyPath = page.locator('#artifactViewerCopyPathBtn');
+  await expect(viewerCopyPath).toHaveAttribute('data-path', spaced);
+  await viewerCopyPath.click();
+  await expect.poll(() => page.evaluate(() => window.copiedArtifactPath)).toBe(spaced);
 });
 
 for (const [pipeline, workflow] of [['lux-depth-v5'], ['lux-depth-v6'], ['lux-depth', 'process'], ['lux-depth', 'infer']]) {

@@ -12489,7 +12489,7 @@ if (els.artifactViewerOpenRawBtn) {
 }
 if (els.artifactViewerCopyPathBtn) {
     els.artifactViewerCopyPathBtn.addEventListener('click', async () => {
-        const path = String(els.artifactViewerCopyPathBtn.dataset.path || '').trim();
+        const path = _normalizeArtifactRoutePath(els.artifactViewerCopyPathBtn.dataset.path);
         if (!path) {
             createToast('No artifact path is available for this selection.', 'error');
             return;
