@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 from urllib.parse import quote
 
-from transformation_portal.core.archive_execution_plan import BAG_COMPLETE_ARTIFACT_NAME
+from transformation_portal.core.archive_execution_plan import bag_complete_artifact_name
 from transformation_portal.lux_depth_v3.run_card_contract import infer_run_card_version
 from transformation_portal.portal.path_security import _resolve_untrusted_request_path
 from transformation_portal.stage_graph.registry import StageRegistryIdentifier
@@ -867,7 +867,9 @@ def _iter_job_artifact_files(output_dir: Path) -> Iterator[Path]:
             yield root_path / filename
 
 
-def _bag_build_artifact_paths(request: Mapping[str, Any] | None, output_dir: Path) -> set[str] | None:
+def _requested_bag_build_outputs(
+    request: Mapping[str, Any] | None, output_dir: Path
+) -> tuple[Path | None, Path | None] | None:
     if not request or request.get("pipeline") != "archive-gate-b":
         return None
     args = request.get("args")
@@ -885,13 +887,12 @@ def _bag_build_artifact_paths(request: Mapping[str, Any] | None, output_dir: Pat
     if str(command or "").strip() != "bag-build":
         return None
 
-    # A fenced worker writes in a private output root using paths relative to the
-    # requested root. Resolve customized selectors as dispatch does before relativizing.
+    # Legacy and unfenced callers have only the request and output directory.
     requested_root = pick("output_dir", "outputDir")
     try:
         base = _resolve_untrusted_request_path(requested_root) if isinstance(requested_root, str) else output_dir
     except (OSError, RuntimeError, ValueError):
-        return set()
+        return None, None
 
     def relative_target(key: str, alias: str, default: str) -> Path | None:
         raw = str(pick(key, alias) or "").strip()
@@ -902,16 +903,18 @@ def _bag_build_artifact_paths(request: Mapping[str, Any] | None, output_dir: Pat
         except (OSError, RuntimeError, ValueError):
             return None
 
+    return relative_target("bag_dir", "bagDir", "bag"), relative_target("report_json", "reportJson", "bag_build_report.json")
+
+
+def _bag_build_artifact_paths(bag: Path | None, report: Path | None) -> tuple[set[str], str]:
     paths = set()
-    report = relative_target("report_json", "reportJson", "bag_build_report.json")
     if report is not None:
         paths.add(report.as_posix())
-    bag = relative_target("bag_dir", "bagDir", "bag")
     if bag is not None:
         paths.update(
             (bag / name).as_posix() for name in ("bagit.txt", "bag-info.txt", "manifest-sha256.txt", "tagmanifest-sha256.txt")
         )
-    return paths
+    return paths, bag_complete_artifact_name(bag, report)
 
 
 def _index_job_artifacts(
@@ -935,6 +938,7 @@ def _index_job_artifacts(
     another run or to the operator and must not become this job's to serve,
     mirror or delete.
     """
+    from transformation_portal.orchestrator.job_execution import current_bag_build_output_paths
 
     if output_dir is None:
         artifacts = {
@@ -954,9 +958,9 @@ def _index_job_artifacts(
         return JobArtifactIndexResult(items=[], artifact_lookup={}, artifacts=artifacts)
 
     output_dir = Path(os.path.realpath(output_dir.expanduser()))
-    preferred_bag_paths = _bag_build_artifact_paths(job_request, output_dir)
+    bag_outputs = current_bag_build_output_paths(job_id) or _requested_bag_build_outputs(job_request, output_dir)
     metadata = None
-    if preferred_bag_paths is None:
+    if bag_outputs is None:
         metadata = _resolve_job_run_metadata(
             output_dir,
             max_bytes=run_summary_max_bytes,
@@ -983,7 +987,7 @@ def _index_job_artifacts(
 
     selected: List[tuple[tuple[int, str, str], str, Path]] = []
     selected_keys: List[tuple[int, str, str]] = []
-    preferred_paths = preferred_bag_paths or set()
+    preferred_paths, complete_bag_path = (set(), None) if bag_outputs is None else _bag_build_artifact_paths(*bag_outputs)
     total_files = 0
     for path in _iter_job_artifact_files(output_dir):
         if not path.is_file():
@@ -1002,7 +1006,7 @@ def _index_job_artifacts(
         except ValueError:
             relative_path = path.name
 
-        priority = 0 if preferred_bag_paths is not None and relative_path == BAG_COMPLETE_ARTIFACT_NAME else 1
+        priority = 0 if relative_path == complete_bag_path else 1
         if priority and relative_path not in preferred_paths:
             priority = 2
         key = (priority, relative_path.casefold(), relative_path)

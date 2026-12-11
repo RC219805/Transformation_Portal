@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import json
@@ -144,12 +145,27 @@ def test_changed_input_cannot_execute_or_create_output(tmp_path: Path, monkeypat
 
 
 @pytest.mark.parametrize("payload_count", [3, 256])
-def test_managed_bag_build_delivers_a_complete_bag_across_the_review_cap(tmp_path, monkeypatch, payload_count):
+@pytest.mark.parametrize(
+    ("bag_path", "report_path", "package_name"),
+    [
+        ("custom/package", "report_json", BAG_COMPLETE_ARTIFACT_NAME),
+        ("custom/package", "bag_complete.zip", "bag_complete-1.zip"),
+        ("bag_complete.zip", "reports/build.json", "bag_complete-1.zip"),
+        ("BAG_COMPLETE.ZIP/custom/package", "BAG_COMPLETE-1.ZIP/reports/build.json", "bag_complete-2.zip"),
+    ],
+)
+def test_managed_bag_build_delivers_a_complete_bag_across_the_review_cap(
+    tmp_path, monkeypatch, payload_count, bag_path, report_path, package_name
+):
     request, _ = _request(tmp_path, monkeypatch, "bag-build")
     args = request["args"]
     inputs = Path(args["input_dir"])
     requested = Path(args["output_dir"])
-    args.update(bag_dir=str(requested / "custom" / "package"), validate_with_bagit_python=False)
+    args.update(
+        bag_dir=str(requested / bag_path),
+        report_json=str(requested / report_path),
+        validate_with_bagit_python=False,
+    )
     nested_path = "photos/asset:000.txt"
     (inputs / nested_path).parent.mkdir()
     rows = []
@@ -168,8 +184,9 @@ def test_managed_bag_build_delivers_a_complete_bag_across_the_review_cap(tmp_pat
     monkeypatch.setattr(dispatch, "MAX_GENERATION_FILES", 200)
     assert execute_dispatch_plan(plan, output_root=attempt) == 0
     indexed = _index_job_artifacts(job_id="job_bag", output_dir=attempt, job_request=request, max_indexed_artifacts=200)
-    package = attempt / BAG_COMPLETE_ARTIFACT_NAME
-    data_dir = attempt / "custom" / "package" / "data"
+    assert json.loads((attempt / report_path).read_text())["schema_version"] == "tp.archive.bagit.build_report.v1"
+    package = attempt / package_name
+    data_dir = attempt / bag_path / "data"
     assert sum(path.is_file() for path in data_dir.rglob("*")) == payload_count
     assert (data_dir / nested_path).read_bytes() == (inputs / nested_path).read_bytes()
     if payload_count == 3:
@@ -178,11 +195,11 @@ def test_managed_bag_build_delivers_a_complete_bag_across_the_review_cap(tmp_pat
         assert not indexed.artifacts["truncated"]
         return
 
-    assert indexed.items[0]["path"] == BAG_COMPLETE_ARTIFACT_NAME
-    assert indexed.artifact_lookup[BAG_COMPLETE_ARTIFACT_NAME] == package
+    assert indexed.items[0]["path"] == package_name
+    assert indexed.artifact_lookup[package_name] == package
     assert indexed.artifacts["indexed_count"] == 200
     assert indexed.artifacts["truncated"]
-    assert {"report_json", "custom/package/manifest-sha256.txt"} <= indexed.artifact_lookup.keys()
+    assert {report_path, f"{bag_path}/manifest-sha256.txt"} <= indexed.artifact_lookup.keys()
     extracted = tmp_path / "extracted"
     with zipfile.ZipFile(package) as archive:
         assert archive.namelist() == sorted(archive.namelist())
@@ -204,6 +221,51 @@ def test_managed_bag_build_delivers_a_complete_bag_across_the_review_cap(tmp_pat
         check=False,
     )
     assert validation.returncode == 0, validation.stdout + validation.stderr
+
+
+@pytest.mark.asyncio
+async def test_managed_bag_artifact_ranking_uses_the_admitted_outputs(tmp_path, monkeypatch):
+    from transformation_portal.orchestrator import dispatch, execution_dispatch, execution_runtime, job_execution
+
+    request, _ = _request(tmp_path, monkeypatch, "bag-build")
+    args = request["args"]
+    inputs = Path(args["input_dir"])
+    requested = Path(args["output_dir"])
+    report = requested / BAG_COMPLETE_ARTIFACT_NAME
+    args.update(bag_dir=str(requested / "aaa"), report_json=str(report), validate_with_bagit_python=False)
+    payload = b"archive payload"
+    (inputs / "asset.txt").write_bytes(payload)
+    Path(args["manifest_jsonl"]).write_text(
+        json.dumps({"relpath": "asset.txt", "hash_status": "ok", "sha256": hashlib.sha256(payload).hexdigest()}) + "\n"
+    )
+    command = app._archive_gate_argv(request["pipeline"], args, str(inputs), str(requested))
+    plan = prepare_dispatch_plan(request, trusted_argv=command)
+    attempt = tmp_path / "attempt"
+    monkeypatch.setenv("TP_ORCHESTRATOR_EXECUTION_ROOT", str(tmp_path / "execution"))
+    monkeypatch.setattr(execution_dispatch, "MAX_GENERATION_FILES", 5)
+    assert execute_dispatch_plan(plan, output_root=attempt) == 0
+
+    # Publication uses the admitted output even if its original selector now
+    # resolves differently in the requested namespace.
+    requested.mkdir()
+    report.symlink_to(tmp_path / "relocated-report")
+    job = app.Job(id="job_bag", created_at=0.0, effective_request=request)
+    locator = dispatch.DispatchLocator(job.id, "attempt", "dispatch", hashlib.sha256(plan).hexdigest(), "tenant-one")
+    fence = dispatch.DispatchFence(locator, "worker", 1, 100, str(attempt), str(requested))
+    monkeypatch.setattr(app, "MAX_INDEXED_ARTIFACTS", 3)
+    monkeypatch.setattr(execution_runtime, "configured_max_indexed_artifacts", lambda: 3)
+    fence_token = dispatch._dispatch_fence.set(fence)
+    plan_token = job_execution._active_plan.set(plan)
+    try:
+        assert job_execution.current_bag_build_output_paths("another_job") is None
+        for index_artifacts in (app._index_job_artifacts, execution_runtime.index_artifacts):
+            indexed = await asyncio.to_thread(index_artifacts, job)
+            assert len(indexed) == 3
+            assert indexed[0]["path"] == "bag_complete-1.zip"
+            assert job.artifact_lookup["bag_complete-1.zip"] == attempt / "bag_complete-1.zip"
+    finally:
+        job_execution._active_plan.reset(plan_token)
+        dispatch._dispatch_fence.reset(fence_token)
 
 
 @pytest.mark.parametrize("bound", ["files", "bytes"])

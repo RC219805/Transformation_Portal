@@ -286,7 +286,7 @@ def test_bag_build_priorities_exclude_unsafe_custom_targets(tmp_path: Path) -> N
         "args": {"output_dir": str(output_dir), "bag_dir": str(bag_link), "report_json": str(report_loop)},
     }
 
-    assert module._bag_build_artifact_paths(request, output_dir) == set()
+    assert module._requested_bag_build_outputs(request, output_dir) == (None, None)
 
 
 def test_app_index_wrapper_honors_job_output_dir_monkeypatch(

@@ -24,8 +24,8 @@ from typing import Any, Mapping, Sequence
 from transformation_portal.core.archive_execution_plan import (
     ARCHIVE_CONFIGURATION_SCHEMA,
     ARCHIVE_OPERATIONS,
-    BAG_COMPLETE_ARTIFACT_NAME,
     archive_configuration_fingerprint,
+    bag_complete_artifact_name,
     validate_archive_configuration,
 )
 from transformation_portal.core.execution_plan import (
@@ -360,7 +360,7 @@ def _archive_command(plan: CanonicalExecutionPlan, output_root: Path, snapshot_r
     return command
 
 
-def _prepare_bag_delivery(output_root: Path, bag_root: Path) -> int:
+def _prepare_bag_delivery(output_root: Path, bag_root: Path, *, report_path: Path | None = None) -> int:
     """Preserve a complete BagIt download when individual artifacts will be truncated."""
     file_limit = max(MAX_GENERATION_FILES, _MAX_BAG_EXPORT_FILES)
     directories = [(output_root, 0)]
@@ -401,7 +401,7 @@ def _prepare_bag_delivery(output_root: Path, bag_root: Path) -> int:
     if zip_bound > MAX_GENERATION_FILE_BYTES or total + zip_bound > MAX_GENERATION_BYTES:
         raise ExecutionPlanError("Complete BagIt ZIP exceeds publication bounds")
 
-    package = output_root / BAG_COMPLETE_ARTIFACT_NAME
+    package = output_root / bag_complete_artifact_name(bag_root.relative_to(output_root), report_path)
     with package.open("xb") as raw, zipfile.ZipFile(raw, "w") as bundle:
         for name, path in sorted(members.items()):
             expected = files[path]
@@ -561,8 +561,11 @@ def execute_dispatch_plan(
             return_code = subprocess.run(command, check=False).returncode
             configuration = plan.nodes[0].configuration
             if return_code == 0 and configuration["operation"] == "bag-build":
-                bag_root = execution_root / configuration["parameters"]["bag_dir"]
-                export_file_limit = _prepare_bag_delivery(execution_root, bag_root)
+                parameters = configuration["parameters"]
+                bag_root = execution_root / parameters["bag_dir"]
+                export_file_limit = _prepare_bag_delivery(
+                    execution_root, bag_root, report_path=Path(parameters["report_json"])
+                )
         else:
             from transformation_portal.lux_depth_v3.execution_lifecycle import consume_lux_execution_plan
             from transformation_portal.lux_depth_v3.orchestrator import EnhanceOrchestrator
