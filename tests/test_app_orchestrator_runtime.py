@@ -3101,14 +3101,18 @@ def test_portal_preview_statuses_render_inline_for_build_fields() -> None:
     # invokes the function by name (the shim routes the call to deferred).
     body = _extract_js_function_body(build_content, "renderFieldPreviewStatuses")
 
-    assert 'id="inputDirStatus"' in content
     assert 'id="outputDirStatus"' in content
-    assert 'id="archiveIndexStatus"' in content
-    assert 'id="rightsManifestStatus"' in content
-    assert "_previewIssueForField('input_dir', currentPayload)" in body
     assert "_previewIssueForField('output_dir', currentPayload)" in body
-    assert "_previewIssueForField('archive_index', currentPayload)" in body
-    assert "_previewIssueForField('manifest_jsonl', currentPayload)" in body
+    for field, status_id, control_id in (
+        ("input_dir", "inputDirStatus", "inputDir"),
+        ("archive_index", "archiveIndexStatus", "archiveIndexPath"),
+        ("manifest_jsonl", "rightsManifestStatus", "rightsManifestPath"),
+        ("bag_dir", "bagDirStatus", "bagDirPath"),
+        ("report_json", "bagReportStatus", "bagReportPath"),
+    ):
+        assert f'id="{status_id}"' in content
+        assert f"['{field}', els.{status_id}, els.{control_id}]" in body
+    assert "_previewIssueForField(field, currentPayload), control" in body
     assert "renderFieldPreviewStatuses(payload);" in _extract_js_function_body(content, "renderCLI")
 
 
