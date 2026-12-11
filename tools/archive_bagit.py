@@ -12,10 +12,11 @@ import shutil
 import stat
 import sys
 import unicodedata
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, Iterator
 from urllib.parse import unquote
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +37,7 @@ READ_CHUNK_BYTES = 1024 * 1024
 REQUIRED_TAG_MANIFEST_ENTRIES = ("bagit.txt", "bag-info.txt", "manifest-sha256.txt")
 PAYLOAD_MANIFEST_NAME = "manifest-sha256.txt"
 TAG_MANIFEST_NAME = "tagmanifest-sha256.txt"
+BAG_BUILD_STAGING_NAME = ".tp-bag-build"
 BAGIT_VERSION_LINE_RE = re.compile(r"BagIt-Version: (\d+\.\d+)")
 BAGIT_ENCODING_LINE_RE = re.compile(r"Tag-File-Character-Encoding: UTF-8", re.IGNORECASE)
 PAYLOAD_OXUM_RE = re.compile(r"(\d+)\.(\d+)")
@@ -262,6 +264,103 @@ def _bagit_validate_with_library(bag_dir: Path) -> tuple[bool, str | None]:
         return False, str(exc)
 
 
+def _empty_bag_destination(path: Path) -> os.stat_result | None:
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISDIR(metadata.st_mode):
+        raise NotADirectoryError(f"bag_dir is not a directory: {path}")
+    if any(path.iterdir()):
+        raise OSError(f"bag_dir must be empty before build: {path}")
+    return metadata
+
+
+def _has_inode(path: Path, expected: os.stat_result) -> bool:
+    try:
+        return os.path.samestat(path.lstat(), expected)
+    except FileNotFoundError:
+        return False
+
+
+@contextmanager
+def _staged_bag_directory(target: Path, expected: os.stat_result | None) -> Iterator[Path]:
+    if expected is None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".tp-bag-", dir=target.parent) as staging:
+            staged_bag = Path(staging) / "bag"
+            staged_bag.mkdir()
+            yield staged_bag
+        return
+
+    # An exclusive, fixed child serializes builders without replacing the
+    # operator's directory or changing its ownership and access rules.
+    staged_bag = target / BAG_BUILD_STAGING_NAME
+    staged_bag.mkdir(mode=0o700)
+    staged_inode = staged_bag.lstat()
+    try:
+        if not _has_inode(target, expected) or set(target.iterdir()) != {staged_bag}:
+            raise OSError(f"bag_dir changed during build: {target}")
+        yield staged_bag
+    finally:
+        if _has_inode(staged_bag, staged_inode):
+            shutil.rmtree(staged_bag)
+
+
+def _publish_bag_into_existing(target: Path, staged: Path, expected: os.stat_result) -> None:
+    if not _has_inode(target, expected) or set(target.iterdir()) != {staged}:
+        raise OSError(f"bag_dir changed during build: {target}")
+
+    def remove_reservation(path: Path, metadata: os.stat_result) -> None:
+        if _has_inode(path, metadata):
+            if stat.S_ISDIR(metadata.st_mode):
+                path.rmdir()
+            else:
+                path.unlink()
+
+    def restage_entry(path: Path, original: Path, metadata: os.stat_result) -> None:
+        if _has_inode(path, metadata):
+            path.rename(original)
+
+    names = ("data", "bag-info.txt", PAYLOAD_MANIFEST_NAME, TAG_MANIFEST_NAME)
+    published: dict[Path, os.stat_result] = {}
+    with ExitStack() as rollback:
+        for name in names:
+            if not _has_inode(target, expected) or set(target.iterdir()) != {staged, *published}:
+                raise OSError(f"bag_dir changed during build: {target}")
+            source = staged / name
+            destination = target / name
+            directory = stat.S_ISDIR(source.lstat().st_mode)
+            if directory and os.name != "posix":
+                # Windows directory rename already rejects an existing target.
+                source.rename(destination)
+            else:
+                if directory:
+                    destination.mkdir(mode=0o700)
+                    reservation = destination.lstat()
+                else:
+                    with destination.open("xb") as reserved_file:
+                        reservation = os.fstat(reserved_file.fileno())
+                rollback.callback(remove_reservation, destination, reservation)
+                if not _has_inode(destination, reservation):
+                    raise OSError(f"bag_dir entry changed during build: {destination}")
+                source.replace(destination)
+            entry = destination.lstat()
+            rollback.callback(restage_entry, destination, source, entry)
+            published[destination] = entry
+
+        # Rename the declaration last. The fixed staging directory serializes
+        # builders; an unrelated writer must not modify the directory during commit.
+        if (
+            not _has_inode(target, expected)
+            or set(target.iterdir()) != {staged, *published}
+            or any(not _has_inode(path, metadata) for path, metadata in published.items())
+        ):
+            raise OSError(f"bag_dir changed during build: {target}")
+        (staged / "bagit.txt").rename(target / "bagit.txt")
+        rollback.pop_all()
+
+
 def _build_bag(
     *,
     manifest_path: Path,
@@ -281,17 +380,11 @@ def _build_bag(
     payload_entries = sorted(payload_entries, key=lambda row: str(row.get("relpath") or ""))
 
     try:
-        if bag_dir.is_symlink() or (bag_dir.exists() and not bag_dir.is_dir()):
-            print(f"Build error: bag_dir is not a directory: {bag_dir}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
-        if bag_dir.is_dir() and any(bag_dir.iterdir()):
-            print(f"Build error: bag_dir must be empty before build: {bag_dir}", file=sys.stderr)
-            return EXIT_BUILD_ERROR
-
-        bag_dir.parent.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(prefix=".tp-bag-", dir=bag_dir.parent) as staging:
-            staged_bag = Path(staging) / "bag"
-            staged_bag.mkdir()
+        # Resolve the publication location for "." and other relative targets
+        # without changing the operator-supplied paths in the build report.
+        target = bag_dir.resolve() if bag_dir.name in {"", ".."} else bag_dir.parent.resolve() / bag_dir.name
+        expected = _empty_bag_destination(target)
+        with _staged_bag_directory(target, expected) as staged_bag:
             report_payload = _populate_bag(
                 bag_dir=staged_bag,
                 archive_root=archive_root,
@@ -301,8 +394,13 @@ def _build_bag(
             )
             if report_payload is None:
                 return EXIT_BUILD_ERROR
-            # A rename can publish into an empty destination, but cannot replace a completed bag.
-            staged_bag.rename(bag_dir)
+            if expected is not None:
+                _publish_bag_into_existing(target, staged_bag, expected)
+            else:
+                if _empty_bag_destination(target) is not None:
+                    raise OSError(f"bag_dir changed during build: {target}")
+                # A rename cannot replace a completed bag.
+                staged_bag.rename(target)
 
         if report_json is not None:
             report_payload.update(

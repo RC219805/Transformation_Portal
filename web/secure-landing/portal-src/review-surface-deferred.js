@@ -1168,8 +1168,9 @@ export function createDeferredReviewSurfaceApi(host) {
         : "Download");
     }
     if (els.copyArtifactPathBtn) {
-      els.copyArtifactPathBtn.disabled = !selectedArtifact;
-      els.copyArtifactPathBtn.dataset.path = selectedArtifact ? artifactLabel(selectedArtifact) : "";
+      const selectedPath = _artifactRouteKey(selectedArtifact);
+      els.copyArtifactPathBtn.disabled = !selectedPath;
+      els.copyArtifactPathBtn.dataset.path = selectedPath;
     }
     if (els.copyArtifactFingerprintBtn) {
       const fingerprint = selectedArtifact ? artifactFingerprint(selectedArtifact) : "";

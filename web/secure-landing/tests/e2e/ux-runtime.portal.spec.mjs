@@ -3218,6 +3218,11 @@ test('@portal-browser Gate B Review keeps distinct artifact paths through select
     artifacts: { items: [plain, spaced].map(path => ({ path, relative_path: path, url: artifactUrl(path) })) },
     events_url: '',
   }] });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (path) => { window.copiedArtifactPath = path; } },
+    });
+  });
   await gotoHydratedPortal(page, `/portal?view=review&job=${jobId}`);
   const rail = page.locator('#artifactThumbnailRail');
   const spacedButton = rail.locator(`[data-artifact-path="${spaced}"]`);
@@ -3226,9 +3231,14 @@ test('@portal-browser Gate B Review keeps distinct artifact paths through select
   await expect(rail.locator(`[data-artifact-path="${plain}"]`)).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => new URL(page.url()).searchParams.get('artifact')).toBe(spaced);
   await expect(page.locator('#downloadArtifactBtn')).toHaveAttribute('data-url', artifactUrl(spaced));
+  const copyPath = page.locator('#copyArtifactPathBtn');
+  await expect(copyPath).toHaveAttribute('data-path', spaced);
+  await copyPath.click();
+  await expect.poll(() => page.evaluate(() => window.copiedArtifactPath)).toBe(spaced);
   await page.reload();
   await expect(spacedButton).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#downloadArtifactBtn')).toHaveAttribute('data-url', artifactUrl(spaced));
+  await expect(copyPath).toHaveAttribute('data-path', spaced);
 });
 
 for (const [pipeline, workflow] of [['lux-depth-v5'], ['lux-depth-v6'], ['lux-depth', 'process'], ['lux-depth', 'infer']]) {

@@ -19,6 +19,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 from urllib.parse import quote
 
 from transformation_portal.lux_depth_v3.run_card_contract import infer_run_card_version
+from transformation_portal.portal.path_security import _resolve_untrusted_request_path
 from transformation_portal.stage_graph.registry import StageRegistryIdentifier
 
 MAX_INDEXED_ARTIFACTS = 200
@@ -864,28 +865,40 @@ def _bag_build_artifact_paths(request: Mapping[str, Any] | None, output_dir: Pat
     args = request.get("args")
     if not isinstance(args, Mapping):
         return None
-    command = args.get("archive_command") or args.get("archiveCommand") or "bag-build"
-    if command != "bag-build":
+
+    def pick(key: str, alias: str, default: Any = None) -> Any:
+        value = args.get(key)
+        if value is not None:
+            return value
+        value = args.get(alias)
+        return default if value is None else value
+
+    command = pick("archive_command", "archiveCommand", "bag-build")
+    if str(command or "").strip() != "bag-build":
         return None
 
     # A fenced worker writes in a private output root using paths relative to the
-    # requested root. Derive those same relative paths even for customized targets.
-    requested_root = args.get("output_dir") or args.get("outputDir")
-    base = Path(os.path.realpath(Path(requested_root).expanduser())) if isinstance(requested_root, str) else output_dir
+    # requested root. Resolve customized selectors as dispatch does before relativizing.
+    requested_root = pick("output_dir", "outputDir")
+    try:
+        base = _resolve_untrusted_request_path(requested_root) if isinstance(requested_root, str) else output_dir
+    except (OSError, RuntimeError, ValueError):
+        return set()
 
-    def relative_target(value: Any, default: str) -> Path | None:
-        if not isinstance(value, str) or not value:
+    def relative_target(key: str, alias: str, default: str) -> Path | None:
+        raw = str(pick(key, alias) or "").strip()
+        if not raw:
             return Path(default)
         try:
-            return Path(os.path.realpath(Path(value).expanduser())).relative_to(base)
-        except (OSError, ValueError):
+            return _resolve_untrusted_request_path(raw).relative_to(base)
+        except (OSError, RuntimeError, ValueError):
             return None
 
     paths = set()
-    report = relative_target(args.get("report_json") or args.get("reportJson"), "bag_build_report.json")
+    report = relative_target("report_json", "reportJson", "bag_build_report.json")
     if report is not None:
         paths.add(report.as_posix())
-    bag = relative_target(args.get("bag_dir") or args.get("bagDir"), "bag")
+    bag = relative_target("bag_dir", "bagDir", "bag")
     if bag is not None:
         paths.update(
             (bag / name).as_posix() for name in ("bagit.txt", "bag-info.txt", "manifest-sha256.txt", "tagmanifest-sha256.txt")

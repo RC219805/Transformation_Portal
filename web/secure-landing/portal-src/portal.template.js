@@ -11995,7 +11995,7 @@ if (els.downloadArtifactBtn) {
 
 if (els.copyArtifactPathBtn) {
     els.copyArtifactPathBtn.addEventListener('click', async () => {
-        const path = String(els.copyArtifactPathBtn.dataset.path || '').trim();
+        const path = _normalizeArtifactRoutePath(els.copyArtifactPathBtn.dataset.path);
         if (!path) {
             createToast('No artifact path is available for this selection.', 'error');
             return;

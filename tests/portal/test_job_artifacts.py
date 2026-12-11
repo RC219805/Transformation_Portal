@@ -184,8 +184,9 @@ def test_app_wrapper_injects_current_artifact_limits(
 
 
 @pytest.mark.parametrize("external_worker", [False, True])
+@pytest.mark.parametrize("target_style", ["absolute", "padded", "repo-relative"])
 def test_bag_build_keeps_receipt_and_manifests_in_a_capped_index(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, external_worker: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, external_worker: bool, target_style: str
 ) -> None:
     orchestrator_app = importlib.import_module("app")
     runtime = importlib.import_module("transformation_portal.orchestrator.execution_runtime")
@@ -213,6 +214,17 @@ def test_bag_build_keeps_receipt_and_manifests_in_a_capped_index(
         "bag_dir": str(requested / bag.name),
         "report_json": str(requested / report.relative_to(actual)),
     }
+    if target_style == "padded":
+        requested_args["archive_command"] = " bag-build "
+        requested_args["archiveCommand"] = "dedup-plan"
+        requested_args["output_dir"] = f" {requested_args['output_dir']} "
+        requested_args["report_json"] = f" {requested_args['report_json']} "
+    elif target_style == "repo-relative":
+        path_security = importlib.import_module("transformation_portal.portal.path_security")
+        monkeypatch.setattr(path_security, "REPO_ROOT", tmp_path)
+        monkeypatch.chdir(payload)
+        requested_args["output_dir"] = f"./{requested.name}"
+        requested_args["bag_dir"] = f"./{requested.name}/{bag.name}"
     job = orchestrator_app.Job(
         id="bag_build_artifact_limit",
         created_at=started_at,
@@ -238,6 +250,24 @@ def test_bag_build_keeps_receipt_and_manifests_in_a_capped_index(
     assert all(item["fingerprint_status"] == "ok" for item in indexed[: len(priority)])
     if not external_worker:
         assert older_file.relative_to(actual).as_posix() not in job.artifact_lookup
+
+
+def test_bag_build_priorities_exclude_unsafe_custom_targets(tmp_path: Path) -> None:
+    module = importlib.import_module("transformation_portal.portal.job_artifacts")
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    outside_bag = tmp_path / "other-bag"
+    outside_bag.mkdir()
+    bag_link = output_dir / "bag"
+    bag_link.symlink_to(outside_bag, target_is_directory=True)
+    report_loop = output_dir / "loop.json"
+    report_loop.symlink_to(report_loop.name)
+    request = {
+        "pipeline": "archive-gate-b",
+        "args": {"output_dir": str(output_dir), "bag_dir": str(bag_link), "report_json": str(report_loop)},
+    }
+
+    assert module._bag_build_artifact_paths(request, output_dir) == set()
 
 
 def test_app_index_wrapper_honors_job_output_dir_monkeypatch(

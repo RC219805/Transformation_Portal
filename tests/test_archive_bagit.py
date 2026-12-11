@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import stat
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -269,6 +271,156 @@ def test_archive_bagit_build_can_retry_after_fixity_failure(tmp_path: Path, exis
     assert built.returncode == 0, built.stderr
     assert (bag_dir / "data" / source.name).read_bytes() == payload
     assert _read_json(report)["payload_manifest"] == str(bag_dir / "manifest-sha256.txt")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory permissions and rename")
+@pytest.mark.parametrize("current_directory", [False, True])
+def test_archive_bagit_build_preserves_precreated_private_destination(tmp_path: Path, current_directory: bool) -> None:
+    archive_root = tmp_path / "archive_root"
+    archive_root.mkdir()
+    payload = b"private archive material"
+    source = archive_root / "image.tif"
+    source.write_bytes(payload)
+    manifest_path = tmp_path / "archive_manifest.jsonl"
+    _write_manifest_jsonl(manifest_path, [{"relpath": source.name, "sha256": _sha256_bytes(payload), "hash_status": "ok"}])
+    bag_dir = tmp_path / "private_bag"
+    bag_dir.mkdir(mode=0o700)
+    original = bag_dir.stat()
+    report = (bag_dir if current_directory else tmp_path) / "build.json"
+    report_arg = report.name if current_directory else str(report)
+    bag_arg = "." if current_directory else str(bag_dir)
+
+    command = [
+        sys.executable,
+        str(BAGIT_TOOL),
+        "build",
+        "--manifest-jsonl",
+        str(manifest_path),
+        "--archive-root",
+        str(archive_root),
+        "--bag-dir",
+        bag_arg,
+        "--report-json",
+        report_arg,
+    ]
+    if current_directory:
+        # Keep a separate caller process in the directory during promotion.
+        # A fresh process opening its absolute path afterward misses an unlinked cwd.
+        command = [
+            sys.executable,
+            "-c",
+            "import os, pathlib, subprocess, sys\n"
+            "before = os.stat('.')\n"
+            "subprocess.run(sys.argv[1:], check=True)\n"
+            "assert os.path.samestat(before, os.stat('.'))\n"
+            "assert pathlib.Path('data/image.tif').is_file()\n"
+            "assert pathlib.Path('build.json').is_file()",
+            *command,
+        ]
+    built = subprocess.run(
+        command,
+        cwd=bag_dir if current_directory else PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        umask=0o022,
+    )
+
+    assert built.returncode == 0, built.stderr
+    current = bag_dir.stat()
+    assert os.path.samestat(original, current)
+    assert stat.S_IMODE(current.st_mode) == 0o700
+    assert (current.st_uid, current.st_gid) == (original.st_uid, original.st_gid)
+    assert (bag_dir / "data" / source.name).read_bytes() == payload
+    assert _read_json(report)["bag_dir"] == bag_arg
+    validation, issues = _validate_bag(bag_dir, tmp_path / "validate.json")
+    assert validation.returncode == 0, issues
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory permissions")
+def test_archive_bagit_build_uses_writable_destination_under_read_only_parent(tmp_path: Path) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("root has access to nonwritable directories")
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    payload = b"image"
+    (archive / "image.tif").write_bytes(payload)
+    manifest = tmp_path / "archive_manifest.jsonl"
+    _write_manifest_jsonl(manifest, [{"relpath": "image.tif", "sha256": _sha256_bytes(payload), "hash_status": "ok"}])
+    parent = tmp_path / "readonly"
+    bag = parent / "bag"
+    bag.mkdir(parents=True, mode=0o700)
+    before = bag.stat()
+    parent.chmod(0o500)
+    try:
+        result = _run_bagit("build", "--manifest-jsonl", str(manifest), "--archive-root", str(archive), "--bag-dir", str(bag))
+        assert result.returncode == 0, result.stderr
+        assert os.path.samestat(before, bag.stat())
+        assert (bag / "data" / "image.tif").read_bytes() == payload
+    finally:
+        parent.chmod(0o700)
+
+
+def test_archive_bagit_build_serializes_concurrent_builds_into_an_existing_directory(tmp_path: Path) -> None:
+    source = tmp_path / "archive"
+    source.mkdir()
+    payload = b"image"
+    (source / "image.tif").write_bytes(payload)
+    manifest = tmp_path / "archive_manifest.jsonl"
+    _write_manifest_jsonl(manifest, [{"relpath": "image.tif", "sha256": _sha256_bytes(payload), "hash_status": "ok"}])
+    bag = tmp_path / "bag"
+    bag.mkdir()
+    before = bag.stat()
+    args = ("build", "--manifest-jsonl", str(manifest), "--archive-root", str(source), "--bag-dir", str(bag))
+    with ThreadPoolExecutor(max_workers=6) as workers:
+        results = list(workers.map(lambda _: _run_bagit(*args), range(6)))
+
+    assert sorted(result.returncode for result in results) == [0, 3, 3, 3, 3, 3]
+    assert os.path.samestat(before, bag.stat())
+    assert not list(bag.glob(".tp-bag-*"))
+    validated, issues = _validate_bag(bag, tmp_path / "validation.json")
+    assert validated.returncode == 0, issues
+
+
+def test_archive_bagit_build_rolls_back_if_final_declaration_publication_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(BAGIT_TOOL.parent))
+    import archive_bagit
+
+    source = tmp_path / "archive"
+    source.mkdir()
+    payload = b"image"
+    (source / "image.tif").write_bytes(payload)
+    manifest = tmp_path / "archive_manifest.jsonl"
+    _write_manifest_jsonl(manifest, [{"relpath": "image.tif", "sha256": _sha256_bytes(payload), "hash_status": "ok"}])
+    bag = tmp_path / "bag"
+    bag.mkdir()
+    before = bag.stat()
+    args = ("build", "--manifest-jsonl", str(manifest), "--archive-root", str(source), "--bag-dir", str(bag))
+    real_rename = Path.rename
+
+    def fail_to_rename_declaration(source_path: Path, target_path: Path) -> Path:
+        if target_path.name == "bagit.txt":
+            assert {entry.name for entry in bag.iterdir()} == {
+                ".tp-bag-build",
+                "data",
+                "bag-info.txt",
+                "manifest-sha256.txt",
+                "tagmanifest-sha256.txt",
+            }
+            raise OSError("test could not publish bag declaration")
+        return real_rename(source_path, target_path)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(archive_bagit.Path, "rename", fail_to_rename_declaration)
+        assert archive_bagit.main(list(args)) == 3
+
+    assert os.path.samestat(before, bag.stat())
+    assert list(bag.iterdir()) == []
+    retried = _run_bagit(*args)
+    assert retried.returncode == 0, retried.stderr
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="requires POSIX filename support")
