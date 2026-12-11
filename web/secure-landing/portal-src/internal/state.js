@@ -2,6 +2,18 @@ import { createPhotographyConfig } from "./photography.js";
 import { createPhotographyV6Config } from "./photography-v6.js";
 import { createUnifiedPhotographyConfig } from "./photography-unified.js";
 
+export function applyArchiveConfigPaths(config, pipeline, args, readText) {
+  const gate = config.gate ||= {};
+  gate.archiveIndex = readText(args.archive_index, gate.archiveIndex, true);
+  gate.manifestJsonl = readText(args.manifest_jsonl, gate.manifestJsonl, true);
+  if (pipeline !== "archive-gate-b") return;
+  for (const [field, argument] of [["bagDir", "bag_dir"], ["reportJson", "report_json"]]) {
+    const value = readText(args[argument], "", true);
+    if (value) gate[field] = value;
+    else delete gate[field];
+  }
+}
+
 export function createPortalConfigState() {
   return {
     preset: "premium",

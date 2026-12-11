@@ -102,15 +102,7 @@ export function createDeferredConfigTransferApi(host) {
                 c.emits.runCardIncludeProofs
             );
 
-            c.gate = c.gate || {};
-            c.gate.archiveIndex = text(
-                args.archive_index,
-                c.gate.archiveIndex, true
-            );
-            c.gate.manifestJsonl = text(
-                args.manifest_jsonl,
-                c.gate.manifestJsonl, true
-            );
+            portalInternals.applyArchiveConfigPaths(c, pipeline, args, text);
             c.licenses.nonCommercialOk = parseBoolLike(
                 args.non_commercial_ok,
                 c.licenses.nonCommercialOk

@@ -3205,6 +3205,67 @@ for (const [pipeline, field, selector] of [
   });
 }
 
+test('@portal-browser Gate B output paths are optional and follow the current preview', async ({ page }) => {
+  const invalid = '/tenant/sibling/bag_complete.zip';
+  const message = 'Choose a path inside Output Directory.';
+  const runtime = await installHydratedPortalRoutes(page, {
+    readinessPipelines: { 'archive-gate-b': { status: 'ready', missing_prerequisites: [] } },
+    previewForPayload: ({ args }) => args.report_json === invalid
+      ? { ...EMPTY_PREVIEW, field_errors: [{ field: 'report_json', code: 'archive_output_outside_output_dir', message }] }
+      : EMPTY_PREVIEW,
+  });
+  await gotoHydratedPortal(page, '/portal?view=build');
+  await page.locator('#pipelineSelect').selectOption('archive-gate-b');
+  await page.locator('#buildStepTab2').click();
+  const bag = page.getByRole('textbox', { name: 'Bag Directory (Optional)' });
+  const report = page.getByRole('textbox', { name: 'Build Report Path (Optional)' });
+  const fill = async (control, value) => {
+    await control.fill(value);
+    await control.blur();
+  };
+  const current = () => runtime.previewPayloads.at(-1)?.args;
+  await fill(page.locator('#inputDir'), '/tenant/archive');
+  await fill(page.locator('#outputDir'), '/tenant/output');
+  await fill(page.locator('#rightsManifestPath'), '/tenant/rights.jsonl');
+  await expect(bag).toHaveValue('');
+  await expect(report).toHaveValue('');
+  await expect.poll(() => current()?.manifest_jsonl).toBe('/tenant/rights.jsonl');
+  expect(current()).not.toHaveProperty('bag_dir');
+  expect(current()).not.toHaveProperty('report_json');
+
+  await fill(bag, '/tenant/output/custom/bag');
+  await fill(report, invalid);
+  await expect(report).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#bagReportStatus')).toHaveText(message);
+  await page.locator('#buildStepTab4').click();
+  await expect(page.locator('#runJobBtn')).toBeDisabled();
+  await page.locator('#buildStepTab2').click();
+
+  await fill(report, '');
+  await expect.poll(() => current()?.report_json).toBeUndefined();
+  await expect(report).not.toHaveAttribute('aria-invalid', 'true');
+  expect(current()?.bag_dir).toBe('/tenant/output/custom/bag');
+  await fill(report, '/tenant/output/bag_complete.zip');
+
+  await page.locator('#pipelineSelect').selectOption('archive-gate-c');
+  await expect(report).toBeHidden();
+  await expect.poll(() => runtime.previewPayloads.at(-1)?.pipeline).toBe('archive-gate-c');
+  expect(current()).not.toHaveProperty('bag_dir');
+  expect(current()).not.toHaveProperty('report_json');
+  await page.locator('#pipelineSelect').selectOption('archive-gate-b');
+  await page.locator('#buildStepTab2').click();
+  await expect(report).toHaveValue('/tenant/output/bag_complete.zip');
+  await page.locator('#buildStepTab4').click();
+  await expect(page.locator('#runJobBtn')).toBeEnabled();
+  await page.locator('#runJobBtn').click();
+  await expect.poll(() => runtime.jobSubmissions).toBe(1);
+  expect(runtime.submittedPayloads[0]).toEqual(runtime.previewPayloads.at(-1));
+  expect(runtime.submittedPayloads[0].args).toMatchObject({
+    bag_dir: '/tenant/output/custom/bag',
+    report_json: '/tenant/output/bag_complete.zip',
+  });
+});
+
 test('@portal-browser Gate B Review keeps distinct artifact paths through selection and reload', async ({ page }) => {
   const jobId = 'job-bag-paths';
   const plain = 'bag/data/asset.txt';

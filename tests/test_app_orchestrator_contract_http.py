@@ -1318,6 +1318,126 @@ def test_archive_config_preview_rejects_non_directory_bag_dir(client: TestClient
     assert errors["bag_dir"]["code"] == "not_a_directory"
 
 
+@pytest.mark.parametrize(("field", "filename"), [("bag_dir", "custom_bag"), ("report_json", "build.json")])
+def test_archive_gate_b_distributed_preview_and_dispatch_require_contained_outputs(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    field: str,
+    filename: str,
+) -> None:
+    root = tmp_path.resolve()
+    manifest = root / "rights.jsonl"
+    manifest.write_text("{}\n", encoding="utf-8")
+    output = root / "output"
+    payload = {
+        "pipeline": "archive-gate-b",
+        "args": {
+            "input_dir": str(root),
+            "output_dir": str(output),
+            "manifest_jsonl": str(manifest),
+            field: str(root / "sibling" / filename),
+        },
+    }
+
+    legacy_preview = client.post("/v1/config-preview", json=payload)
+    assert legacy_preview.status_code == 200
+    assert legacy_preview.json()["data"]["field_errors"] == []
+
+    monkeypatch.setenv("TP_ORCHESTRATOR_QUEUE_BACKEND", "redis")
+    distributed_preview = client.post("/v1/config-preview", json=payload)
+    assert distributed_preview.status_code == 200
+    code = "archive_output_outside_output_dir"
+    assert [(issue["field"], issue["code"]) for issue in distributed_preview.json()["data"]["field_errors"]] == [(field, code)]
+    rejected = client.post("/v1/jobs", json=payload)
+    assert rejected.status_code == 400
+    assert rejected.json()["error"]["details"] == {"field": field, "reason": code}
+
+    payload["args"][field] = str(output / "nested" / filename)
+    corrected = client.post("/v1/config-preview", json=payload)
+    assert corrected.status_code == 200
+    preview = corrected.json()["data"]
+    assert preview["field_errors"] == []
+    assert preview["execution_args"][field] == payload["args"][field]
+
+
+@pytest.mark.parametrize("field", ["bag_dir", "report_json"])
+@pytest.mark.parametrize("relative_field", ["output_dir", "target"])
+def test_archive_gate_b_distributed_preview_accepts_mixed_path_spellings(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, field: str, relative_field: str
+) -> None:
+    root = tmp_path.resolve()
+    manifest = root / "rights.jsonl"
+    manifest.write_text("{}\n", encoding="utf-8")
+    output = root / "run"
+    monkeypatch.setattr(orchestrator_app, "REPO_ROOT", root)
+    monkeypatch.setenv("TP_ORCHESTRATOR_QUEUE_BACKEND", "redis")
+
+    response = client.post(
+        "/v1/config-preview",
+        json={
+            "pipeline": "archive-gate-b",
+            "args": {
+                "input_dir": str(root),
+                "output_dir": "./run" if relative_field == "output_dir" else str(output),
+                "manifest_jsonl": str(manifest),
+                field: "./run/custom" if relative_field == "target" else str(output / "custom"),
+            },
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["data"]["field_errors"] == []
+
+
+@pytest.mark.parametrize(
+    ("bag", "report", "blocked"),
+    [
+        ("bag", "bag", True),
+        ("nested/bag", "nested", True),
+        (None, "bag/data/report.json", True),
+        ("BAG", "bag/BAGIT.TXT", True),
+        ("caf\u00e9", "cafe\u0301/data/report.json", True),
+        ("bag", "bag/fetch.txt", True),
+        ("bag", "bag/manifest-sha512.txt", True),
+        ("bag", "bag/tagmanifest-sha512.txt", True),
+        ("bag_build_report.json", None, True),
+        ("bag", "bag/sidecars/build.json", False),
+        (".", None, False),
+    ],
+)
+def test_archive_gate_b_distributed_preview_protects_bag_files(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    bag: str | None,
+    report: str | None,
+    blocked: bool,
+) -> None:
+    root = tmp_path.resolve()
+    manifest = root / "rights.jsonl"
+    manifest.write_text("{}\n", encoding="utf-8")
+    output = root / "run"
+    args = {"input_dir": str(root), "output_dir": str(output), "manifest_jsonl": str(manifest)}
+    if bag is not None:
+        args["bag_dir"] = str(output / bag)
+    if report is not None:
+        args["report_json"] = str(output / report)
+    payload = {"pipeline": "archive-gate-b", "args": args}
+    monkeypatch.setenv("TP_ORCHESTRATOR_QUEUE_BACKEND", "redis")
+
+    response = client.post("/v1/config-preview", json=payload)
+    assert response.status_code == 200
+    issues = response.json()["data"]["field_errors"]
+    if blocked:
+        code = "archive_report_overlaps_bag"
+        assert [(issue["field"], issue["code"]) for issue in issues] == [("report_json", code)]
+        rejected = client.post("/v1/jobs", json=payload)
+        assert rejected.status_code == 400
+        assert rejected.json()["error"]["details"] == {"field": "report_json", "reason": code}
+    else:
+        assert issues == []
+
+
 @pytest.mark.parametrize("relpath", ["asset-001.dng", " leading dir/asset-001.dng "])
 def test_archive_gate_a_config_preview_returns_authoritative_readiness_and_argv(
     client: TestClient,

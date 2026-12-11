@@ -41,6 +41,7 @@ from typing import (
     Optional,
     Tuple,
 )
+from unicodedata import normalize
 from urllib.parse import unquote
 
 from fastapi import FastAPI, HTTPException, Request
@@ -1924,6 +1925,9 @@ ARCHIVE_GATE_DEFAULT_COMMANDS = {
     "archive-gate-b": "bag-build",
     "archive-gate-c": "mets-export",
 }
+ARCHIVE_BAG_DIR_DEFAULT = "bag"
+ARCHIVE_BAG_REPORT_DEFAULT = "bag_build_report.json"
+ARCHIVE_BAG_CONTENT_ROOTS = frozenset({"data", "bagit.txt", "bag-info.txt", "fetch.txt"})
 ARCHIVE_GATE_ALLOWED_COMMANDS = {
     "archive-gate-a": {
         "fixity-scan",
@@ -6451,6 +6455,19 @@ def _build_lux_config_preview(
     }
 
 
+def _archive_report_overlaps_bag(bag_dir: Path, report_json: Path) -> bool:
+    """Allow report sidecars while protecting bag directories, payloads and tags."""
+    bag = tuple(normalize("NFC", part).casefold() for part in bag_dir.parts)
+    report = tuple(normalize("NFC", part).casefold() for part in report_json.parts)
+    if bag[: len(report)] == report:
+        return True
+    if report[: len(bag)] != bag:
+        return False
+    member = report[len(bag)]
+    is_manifest = member.endswith(".txt") and member.startswith(("manifest-", "tagmanifest-"))
+    return member in ARCHIVE_BAG_CONTENT_ROOTS or is_manifest
+
+
 def _build_archive_config_preview(
     pipeline: str,
     args: Dict[str, Any],
@@ -6563,6 +6580,40 @@ def _build_archive_config_preview(
             must_exist=True,
             must_be_dir=True,
         )
+    if command == "bag-build" and _uses_dispatch_authority():
+        output_dir = normalized_args["output_dir"]
+        output_root = REPO_ROOT / output_dir
+        relative_outputs: dict[str, Path] = {}
+        for field, alias, default in (
+            ("bag_dir", "bagDir", ARCHIVE_BAG_DIR_DEFAULT),
+            ("report_json", "reportJson", ARCHIVE_BAG_REPORT_DEFAULT),
+        ):
+            previous_errors = len(errors)
+            path = _set_archive_path_field(field, (field, alias))
+            if not output_dir or len(errors) != previous_errors:
+                continue
+            # Preview paths preserve the operator's relative or absolute spelling.
+            target = REPO_ROOT / path if path else output_root / default
+            if target.is_relative_to(output_root):
+                relative_outputs[field] = target.relative_to(output_root)
+            else:
+                errors.append(
+                    _portal_issue(
+                        field,
+                        "archive_output_outside_output_dir",
+                        "Choose a path inside Output Directory.",
+                    )
+                )
+        if len(relative_outputs) == 2 and _archive_report_overlaps_bag(
+            relative_outputs["bag_dir"], relative_outputs["report_json"]
+        ):
+            errors.append(
+                _portal_issue(
+                    "report_json",
+                    "archive_report_overlaps_bag",
+                    "Choose a report file that does not overlap the bag directory, payload, or tag files.",
+                )
+            )
 
     for field, keys, _scope in PATH_FIELD_SPECS:
         if field in handled_path_fields:
@@ -8297,14 +8348,14 @@ def _archive_gate_argv(
             args,
             "bag_dir",
             "bagDir",
-            default=str(Path(output_dir) / "bag"),
+            default=str(Path(output_dir) / ARCHIVE_BAG_DIR_DEFAULT),
             allowed_roots=ALLOWED_OUTPUT_ROOTS,
         )
         report_json = _path_arg(
             args,
             "report_json",
             "reportJson",
-            default=str(Path(output_dir) / "bag_build_report.json"),
+            default=str(Path(output_dir) / ARCHIVE_BAG_REPORT_DEFAULT),
             allowed_roots=ALLOWED_OUTPUT_ROOTS,
         )
         source_organization = str(

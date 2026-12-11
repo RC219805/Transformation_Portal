@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { createDeferredConfigTransferApi } from "../portal-src/config-transfer-deferred.js";
-import { createPortalConfigState } from "../portal-src/internal/state.js";
+import { applyArchiveConfigPaths, createPortalConfigState } from "../portal-src/internal/state.js";
 import { createDeferredOutputDirectoryApi } from "../portal-src/output-directory-deferred.js";
 
 const source = readFileSync(new URL("../portal-src/portal.template.js", import.meta.url), "utf8");
@@ -132,7 +132,7 @@ function importHostHarness() {
     sessionStorage: { setItem: (...args) => saves.push(args) },
     window: { setTimeout: cb => { timers.set(++nextTimer, cb); return nextTimer; }, clearTimeout: id => timers.delete(id),
       requestIdleCallback: cb => { idle.set(++nextTimer, cb); return nextTimer; }, cancelIdleCallback: id => idle.delete(id), confirm: () => true },
-    portalInternals: { createPortalConfigState }, CONFIG_PREVIEW_SUPPORTED_PIPELINES: new Set(['lux-depth-v3','archive-gate-a']),
+    portalInternals: { applyArchiveConfigPaths, createPortalConfigState }, CONFIG_PREVIEW_SUPPORTED_PIPELINES: new Set(['lux-depth-v3','archive-gate-a']),
     _transientDraftOwnerKey: () => 'managed-owner', _copyTransientDraftConfig: (value = state.config) => structuredClone(value),
     _isManagedAuthMode: () => true,
     _allocateBuildOutputDirectory: inputDir => { allocations.push(inputDir); state.config.outputDir = ''; },

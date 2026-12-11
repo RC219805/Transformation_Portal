@@ -14,7 +14,7 @@ export {
   createPhotographyV6Config,
   createPortalAuthState,
   createPortalBootstrapState,
-  createPortalConfigState,
+  createPortalConfigState, applyArchiveConfigPaths,
   createPortalHistoryNavigation,
   createPortalLastDiagnosticsState,
   createPortalMetadataState,

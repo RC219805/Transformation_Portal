@@ -325,6 +325,11 @@ const els = {
     rightsManifestField: _domId('rightsManifestField'),
     rightsManifestPath: _domId('rightsManifestPath'),
     rightsManifestStatus: _domId('rightsManifestStatus'),
+    bagBuildOutputFields: _domId('bagBuildOutputFields'),
+    bagDirPath: _domId('bagDirPath'),
+    bagDirStatus: _domId('bagDirStatus'),
+    bagReportPath: _domId('bagReportPath'),
+    bagReportStatus: _domId('bagReportStatus'),
     qualityTier: _domId('qualityTier'),
     depthBackend: _domId('depthBackend'),
     modelKey: _domId('modelKey'),
@@ -1304,6 +1309,11 @@ function _copyTransientDraftConfig(config = state.config) {
     const copied = JSON.parse(JSON.stringify(
         config && typeof config === 'object' ? config : portalInternals.createPortalConfigState()
     ));
+    if (copied.gate) {
+        for (const key of ['bagDir', 'reportJson']) {
+            if (!_textOrFallback(copied.gate[key])) delete copied.gate[key];
+        }
+    }
     return _migrateDeprecatedLuxOutputConfig(copied);
 }
 
@@ -7988,6 +7998,10 @@ function _currentBuildSurfacePathFieldValue(fieldName) {
                 els.rightsManifestPath ? els.rightsManifestPath.value : state.config?.gate?.manifestJsonl,
                 state.config?.gate?.manifestJsonl || ''
             );
+        case 'bag_dir':
+            return _textOrFallback(els.bagDirPath?.value ?? state.config?.gate?.bagDir);
+        case 'report_json':
+            return _textOrFallback(els.bagReportPath?.value ?? state.config?.gate?.reportJson);
         case 'sam2_checkpoint_path':
             return _textOrFallback(
                 els.segmentation.sam2CheckpointPath ? els.segmentation.sam2CheckpointPath.value : state.config?.segmentation?.sam2CheckpointPath,
@@ -8284,6 +8298,17 @@ function _setBuildSurfacePathFieldValue(fieldName, nextValue) {
             state.config.gate.manifestJsonl = value;
             if (els.rightsManifestPath) els.rightsManifestPath.value = value;
             return true;
+        case 'bag_dir':
+        case 'report_json': {
+            const bag = fieldName === 'bag_dir';
+            const key = bag ? 'bagDir' : 'reportJson';
+            const control = bag ? els.bagDirPath : els.bagReportPath;
+            const gate = state.config.gate ||= {};
+            if (value) gate[key] = value;
+            else delete gate[key];
+            if (control) control.value = value;
+            return true;
+        }
         case 'sam2_checkpoint_path':
             state.config.segmentation = state.config.segmentation || {};
             state.config.segmentation.sam2CheckpointPath = value;
@@ -9719,6 +9744,8 @@ function _buildControlForPreviewField(fieldName) {
         output_dir: els.outputDir,
         archive_index: els.archiveIndexPath,
         manifest_jsonl: els.rightsManifestPath,
+        bag_dir: els.bagDirPath,
+        report_json: els.bagReportPath,
         grouping_mode: els.reconstruction.groupingMode,
         reconstruction_iterations: els.reconstruction.iterations,
         cameras_sidecar_path: els.reconstruction.camerasSidecarPath,
@@ -9904,6 +9931,8 @@ function updateUIFromState() {
     if (els.outputDir) els.outputDir.value = c.outputDir;
     if (els.archiveIndexPath) els.archiveIndexPath.value = c.gate.archiveIndex;
     if (els.rightsManifestPath) els.rightsManifestPath.value = c.gate.manifestJsonl;
+    if (els.bagDirPath) els.bagDirPath.value = _textOrFallback(c.gate.bagDir);
+    if (els.bagReportPath) els.bagReportPath.value = _textOrFallback(c.gate.reportJson);
     if (els.qualityTier) els.qualityTier.value = c.qualityTier;
     if (els.depthBackend) els.depthBackend.value = c.depthBackend;
     if (els.modelKey) els.modelKey.value = c.modelKey;
@@ -10042,6 +10071,13 @@ function reconcileBuildSurfaceFromDom() {
         state.config.gate.manifestJsonl = nextManifestJsonl;
         changed = true;
     }
+    for (const [field, key] of [['bag_dir', 'bagDir'], ['report_json', 'reportJson']]) {
+        const value = _currentBuildSurfacePathFieldValue(field);
+        if (value !== _textOrFallback(state.config.gate[key])) {
+            _setBuildSurfacePathFieldValue(field, value);
+            changed = true;
+        }
+    }
 
     if (!changed) return false;
 
@@ -10104,6 +10140,12 @@ function generatePayload() {
                 els.rightsManifestPath ? els.rightsManifestPath.value : c.gate.manifestJsonl,
                 c.gate.manifestJsonl
             );
+        }
+        if (p === 'archive-gate-b') {
+            for (const field of ['bag_dir', 'report_json']) {
+                const value = _currentBuildSurfacePathFieldValue(field);
+                if (value) args[field] = value;
+            }
         }
     }
 
@@ -10477,6 +10519,8 @@ function renderCLI() {
         if (payload.args.manifest_jsonl) {
             cliLines.push(`  --manifest-jsonl ${q(payload.args.manifest_jsonl)}`);
         }
+        if (payload.args.bag_dir) cliLines.push(`  --bag-dir ${q(payload.args.bag_dir)}`);
+        if (payload.args.report_json) cliLines.push(`  --report-json ${q(payload.args.report_json)}`);
     }
 
     const cli = cliLines.map((line, idx) =>
@@ -10708,6 +10752,8 @@ function bindInputs() {
     safeBindInput(els.outputDir, null, 'outputDir');
     safeBindInput(els.archiveIndexPath, 'gate', 'archiveIndex');
     safeBindInput(els.rightsManifestPath, 'gate', 'manifestJsonl');
+    safeBindInput(els.bagDirPath, 'gate', 'bagDir');
+    safeBindInput(els.bagReportPath, 'gate', 'reportJson');
     safeBindText(els.qualityTier, null, 'qualityTier');
     safeBindText(els.depthBackend, null, 'depthBackend');
     safeBindText(els.modelKey, null, 'modelKey');
