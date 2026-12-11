@@ -382,9 +382,11 @@ def test_archive_bagit_build_serializes_concurrent_builds_into_an_existing_direc
     assert validated.returncode == 0, issues
 
 
-def test_archive_bagit_build_rolls_back_if_final_declaration_publication_fails(
+@pytest.mark.parametrize("failure", ["declaration", "external_validation"])
+def test_archive_bagit_build_rolls_back_before_success(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    failure: str,
 ) -> None:
     monkeypatch.syspath_prepend(str(BAGIT_TOOL.parent))
     import archive_bagit
@@ -399,28 +401,62 @@ def test_archive_bagit_build_rolls_back_if_final_declaration_publication_fails(
     bag.mkdir()
     before = bag.stat()
     args = ("build", "--manifest-jsonl", str(manifest), "--archive-root", str(source), "--bag-dir", str(bag))
-    real_rename = Path.rename
+    write_text = archive_bagit.atomic_write_text
 
-    def fail_to_rename_declaration(source_path: Path, target_path: Path) -> Path:
-        if target_path.name == "bagit.txt":
-            assert {entry.name for entry in bag.iterdir()} == {
-                ".tp-bag-build",
-                "data",
-                "bag-info.txt",
-                "manifest-sha256.txt",
-                "tagmanifest-sha256.txt",
-            }
+    before_declaration = {".tp-bag-build", "data", "bag-info.txt", "manifest-sha256.txt", "tagmanifest-sha256.txt"}
+
+    def fail_to_write_declaration(path: Path, content: str) -> None:
+        if path.name == "bagit.txt":
+            assert {entry.name for entry in bag.iterdir()} == before_declaration
             raise OSError("test could not publish bag declaration")
-        return real_rename(source_path, target_path)
+        write_text(path, content)
+
+    def fail_external_validation(path: Path) -> tuple[bool, str]:
+        assert {entry.name for entry in path.iterdir()} == before_declaration | {"bagit.txt"}
+        return False, "test rejected complete bag"
 
     with monkeypatch.context() as scoped:
-        scoped.setattr(archive_bagit.Path, "rename", fail_to_rename_declaration)
-        assert archive_bagit.main(list(args)) == 3
+        if failure == "declaration":
+            scoped.setattr(archive_bagit, "atomic_write_text", fail_to_write_declaration)
+            assert archive_bagit.main(list(args)) == 3
+        else:
+            scoped.setattr(archive_bagit, "_bagit_validate_with_library", fail_external_validation)
+            assert archive_bagit.main([*args, "--validate-with-bagit-python"]) == 3
 
     assert os.path.samestat(before, bag.stat())
     assert list(bag.iterdir()) == []
     retried = _run_bagit(*args)
     assert retried.returncode == 0, retried.stderr
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="requires Darwin ACL inheritance")
+def test_archive_bagit_build_keeps_one_generation_access_rules_for_payload_and_tag_files(tmp_path: Path) -> None:
+    source = tmp_path / "archive"
+    source.mkdir()
+    payload = b"image"
+    (source / "image.tif").write_bytes(payload)
+    manifest = tmp_path / "archive_manifest.jsonl"
+    _write_manifest_jsonl(manifest, [{"relpath": "image.tif", "sha256": _sha256_bytes(payload), "hash_status": "ok"}])
+    bag = tmp_path / "bag"
+    bag.mkdir(mode=0o755)
+    for entry in (
+        "user:nobody deny search,directory_inherit,only_inherit,limit_inherit",
+        "user:nobody deny read,file_inherit,only_inherit,limit_inherit",
+    ):
+        applied = subprocess.run(["/bin/chmod", "+a", entry, str(bag)], capture_output=True, text=True, check=False)
+        if applied.returncode:
+            pytest.skip(f"fixture filesystem refused Darwin ACL: {applied.stderr.strip()}")
+
+    result = _run_bagit("build", "--manifest-jsonl", str(manifest), "--archive-root", str(source), "--bag-dir", str(bag))
+
+    assert result.returncode == 0, result.stderr
+    payload_acl = subprocess.check_output(["/bin/ls", "-lde", str(bag / "data")], text=True)
+    tag_acl = subprocess.check_output(["/bin/ls", "-lde", str(bag / "manifest-sha256.txt")], text=True)
+    assert "inherited deny search" in payload_acl
+    assert "inherited deny read" in tag_acl
+    assert not list(bag.glob(".tp-bag-*"))
+    validated, issues = _validate_bag(bag, tmp_path / "validation.json")
+    assert validated.returncode == 0, issues
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="requires POSIX filename support")
