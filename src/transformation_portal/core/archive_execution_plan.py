@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import PurePath, PurePosixPath
 from types import MappingProxyType
 from typing import Any, Mapping
 
@@ -16,6 +16,13 @@ from transformation_portal.ingest.canonical_json import canonicalize_json
 
 ARCHIVE_CONFIGURATION_SCHEMA = "tp.stage.config.archive.operation.v1"
 BAG_COMPLETE_ARTIFACT_NAME = "bag_complete.zip"
+
+
+def bag_complete_artifact_name(bag_dir: PurePath | None, report_json: PurePath | None) -> str:
+    """Choose a ZIP basename outside both caller-selected output roots."""
+    occupied = {path.parts[0].casefold() for path in (bag_dir, report_json) if path is not None and path.parts}
+    candidates = (BAG_COMPLETE_ARTIFACT_NAME, "bag_complete-1.zip", "bag_complete-2.zip")
+    return next(name for name in candidates if name not in occupied)
 
 
 @dataclass(frozen=True)

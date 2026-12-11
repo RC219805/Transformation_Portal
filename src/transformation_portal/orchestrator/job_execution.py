@@ -35,6 +35,25 @@ _active_bindings: ContextVar[bytes | None] = ContextVar("job_execution_bindings"
 _active_cancellation: ContextVar[asyncio.Event | None] = ContextVar("job_execution_cancellation", default=None)
 
 
+def current_bag_build_output_paths(job_id: str) -> tuple[Path, Path] | None:
+    """Read relative BagIt output paths from the matching admitted attempt."""
+    plan_bytes = _active_plan.get()
+    fence = current_dispatch_fence()
+    if plan_bytes is None or fence is None or fence.locator.job_id != job_id:
+        return None
+
+    from transformation_portal.core.execution_plan import EXECUTION_PLAN_SCHEMA, decode_bounded_json_object
+
+    plan = decode_bounded_json_object(plan_bytes)
+    if plan.get("schema") != EXECUTION_PLAN_SCHEMA or plan.get("planned_backend") != "archive":
+        return None
+    configuration = plan["nodes"][0]["configuration"]
+    if configuration["operation"] != "bag-build":
+        return None
+    parameters = configuration["parameters"]
+    return Path(parameters["bag_dir"]), Path(parameters["report_json"])
+
+
 class ExecutionJob(Protocol):
     """Mutable worker projection; live handles are never persisted."""
 
