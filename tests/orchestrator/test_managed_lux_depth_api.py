@@ -33,6 +33,7 @@ def configured(tmp_path, monkeypatch):
     monkeypatch.setenv("TP_LUX_V6_MANAGED_ENABLED", "0")
     monkeypatch.setenv("TP_ORCHESTRATOR_STATE_BACKEND", "postgres")
     monkeypatch.setenv("TP_ORCHESTRATOR_QUEUE_BACKEND", "redis")
+    monkeypatch.setenv("TP_ORCHESTRATOR_EXECUTION_ROOT", str(tmp_path / "execution"))
     monkeypatch.setenv("TRANSFORMATION_PORTAL_DA3_PYTHON", sys.executable)
     monkeypatch.delenv("TRANSFORMATION_PORTAL_RAW_PYTHON", raising=False)
     monkeypatch.delenv("TP_LUX_V5_CACHE_DIR", raising=False)
@@ -155,6 +156,46 @@ def test_closed_metadata_is_available_through_authenticated_http(configured, mon
     assert client.post("/v1/config-preview", json=configured).status_code == 401
     assert client.post("/v1/jobs", json=configured).status_code == 401
     assert client.post("/v1/config-preview", json=configured, headers=headers).json()["data"]["pipeline"] == "lux-depth"
+
+
+@pytest.mark.parametrize("workspace_mode", ["unconfigured", "public", "symlink_loop"])
+def test_authenticated_readiness_reports_protected_execution_storage(configured, monkeypatch, tmp_path, workspace_mode):
+    monkeypatch.setattr(app, "API_KEY_SECRET", "unified-contract-secret")
+    monkeypatch.setattr(app, "RATE_LIMIT_PER_MINUTE", 0)
+    workspace = tmp_path / "execution"
+    if workspace_mode == "public":
+        workspace.mkdir()
+        workspace.chmod(0o755)
+    elif workspace_mode == "symlink_loop":
+        workspace.symlink_to(workspace)
+    else:
+        monkeypatch.delenv("TP_ORCHESTRATOR_EXECUTION_ROOT")
+
+    client = TestClient(app.app)
+    public = client.get("/v1/readiness")
+    assert public.json()["data"]["pipelines"]["lux-depth"]["status"] == "ready"
+    client.headers["x-api-key"] = "unified-contract-secret"
+    operator = client.get("/v1/readiness")
+    preview_response = client.post("/v1/config-preview", json=configured)
+    assert operator.status_code == preview_response.status_code == 200
+    pipeline = operator.json()["data"]["pipelines"]["lux-depth"]
+    preview = preview_response.json()["data"]
+    assert pipeline["status"] == preview["readiness"]["status"] == "blocked"
+    assert pipeline["missing_prerequisites"] == preview["readiness"]["missing_prerequisites"]
+    assert [issue["reason"] for issue in pipeline["missing_prerequisites"]] == ["execution_storage_unavailable"]
+    assert preview["next_best_action"]["action"] == "resolve_readiness"
+    assert str(workspace) not in operator.text and str(workspace) not in preview_response.text
+
+    if workspace.is_symlink():
+        workspace.unlink()
+    elif workspace.exists():
+        workspace.chmod(0o700)
+    monkeypatch.setenv("TP_ORCHESTRATOR_EXECUTION_ROOT", str(workspace))
+    repaired = client.post("/v1/config-preview", json=configured).json()["data"]
+    assert repaired["readiness"]["status"] == "ready"
+    assert repaired["next_best_action"]["action"] == "dispatch_ready"
+    assert workspace.exists() == (workspace_mode == "public")
+    assert not Path(configured["args"]["output_dir"]).exists()
 
 
 def test_unified_cannot_enter_raw_command_builder(configured):

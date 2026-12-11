@@ -15,6 +15,7 @@ from typing import Any, Mapping
 from transformation_portal.ingest.canonical_json import canonicalize_json
 
 ARCHIVE_CONFIGURATION_SCHEMA = "tp.stage.config.archive.operation.v1"
+BAG_COMPLETE_ARTIFACT_NAME = "bag_complete.zip"
 
 
 @dataclass(frozen=True)

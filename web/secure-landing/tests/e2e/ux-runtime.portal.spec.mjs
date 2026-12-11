@@ -5034,9 +5034,11 @@ test("@portal-browser real photographic API preserves native identity through sa
   await expect(page.locator('[data-ui="photographic-review-status"]')).toContainText("Lighting reference saved");
   await page.locator('[data-ui="photographic-decision-note"]').fill("Synthetic browser acceptance: native geometry and source identity inspected.");
   await page.locator('[data-ui="photographic-decision-approved"]').click();
-  await expect(page.locator('[data-ui="photographic-decision-status"]')).toContainText(`Approved · exact SHA-256 ${final.sha256}`);
+  const decisionStatus = page.locator('[data-ui="photographic-decision-status"]');
+  const approval = new RegExp(`^Approved · api_key_operator · .+ · exact SHA-256 ${final.sha256}$`);
+  await expect(decisionStatus).toHaveText(approval);
   await page.reload();
-  await expect(page.locator('[data-ui="photographic-decision-status"]')).toContainText(`Approved · exact SHA-256 ${final.sha256}`);
+  await expect(decisionStatus).toHaveText(approval);
   const beforeRevision = await getState();
   expect(beforeRevision.groups[0].reference_sha256).toBe(final.source_identity_sha256 || final.sha256);
   await page.locator('[data-ui="photographic-revision-exposure"]').fill("-0.1");

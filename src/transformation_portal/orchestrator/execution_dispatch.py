@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+import zipfile
 from contextlib import suppress
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -23,6 +24,7 @@ from typing import Any, Mapping, Sequence
 from transformation_portal.core.archive_execution_plan import (
     ARCHIVE_CONFIGURATION_SCHEMA,
     ARCHIVE_OPERATIONS,
+    BAG_COMPLETE_ARTIFACT_NAME,
     archive_configuration_fingerprint,
     validate_archive_configuration,
 )
@@ -66,6 +68,8 @@ _ARCHIVE_RUNNER = _REPO_ROOT / "tools" / "archive_governance.py"
 _LUX_MODULE = "transformation_portal.lux_depth_v3"
 _CHUNK_BYTES = 1024 * 1024
 _MAX_ARCHIVE_INPUT_BYTES = 1024**4
+_MAX_BAG_EXPORT_FILES = 4096
+_MAX_EXPORT_DEPTH = 64
 
 
 def _canonical_plan(data: bytes) -> CanonicalExecutionPlan:
@@ -356,25 +360,100 @@ def _archive_command(plan: CanonicalExecutionPlan, output_root: Path, snapshot_r
     return command
 
 
-def _export_execution_outputs(source_root: Path, output_descriptor: int) -> None:
+def _prepare_bag_delivery(output_root: Path, bag_root: Path) -> int:
+    """Preserve a complete BagIt download when individual artifacts will be truncated."""
+    file_limit = max(MAX_GENERATION_FILES, _MAX_BAG_EXPORT_FILES)
+    directories = [(output_root, 0)]
+    files: dict[Path, os.stat_result] = {}
+    entry_count = 0
+    total = 0
+    while directories:
+        directory, depth = directories.pop()
+        if depth > _MAX_EXPORT_DEPTH:
+            raise ExecutionPlanError("Execution output nesting exceeds publication bounds")
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                entry_count += 1
+                if entry_count > file_limit * 16:
+                    raise ExecutionPlanError("Execution output directory count exceeds publication bounds")
+                metadata = entry.stat(follow_symlinks=False)
+                path = Path(entry.path)
+                if stat.S_ISDIR(metadata.st_mode):
+                    directories.append((path, depth + 1))
+                    continue
+                if len(files) >= file_limit or not stat.S_ISREG(metadata.st_mode):
+                    raise ExecutionPlanError("Execution outputs must be bounded regular files")
+                total += metadata.st_size
+                if metadata.st_size > MAX_GENERATION_FILE_BYTES or total > MAX_GENERATION_BYTES:
+                    raise ExecutionPlanError("Execution output exceeds publication bounds")
+                files[path] = metadata
+
+    if len(files) <= MAX_GENERATION_FILES:
+        return MAX_GENERATION_FILES
+
+    members = {f"bag/{path.relative_to(bag_root).as_posix()}": path for path in files if path.is_relative_to(bag_root)}
+    if not members or any("\\" in name or ":" in name for name in members):
+        raise ExecutionPlanError("Complete BagIt ZIP requires a regular bag with portable member paths")
+    # A stored ZIP writes each name twice. Allow fixed local/central ZIP64
+    # headers per member and the ZIP64 end records before writing any bytes.
+    zip_bound = 128 + sum(files[path].st_size + 128 + 2 * len(name.encode("utf-8")) for name, path in members.items())
+    if zip_bound > MAX_GENERATION_FILE_BYTES or total + zip_bound > MAX_GENERATION_BYTES:
+        raise ExecutionPlanError("Complete BagIt ZIP exceeds publication bounds")
+
+    package = output_root / BAG_COMPLETE_ARTIFACT_NAME
+    with package.open("xb") as raw, zipfile.ZipFile(raw, "w") as bundle:
+        for name, path in sorted(members.items()):
+            expected = files[path]
+            with os.fdopen(open_source_file(path), "rb") as source:
+                before = os.fstat(source.fileno())
+                if (before.st_dev, before.st_ino, before.st_mode, before.st_size) != (
+                    expected.st_dev,
+                    expected.st_ino,
+                    expected.st_mode,
+                    expected.st_size,
+                ):
+                    raise ExecutionPlanError("BagIt member changed before packaging")
+                member = zipfile.ZipInfo(name)
+                member.create_system = 3
+                member.external_attr = (stat.S_IFREG | 0o644) << 16
+                copied = 0
+                with bundle.open(member, "w", force_zip64=True) as target:
+                    while chunk := source.read(_CHUNK_BYTES):
+                        copied += len(chunk)
+                        if copied > before.st_size:
+                            raise ExecutionPlanError("BagIt member changed during packaging")
+                        target.write(chunk)
+                after = os.fstat(source.fileno())
+                if copied != before.st_size or (before.st_mtime_ns, before.st_ctime_ns) != (
+                    after.st_mtime_ns,
+                    after.st_ctime_ns,
+                ):
+                    raise ExecutionPlanError("BagIt member changed during packaging")
+    # The extra file is the complete package. Review and generation publication
+    # still select at most MAX_GENERATION_FILES from the exported attempt.
+    return file_limit + 1
+
+
+def _export_execution_outputs(source_root: Path, output_descriptor: int, *, max_files: int | None = None) -> None:
     """Copy bounded regular outputs into the pinned destination atomically.
 
     Native tools may resolve their output paths internally, so they operate
     exclusively in a server-owned private directory. Only this exporter touches
     the mutable requested namespace, with every write relative to pinned fds.
     """
+    file_limit = MAX_GENERATION_FILES if max_files is None else max_files
     total = 0
     file_count = 0
     entry_count = 0
 
     def export(source_dir: Path, destination: int, depth: int = 0) -> None:
         nonlocal total, file_count, entry_count
-        if depth > 64:
+        if depth > _MAX_EXPORT_DEPTH:
             raise ExecutionPlanError("Execution output nesting exceeds publication bounds")
         with os.scandir(source_dir) as entries:
             for entry in entries:
                 entry_count += 1
-                if entry_count > MAX_GENERATION_FILES * 16:
+                if entry_count > file_limit * 16:
                     raise ExecutionPlanError("Execution output directory count exceeds publication bounds")
                 metadata = entry.stat(follow_symlinks=False)
                 if stat.S_ISDIR(metadata.st_mode):
@@ -387,7 +466,7 @@ def _export_execution_outputs(source_root: Path, output_descriptor: int) -> None
                         os.close(child)
                     continue
                 file_count += 1
-                if file_count > MAX_GENERATION_FILES or not stat.S_ISREG(metadata.st_mode):
+                if file_count > file_limit or not stat.S_ISREG(metadata.st_mode):
                     raise ExecutionPlanError("Execution outputs must be bounded regular files")
                 temporary = ".tp-export-" + uuid.uuid4().hex
                 try:
@@ -450,6 +529,7 @@ def execute_dispatch_plan(
     validate_execution_workspace(workspace, root)
     try:
         execution_root = workspace / "outputs"
+        export_file_limit = None
         if isinstance(plan, ExecutionPlanV5):
             from transformation_portal.lux_depth.lifecycle import run as run_managed_v6
             from transformation_portal.orchestrator.artifact_store.generation import GenerationPublicationLimits
@@ -478,6 +558,10 @@ def execute_dispatch_plan(
             output_descriptor = _pin_output_directory(root)
             execution_root.mkdir()
             return_code = subprocess.run(command, check=False).returncode
+            configuration = plan.nodes[0].configuration
+            if return_code == 0 and configuration["operation"] == "bag-build":
+                bag_root = execution_root / configuration["parameters"]["bag_dir"]
+                export_file_limit = _prepare_bag_delivery(execution_root, bag_root)
         else:
             from transformation_portal.lux_depth_v3.execution_lifecycle import consume_lux_execution_plan
             from transformation_portal.lux_depth_v3.orchestrator import EnhanceOrchestrator
@@ -498,7 +582,7 @@ def execute_dispatch_plan(
                 raise ExecutionPlanError("Admitted output directory changed during execution")
         finally:
             os.close(current)
-        _export_execution_outputs(execution_root, output_descriptor)
+        _export_execution_outputs(execution_root, output_descriptor, max_files=export_file_limit)
         return return_code
     finally:
         if output_descriptor is not None:

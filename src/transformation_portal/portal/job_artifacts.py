@@ -19,6 +19,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 from urllib.parse import quote
 
+from transformation_portal.core.archive_execution_plan import BAG_COMPLETE_ARTIFACT_NAME
 from transformation_portal.lux_depth_v3.run_card_contract import infer_run_card_version
 from transformation_portal.portal.path_security import _resolve_untrusted_request_path
 from transformation_portal.stage_graph.registry import StageRegistryIdentifier
@@ -980,8 +981,8 @@ def _index_job_artifacts(
             }
             return JobArtifactIndexResult(items=items, artifact_lookup=artifact_lookup, artifacts=artifacts)
 
-    selected: List[tuple[tuple[bool, str, str], str, Path]] = []
-    selected_keys: List[tuple[bool, str, str]] = []
+    selected: List[tuple[tuple[int, str, str], str, Path]] = []
+    selected_keys: List[tuple[int, str, str]] = []
     preferred_paths = preferred_bag_paths or set()
     total_files = 0
     for path in _iter_job_artifact_files(output_dir):
@@ -1001,7 +1002,10 @@ def _index_job_artifacts(
         except ValueError:
             relative_path = path.name
 
-        key = (relative_path not in preferred_paths, relative_path.casefold(), relative_path)
+        priority = 0 if preferred_bag_paths is not None and relative_path == BAG_COMPLETE_ARTIFACT_NAME else 1
+        if priority and relative_path not in preferred_paths:
+            priority = 2
+        key = (priority, relative_path.casefold(), relative_path)
 
         if len(selected) < max_indexed_artifacts:
             insert_at = bisect_left(selected_keys, key)
