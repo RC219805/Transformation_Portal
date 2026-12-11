@@ -15408,7 +15408,7 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "50cdad7a9c9b7587dfe71dfdab2269509b1e8a12",
+      "source_commit": "e3f6b9a2440d9398fba873cfab988f9484fbce5f",
       "content_sha256": "955a8ef147ecdf80c7c81b21f9a236ae1a10b63c1a8584b7c1e40147cfe98d03",
       "source_sha256": {
         "app.py": "cb19f061259f621044b07740c855a01ceca39263051511aadecef40c4c7b2a30",
@@ -15489,7 +15489,7 @@
         "web/secure-landing/portal-src/photographic-revision-editor.js": "849c93d5cb5fae87ef1d6fc6910784119e0ad08ef2f8fb3c60f1569aad6a6c85",
         "public/portal-assets/portal-photographic-editor.js": "21bba7bbc19553e9c669715a05627d7b90dc0ee3d04ad3e56c8d11b5369d45a9",
         "src/transformation_portal/portal/asset_bundle.py": "e05964089a6c02ee496a42b26e8f01cc800b4c8fd63d043dafa30bd0df255c92",
-        "tests/test_app_orchestrator_runtime.py": "9da5d80b01e8728e4ac23a650a1245b93efd32e046aa60de95cb9da1337c3c83",
+        "tests/test_app_orchestrator_runtime.py": "530434a8109ecb355d7a77b4b65bef2bf8478c15033691473c0c1169ede96e98",
         "src/transformation_portal/photographic_delivery/qualification.py": "5e14d518553fcb6f4683c3b0987b3a6e4bc929a1ee754e95d74345f584cd67d2",
         "tests/test_native_materials_qualification.py": "c046c848714d7045786529bbfb70e15c57de87a973d836dd743de0f18d5b50aa",
         "src/transformation_portal/photographic_delivery/native_resource_inputs.py": "c3f54ee98615c6741c33e52ea8ecf1b3a34f21d942a76c850f7d16712a9c484d",
