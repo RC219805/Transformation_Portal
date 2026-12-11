@@ -150,9 +150,11 @@ def test_managed_bag_build_delivers_a_complete_bag_across_the_review_cap(tmp_pat
     inputs = Path(args["input_dir"])
     requested = Path(args["output_dir"])
     args.update(bag_dir=str(requested / "custom" / "package"), validate_with_bagit_python=False)
+    nested_path = "photos/asset:000.txt"
+    (inputs / nested_path).parent.mkdir()
     rows = []
     for index in range(payload_count):
-        relative = f"asset-{index:03}.txt"
+        relative = nested_path if index == 0 else f"asset-{index:03}.txt"
         content = f"archive payload {index}\n".encode()
         (inputs / relative).write_bytes(content)
         rows.append({"relpath": relative, "hash_status": "ok", "sha256": hashlib.sha256(content).hexdigest()})
@@ -167,7 +169,9 @@ def test_managed_bag_build_delivers_a_complete_bag_across_the_review_cap(tmp_pat
     assert execute_dispatch_plan(plan, output_root=attempt) == 0
     indexed = _index_job_artifacts(job_id="job_bag", output_dir=attempt, job_request=request, max_indexed_artifacts=200)
     package = attempt / BAG_COMPLETE_ARTIFACT_NAME
-    assert len(list((attempt / "custom" / "package" / "data").iterdir())) == payload_count
+    data_dir = attempt / "custom" / "package" / "data"
+    assert sum(path.is_file() for path in data_dir.rglob("*")) == payload_count
+    assert (data_dir / nested_path).read_bytes() == (inputs / nested_path).read_bytes()
     if payload_count == 3:
         assert not package.exists()
         assert indexed.artifacts["indexed_count"] == 8
@@ -183,6 +187,7 @@ def test_managed_bag_build_delivers_a_complete_bag_across_the_review_cap(tmp_pat
     with zipfile.ZipFile(package) as archive:
         assert archive.namelist() == sorted(archive.namelist())
         assert len(archive.namelist()) == payload_count + 4
+        assert archive.read(f"bag/data/{nested_path}") == (inputs / nested_path).read_bytes()
         archive.extractall(extracted)
     validation = subprocess.run(
         [

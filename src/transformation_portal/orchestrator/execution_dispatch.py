@@ -391,8 +391,9 @@ def _prepare_bag_delivery(output_root: Path, bag_root: Path) -> int:
     if len(files) <= MAX_GENERATION_FILES:
         return MAX_GENERATION_FILES
 
+    # The fixed bag/ prefix makes every member a relative archive path.
     members = {f"bag/{path.relative_to(bag_root).as_posix()}": path for path in files if path.is_relative_to(bag_root)}
-    if not members or any("\\" in name or ":" in name for name in members):
+    if not members or any("\\" in name for name in members):
         raise ExecutionPlanError("Complete BagIt ZIP requires a regular bag with portable member paths")
     # A stored ZIP writes each name twice. Allow fixed local/central ZIP64
     # headers per member and the ZIP64 end records before writing any bytes.
