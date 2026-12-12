@@ -151,7 +151,7 @@ Only these files should remain in the repository root:
 - **Dependency management**: `requirements.txt`, `requirements-dev.txt`, `requirements-ci.txt`, `requirements-lint.txt`
 - **Testing and linting configuration**: `pyproject.toml`, `.pylintrc`, `mypy.ini`
 - **Docker and local environment templates**: `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.env.example`
-- **Git and security metadata**: `.gitignore`, `.gitattributes`, `.gitmodules`, `.git-blame-ignore-revs`, `.gitleaks.toml`, `.pre-commit-config.yaml`
+- **Git and security metadata**: `.gitignore`, `.gitattributes`, `.gitmodules`, `.git-blame-ignore-revs`, `.gitleaks.toml`, `.gitleaksignore`, `.pre-commit-config.yaml`
 - **Governance metadata**: `.architect_directive_status.yml`, `AGENTS.md`, `CLAUDE.md`
 - **Runtime entrypoints**: `app.py`, `portal.html`
 - **Organization system**: `.auto-organize.sh`
@@ -161,7 +161,7 @@ Current allowed root files are:
 `AGENTS.md`, `CLAUDE.md`, `Makefile`, `package.json`, `package-lock.json`, `.nvmrc`,
 `pyproject.toml`, `requirements.txt`, `requirements-dev.txt`,
 `requirements-ci.txt`, `requirements-lint.txt`, `.pylintrc`, `mypy.ini`,
-`Dockerfile`, `docker-compose.yml`, `.gitignore`, `.gitleaks.toml`,
+`Dockerfile`, `docker-compose.yml`, `.gitignore`, `.gitleaks.toml`, `.gitleaksignore`,
 `.dockerignore`, `.gitattributes`, `.gitmodules`, `.git-blame-ignore-revs`,
 `.pre-commit-config.yaml`, `wrangler.jsonc`, `.auto-organize.sh`,
 `.architect_directive_status.yml`, `.env.example`, `app.py`, and

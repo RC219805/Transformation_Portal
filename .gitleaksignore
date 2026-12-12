@@ -1,0 +1,10 @@
+# Historical false positives from Build run 48941424502.
+# Synthetic inputs to a log-redaction test.
+c31e8e3fee9f9b8159c8be85e0073acccfc0771c:tests/test_portal_backend_hardening.py:generic-api-key:295
+c31e8e3fee9f9b8159c8be85e0073acccfc0771c:tests/test_portal_backend_hardening.py:generic-api-key:296
+# Python keyword assignment for a computed image statistic.
+e9740a412e2a60471e7d9611cc79b256915b41e0:src/transformation_portal/core/storage/autotune_helpers.py:generic-api-key:79
+# Numeric setting name in a troubleshooting guide.
+31031fc63ca1712764ede96748853289c9fc16b0:lux_depth_v2/MATERIALS_V2_V3_GUIDE.md:generic-api-key:252
+# Placeholder header in a localhost curl example.
+a3aeecbf3cc43e60a75a9d028f31922ea228a2ad:docs/PHASE2_DEPLOYMENT_GUIDE.md:curl-auth-header:176

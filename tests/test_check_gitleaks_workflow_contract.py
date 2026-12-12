@@ -114,6 +114,30 @@ def test_repo_gitleaks_workflow_contract_passes() -> None:
     assert errors == []
 
 
+def test_repo_historical_gitleaks_fingerprints_pass() -> None:
+    assert gitleaks_contract.validate_historical_fingerprints((PROJECT_ROOT / ".gitleaksignore").read_bytes()) == []
+
+
+@pytest.mark.parametrize("include_commit", [True, False], ids=["unreviewed-commit", "commitless"])
+def test_unreviewed_gitleaks_fingerprints_are_rejected(include_commit: bool) -> None:
+    ignore_bytes = (PROJECT_ROOT / ".gitleaksignore").read_bytes()
+    commit = b"1" * 40 + b":" if include_commit else b""
+    extra_fingerprint = commit + b"tests/test_portal_backend_hardening.py:generic-api-key:295\n"
+    assert gitleaks_contract.validate_historical_fingerprints(ignore_bytes + extra_fingerprint)
+
+
+@pytest.mark.parametrize("separator", [b"\r", "\u2028".encode("utf-8")], ids=["bare-cr", "unicode"])
+def test_gitleaks_fingerprints_require_scanner_line_separators(separator: bytes) -> None:
+    ignore_bytes = (PROJECT_ROOT / ".gitleaksignore").read_bytes()
+    assert gitleaks_contract.validate_historical_fingerprints(ignore_bytes.replace(b"\n", separator))
+
+
+def test_gitleaks_fingerprints_reject_overlong_comments() -> None:
+    ignore_bytes = (PROJECT_ROOT / ".gitleaksignore").read_bytes()
+    overlong_comment = b"#" * (64 * 1024)
+    assert gitleaks_contract.validate_historical_fingerprints(overlong_comment + b"\n" + ignore_bytes)
+
+
 def test_missing_ci_config_reference_is_reported() -> None:
     errors = gitleaks_contract.validate_gitleaks_contract(
         config_text=valid_config_text(),
