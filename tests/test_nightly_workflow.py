@@ -411,12 +411,20 @@ def test_audit_evidence_is_always_retained_and_all_failed_suites_notify() -> Non
 def test_stress_step_retains_evidence_and_preserves_failure(tmp_path: Path, pytest_exit: int, output: str) -> None:
     steps = {step.get("name"): step for step in _workflow()["jobs"]["stress-tests"]["steps"]}
     pytest_stub = tmp_path / "pytest"
-    pytest_stub.write_text(f"#!/bin/bash\nprintf '%s' '{output}'\nexit {pytest_exit}\n", encoding="utf-8")
+    pytest_stub.write_text(
+        f"""#!/bin/bash
+printf '%s\\n' "$@" > pytest.args
+printf '%s' '{output}'
+exit {pytest_exit}
+""",
+        encoding="utf-8",
+    )
     pytest_stub.chmod(0o755)
     log_file = tmp_path / "nightly-stress.log"
     env = {**os.environ, "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"], "STRESS_LOG": str(log_file)}
     result = _shell(steps["Run stress tests"]["run"], env, tmp_path)
     assert result.returncode == (pytest_exit or int(not output))
+    assert "-rs" in (tmp_path / "pytest.args").read_text(encoding="utf-8").splitlines()
     assert log_file.read_text(encoding="utf-8") == output
     upload = steps["Upload stress test logs"]
     assert upload["if"] == "always()"

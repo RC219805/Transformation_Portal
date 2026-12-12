@@ -54,7 +54,7 @@ jobs:
       - name: Run stress tests
         run: |
           set -euo pipefail
-          pytest -v tests/ \
+          pytest -v -rs tests/ \
             -m "stress" \
             --timeout=300 \
             --maxfail=5 \
