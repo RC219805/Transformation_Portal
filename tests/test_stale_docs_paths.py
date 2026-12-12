@@ -126,6 +126,27 @@ def test_checker_fails_for_changed_file_with_dot_slash_root_doc_reference(
     _assert_stale_reference_detected(repo_root, f"./{MISSING_ROOT_DOC}")
 
 
+@pytest.mark.parametrize(
+    ("line_prefix", "exit_code"),
+    [("a" * 40 + ":", 0), ("", 1), ("# See ", 1)],
+    ids=["commit-fingerprint", "commitless-fingerprint", "comment"],
+)
+def test_gitleaks_ignore_allows_only_commit_bound_historical_paths(tmp_path: Path, line_prefix: str, exit_code: int) -> None:
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+    _init_repo(repo_root)
+    _copy_repo_script(repo_root)
+    ignore_path = ".gitleaksignore"
+    _write(repo_root / ignore_path, f"{line_prefix}{MISSING_ROOT_DOC}:curl-auth-header:1\n")
+    _track(repo_root, ignore_path, "scripts/governance/check_stale_docs_paths.py")
+
+    result = _run_checker(repo_root)
+
+    assert result.returncode == exit_code, result.stdout + result.stderr
+    if exit_code:
+        assert f"{ignore_path}: references missing {MISSING_ROOT_DOC}" in result.stdout
+
+
 def test_checker_fails_for_changed_file_with_dot_dot_slash_root_doc_reference(
     tmp_path: Path,
 ) -> None:

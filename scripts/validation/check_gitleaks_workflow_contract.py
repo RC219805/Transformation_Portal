@@ -10,6 +10,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = REPO_ROOT / ".gitleaks.toml"
+FINGERPRINTS_PATH = REPO_ROOT / ".gitleaksignore"
 CI_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 FIREWALL_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "ci-quality-firewall.yml"
 
@@ -52,6 +53,8 @@ EXPECTED_SEED_FIXTURE_PATH_REGEX = r"^web/secure-landing/tests/seed-frontdoor-us
 EXPECTED_SEED_FIXTURE_PATTERN_SHA256 = "430aefe2b580ad7869d2f6068e56ed92c8667c0d1f2031c7c22576284e870132"
 EXPECTED_CI_SNIPPET = "GITLEAKS_CONFIG: .gitleaks.toml"
 EXPECTED_FIREWALL_SNIPPET = "detect --config .gitleaks.toml --source . --verbose --no-git --exit-code 1"
+# SHA-256 of the five reviewed entries, sorted and separated by LF.
+EXPECTED_HISTORICAL_FINGERPRINTS_SHA256 = "c43b583c7c4155f35378e50f3df758eb6b1c553a7ac46ca74ee6f2dce51126e5"
 
 
 def validate_gitleaks_contract(
@@ -85,6 +88,20 @@ def _matches_seed_fixture_pattern(patterns: object) -> bool:
         and isinstance(patterns[0], str)
         and hashlib.sha256(patterns[0].encode("utf-8")).hexdigest() == EXPECTED_SEED_FIXTURE_PATTERN_SHA256
     )
+
+
+def validate_historical_fingerprints(ignore_bytes: bytes) -> list[str]:
+    """Require the reviewed commit-bound exceptions and reject broader ignores."""
+    lines = ignore_bytes.split(b"\n")
+    # Gitleaks uses Go's line scanner, which stops at a 64 KiB token.
+    if any(len(line) >= 64 * 1024 for line in lines):
+        return [".gitleaksignore contains a line too long for the Gitleaks scanner"]
+
+    stripped = (line.strip(b" \t\r") for line in lines)
+    entries = sorted(line for line in stripped if line and not line.startswith(b"#"))
+    if hashlib.sha256(b"\n".join(entries)).hexdigest() != EXPECTED_HISTORICAL_FINGERPRINTS_SHA256:
+        return [".gitleaksignore must contain exactly the reviewed historical false-positive fingerprints"]
+    return []
 
 
 def _validate_config(config: dict[str, object]) -> list[str]:
@@ -208,7 +225,8 @@ def _validate_config(config: dict[str, object]) -> list[str]:
 
 
 def main() -> int:
-    missing_paths = [path for path in (CONFIG_PATH, CI_WORKFLOW_PATH, FIREWALL_WORKFLOW_PATH) if not path.is_file()]
+    contract_paths = (CONFIG_PATH, FINGERPRINTS_PATH, CI_WORKFLOW_PATH, FIREWALL_WORKFLOW_PATH)
+    missing_paths = [path for path in contract_paths if not path.is_file()]
     if missing_paths:
         print("ERROR: gitleaks workflow contract files are missing:", file=sys.stderr)
         for path in missing_paths:
@@ -220,6 +238,7 @@ def main() -> int:
         ci_workflow_text=CI_WORKFLOW_PATH.read_text(encoding="utf-8"),
         firewall_workflow_text=FIREWALL_WORKFLOW_PATH.read_text(encoding="utf-8"),
     )
+    errors.extend(validate_historical_fingerprints(FINGERPRINTS_PATH.read_bytes()))
     if errors:
         print("ERROR: gitleaks workflow contract validation failed:", file=sys.stderr)
         for error in errors:
