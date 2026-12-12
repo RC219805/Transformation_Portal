@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createDeferredConfigTransferApi, MAX_CONFIG_IMPORT_BYTES } from '../portal-src/config-transfer-deferred.js';
-import { createPortalConfigState } from '../portal-src/internal/state.js';
+import { applyArchiveConfigPaths, createPortalConfigState } from '../portal-src/internal/state.js';
 
 const resolverNames = ['Da3ModelKey', 'DepthBackend', 'GroupingMode', 'QualityTier', 'RunCardVersion', 'Sam2ModelSize', 'SegmentationBackend', 'VlmCaptioningProxyFormat'];
 const source = readFileSync(new URL('../portal-src/portal.template.js', import.meta.url), 'utf8');
@@ -17,7 +17,7 @@ function fixture(options = {}) {
   const state = { pipeline: 'lux-depth-v3', config: createPortalConfigState() };
   let owner = 'managed:alice', generation = 0;
   const notices = [], commits = [];
-  const host = { state, portalInternals: {}, supportedPipelines: new Set(['lux-depth-v3', 'archive-gate-a']),
+  const host = { state, portalInternals: { applyArchiveConfigPaths }, supportedPipelines: new Set(['lux-depth-v3', 'archive-gate-a', 'archive-gate-b']),
     configTemplate: createPortalConfigState,
     snapshot: () => JSON.stringify([owner, generation, state]),
     migrate: () => {}, notify: (...args) => notices.push(args),
@@ -70,6 +70,25 @@ test('current export and unversioned legacy arguments commit a detached candidat
     assert.equal(h.state.config.flags.overwrite, false);
     assert.notEqual(original.inputDir, '/authorized/input');
   }
+});
+
+test('Gate B import restores custom output selectors and clears omitted overrides', async () => {
+  const h = fixture();
+  const gateB = { ...payload, pipeline: 'archive-gate-b' };
+  const args = { ...gateB.args, bag_dir: ' /authorized/output/bag ', report_json: ' /authorized/output/report.json ' };
+  assert.equal(await h.api.importFile(file({ ...gateB, args })), true);
+  assert.equal(h.state.config.gate.bagDir, args.bag_dir.trim());
+  assert.equal(h.state.config.gate.reportJson, args.report_json.trim());
+
+  assert.equal(await h.api.importFile(file(payload)), true);
+  assert.equal(h.state.config.gate.reportJson, args.report_json.trim());
+  const before = structuredClone(h.state);
+  assert.equal(await h.api.importFile(file({ ...gateB, args: { ...args, report_json: [] } })), false);
+  assert.deepEqual(h.state, before);
+
+  assert.equal(await h.api.importFile(file(gateB)), true);
+  assert.equal('bagDir' in h.state.config.gate, false);
+  assert.equal('reportJson' in h.state.config.gate, false);
 });
 
 test('raw text imports preserve existing whitespace semantics', async () => {

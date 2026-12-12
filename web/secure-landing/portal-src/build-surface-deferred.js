@@ -142,8 +142,7 @@ export function createDeferredBuildSurfaceApi(host) {
         if (field.step !== undefined && field.step !== null) input.step = String(field.step);
     }
 
-    function _buildFieldStatusCopy(fieldName, payload = null) {
-        const currentPayload = payload || generatePayload();
+    function _buildFieldStatusCopy(fieldName, currentPayload) {
         if (fieldName === 'input_dir') {
             return currentPayload.pipeline === 'archive-gate-a'
                 ? 'Choose the archive root that fixity-scan should inspect.'
@@ -245,12 +244,16 @@ export function createDeferredBuildSurfaceApi(host) {
             const el = els.pathGuidance?.[key];
             if (el && el.textContent !== text) el.textContent = text;
         }
-        _renderIssueStatus(
-            els.inputDirStatus,
-            _buildFieldStatusCopy('input_dir', currentPayload),
-            _previewIssueForField('input_dir', currentPayload),
-            els.inputDir
-        );
+        for (const [field, status, control] of [
+            ['input_dir', els.inputDirStatus, els.inputDir],
+            ['archive_index', els.archiveIndexStatus, els.archiveIndexPath],
+            ['manifest_jsonl', els.rightsManifestStatus, els.rightsManifestPath],
+            ['bag_dir', els.bagDirStatus, els.bagDirPath],
+            ['report_json', els.bagReportStatus, els.bagReportPath],
+        ]) {
+            _renderIssueStatus(status, _buildFieldStatusCopy(field, currentPayload),
+                _previewIssueForField(field, currentPayload), control);
+        }
         const outputIssue = _buildOutputDirectoryIssue?.(currentPayload);
         _renderIssueStatus(
             els.outputDirStatus,
@@ -258,18 +261,6 @@ export function createDeferredBuildSurfaceApi(host) {
             outputIssue ? { tone: outputIssue.tone === 'info' ? 'info' : 'error', detail: { message: outputIssue.detail } }
                 : _previewIssueForField('output_dir', currentPayload),
             els.outputDir
-        );
-        _renderIssueStatus(
-            els.archiveIndexStatus,
-            _buildFieldStatusCopy('archive_index', currentPayload),
-            _previewIssueForField('archive_index', currentPayload),
-            els.archiveIndexPath
-        );
-        _renderIssueStatus(
-            els.rightsManifestStatus,
-            _buildFieldStatusCopy('manifest_jsonl', currentPayload),
-            _previewIssueForField('manifest_jsonl', currentPayload),
-            els.rightsManifestPath
         );
     }
 
@@ -312,6 +303,7 @@ export function createDeferredBuildSurfaceApi(host) {
         if (els.rightsManifestField) {
             els.rightsManifestField.classList.toggle('hidden', !(pipelineName === 'archive-gate-b' || pipelineName === 'archive-gate-c'));
         }
+        els.bagBuildOutputFields?.classList.toggle('hidden', pipelineName !== 'archive-gate-b');
         _setInputRequired(els.archiveIndexPath, pipelineName === 'archive-gate-a');
         _setInputRequired(els.rightsManifestPath, pipelineName === 'archive-gate-b' || pipelineName === 'archive-gate-c');
     }
