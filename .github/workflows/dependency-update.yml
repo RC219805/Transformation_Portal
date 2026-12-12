@@ -1,12 +1,14 @@
-# .github/workflows/dependency-update.yml
-# Phase 2: Automated Dependency Management
 name: Dependency Updates
 
 on:
   schedule:
-    # Run weekly on Mondays at 9 AM UTC
     - cron: '0 9 * * 1'
-  workflow_dispatch:  # Manual trigger
+  workflow_dispatch:
+    inputs:
+      audit_only:
+        description: Generate and audit locks without creating or updating a pull request
+        type: boolean
+        default: false
 
 # Both triggers publish to the same branch; serialize the full update transaction.
 concurrency:
@@ -37,7 +39,6 @@ jobs:
         run: |
           "${{ steps.setup-python.outputs.python-path }}" -I -m pip --isolated install --upgrade "pip==26.2.2"
           "${{ steps.setup-python.outputs.python-path }}" -I -m pip --isolated install "pip-tools==7.6.1" "click==8.4.2"
-          # Install pip-audit from governed security lockfile
           "${{ steps.setup-python.outputs.python-path }}" -I -m pip --isolated install -r requirements/security.txt
 
       - name: Preflight dependency update targets
@@ -49,25 +50,20 @@ jobs:
           "${{ steps.setup-python.outputs.python-path }}" -I scripts/validation/check_lock_ownership.py \
             --context ubuntu-x64-generic
 
-      # Free up disk space before dependency generation and auditing.
       - name: Free disk space
         shell: /usr/bin/env -u BASH_ENV -u ENV /bin/bash --noprofile --norc -p -e -o pipefail {0}
         run: |
           echo "Disk space before cleanup:"
           df -h
 
-          # Remove large unnecessary tools and libraries
           sudo rm -rf /usr/share/dotnet || true
           sudo rm -rf /opt/ghc || true
           sudo rm -rf /usr/local/lib/android || true
           sudo rm -rf /opt/hostedtoolcache/CodeQL || true
           sudo rm -rf /usr/local/share/boost || true
 
-          # Clean Docker
           sudo docker image prune --all --force || true
           sudo docker container prune --force || true
-
-          # Clean apt cache
           sudo apt-get clean || true
 
           echo "Disk space after cleanup:"
@@ -76,8 +72,7 @@ jobs:
       - name: Update dependencies
         shell: /usr/bin/env -u BASH_ENV -u ENV /bin/bash --noprofile --norc -p -e -o pipefail {0}
         env:
-          # pip 26.2 caches Simple API responses. Disabling that cache keeps
-          # newly published releases visible to this scheduled update lane.
+          # Bypass the pip 26.2 Simple API cache to see newly published releases.
           PIP_NO_CACHE_DIR: "1"
         run: |
           set -euo pipefail
@@ -102,7 +97,6 @@ jobs:
         shell: /usr/bin/env -u BASH_ENV -u ENV /bin/bash --noprofile --norc -p -e -o pipefail {0}
         run: |
           set -euo pipefail
-
           audit_reports_dir="${{ runner.temp }}/dependency-update-audit-reports"
           rm -rf "${audit_reports_dir}"
           mkdir -p "${audit_reports_dir}"
@@ -114,18 +108,23 @@ jobs:
             requirements/security.txt
             requirements/tools-archive.txt
           )
-
+          audit_checksums=()
           for requirement_file in "${audit_targets[@]}"; do
             report_path="${audit_reports_dir}/$(basename "${requirement_file%.txt}").json"
             echo "Auditing ${requirement_file} -> ${report_path}"
             audit_exit=0
             "${{ steps.setup-python.outputs.python-path }}" -I -m pip_audit \
-              -r "${requirement_file}" \
-              --format json \
-              --output "${report_path}" || audit_exit=$?
+              --strict --no-deps --disable-pip -r "${requirement_file}" \
+              --format json --output "${report_path}" || audit_exit=$?
             "${{ steps.setup-python.outputs.python-path }}" -I scripts/ci/check_pip_audit_report.py \
-              "${report_path}" "${audit_exit}"
+              "${report_path}" "${audit_exit}" --lockfile "${requirement_file}"
+            audit_checksums+=("$(shasum -a 256 "${requirement_file}" "${report_path}")")
           done
+          reports=("${audit_reports_dir}"/*)
+          [[ ${#reports[@]} -eq ${#audit_targets[@]} ]] || { echo "unexpected audit report set" >&2; exit 1; }
+          printf '%s\n' "${audit_checksums[@]}" | shasum -a 256 -c -
+          mkdir "${audit_reports_dir}/locks"
+          cp "${audit_targets[@]}" "${audit_reports_dir}/locks/"
 
       - name: Upload pip-audit report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
@@ -182,6 +181,7 @@ jobs:
           fi
 
       - name: Create Pull Request
+        if: ${{ success() && !inputs.audit_only }}
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1  # v8.1.3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -207,7 +207,7 @@ jobs:
             - **ml-sam2.in** remains scripted-only and is not a standard checked-in lockfile
 
             ### 🔍 Security Report
-            View the `pip-audit-report` artifact in the workflow run for vulnerability scan results.
+            The `pip-audit-report` artifact contains each generated lock and its verified vulnerability report.
 
             ### ⚠️ Review Required
             - [ ] Check for breaking changes
