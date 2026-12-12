@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -81,3 +85,44 @@ def test_smart_triage_triggers_only_on_new_or_reopened_issues() -> None:
     triggers = workflow["on"]
 
     assert triggers == {"issues": {"types": ["opened", "reopened"]}}
+
+
+@pytest.mark.parametrize("comment_status", [201, 403])
+def test_opted_in_triage_reports_only_accepted_comments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, comment_status: int
+) -> None:
+    issue_url = "https://api.github.com/repos/example/portal/issues/42"
+    classification = {"category": "bug", "priority": "high", "labels": ["ci"], "summary": "Fix workflow."}
+    github_get = Mock(return_value=SimpleNamespace(json=lambda: {"title": "Workflow fails", "body": "Traceback"}))
+    post = Mock(
+        side_effect=[
+            SimpleNamespace(
+                status_code=200,
+                json=lambda: {"choices": [{"message": {"content": json.dumps(classification)}}]},
+            ),
+            SimpleNamespace(status_code=200),
+            SimpleNamespace(status_code=comment_status),
+        ]
+    )
+    monkeypatch.setitem(sys.modules, "requests", SimpleNamespace(get=github_get, post=post))
+    output = tmp_path / "github-output"
+    output.touch()
+    for key, value in {
+        "OPENAI_API_KEY": "test",
+        "GITHUB_TOKEN": "test",
+        "ISSUE_NUMBER": "42",
+        "REPO_FULL_NAME": "example/portal",
+        "GITHUB_OUTPUT": str(output),
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    script = "\n".join(_run_triage_step()["run"].splitlines()[1:-1])
+    exec(compile(script, "smart-issue-management.yml", "exec"), {})
+    assert github_get.call_args.args == (issue_url,)
+    model_call, label_call, comment_call = post.call_args_list
+    assert model_call.kwargs["json"]["messages"][1]["content"].endswith("Classify this issue.")
+    assert label_call.args == (f"{issue_url}/labels",)
+    assert label_call.kwargs["json"] == {"labels": ["type: bug", "priority: high", "ci"]}
+    assert comment_call.args == (f"{issue_url}/comments",)
+    assert "Fix workflow." in comment_call.kwargs["json"]["body"]
+    assert output.read_text(encoding="utf-8") == ("comment_posted=true\n" if comment_status == 201 else "")

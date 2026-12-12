@@ -31,6 +31,7 @@ sys.path.insert(0, str(agents_path))
 
 from rag_system.citation import CitationGenerator  # noqa: E402
 from rag_system.cli import cmd_analyze  # noqa: E402
+from rag_system.cli import main as rag_main  # noqa: E402
 from rag_system.config import Config, get_config, reset_config  # noqa: E402
 from rag_system.exceptions import IndexingError, RetrievalError  # noqa: E402
 from rag_system.export import write_text_atomic  # noqa: E402
@@ -669,6 +670,52 @@ def test_python_chunks_keep_decorators_nested_bodies_and_short_functions(tmp_pat
     assert by_name["Lens"].metadata["docstring"] == "Optics configuration."
 
 
+def test_agent_python_chunks_keep_module_context_and_original_line_ranges(tmp_path, monkeypatch):
+    relative_path = ".github/agents/rag_system/authority.py"
+    source = tmp_path / relative_path
+    source.parent.mkdir(parents=True)
+    lines = [
+        '"""Documentation authority contracts."""',
+        'CATALOG_SCHEMA = "tp.documentation.catalog.v1"',
+        "",
+        "def schema():",
+        '    return CATALOG_SCHEMA, "body_only_marker"',
+        "",
+        'RETRIEVAL_MODES = ("operator", "historical", "all")',
+        "",
+        "def mode():",
+        "    return RETRIEVAL_MODES[0]",
+        "",
+        'DEFAULT_MODE = "operator"',
+    ]
+    source.write_text("\n".join(lines), encoding="utf-8")
+
+    chunks = RepositoryIndexer(str(tmp_path), use_cache=True).index_repository()
+
+    assert [(chunk.start_line, chunk.end_line) for chunk in chunks] == [(1, 3), (4, 5), (6, 8), (9, 10), (11, 12)]
+    for chunk in chunks:
+        assert chunk.file_path == relative_path
+        assert chunk.chunk_type == "agent"
+        assert "documentation" in chunk.metadata
+        assert chunk.content == "\n".join(lines[chunk.start_line - 1 : chunk.end_line])
+    assert [chunk.metadata.get("function_name") for chunk in chunks] == [None, "schema", None, "mode", None]
+
+    def unexpected_reindex(*_args):
+        pytest.fail("The second indexer must load the same source chunks from cache")
+
+    cached_indexer = RepositoryIndexer(str(tmp_path), use_cache=True)
+    monkeypatch.setattr(cached_indexer, "_index_file", unexpected_reindex)
+    cached_chunks = cached_indexer.index_repository()
+    assert cached_chunks == chunks
+
+    for corpus in (chunks, cached_chunks):
+        retriever = HybridRetriever(enable_vector_search=False)
+        retriever.index(corpus)
+        for query, start_line in (("RETRIEVAL_MODES", 6), ("body_only_marker", 4)):
+            results = retriever.retrieve(query, retrieval_mode="all")
+            assert any(result.start_line == start_line and result.score > 0 for result in results)
+
+
 def test_semantic_and_chunk_retrieval_exclude_archived_python_on_reindex(tmp_path):
     get_config().set("retriever.enable_vector_search", False)
     for relative in ("src/lens.py", ".github/agents/rag_system/_archive/old.py", "archive/old.py"):
@@ -729,7 +776,14 @@ def test_citation_cli_writes_the_same_complete_json_to_stdout_and_file(tmp_path)
 def test_analysis_cli_loads_feedback_and_exports_a_complete_report(tmp_path, capsys):
     feedback = tmp_path / "feedback.json"
     feedback.write_text(
-        json.dumps({"records": [{"pipeline": "depth", "artifact_id": "one", "success": True, "processing_time": 1}]}),
+        json.dumps(
+            {
+                "records": [
+                    {"pipeline": "depth", "artifact_id": "one", "success": True, "processing_time": 1},
+                    {"pipeline": "depth", "artifact_id": "two", "success": False, "processing_time": 0.5},
+                ]
+            }
+        ),
         encoding="utf-8",
     )
     output = tmp_path / "knowledge.json"
@@ -738,10 +792,37 @@ def test_analysis_cli_loads_feedback_and_exports_a_complete_report(tmp_path, cap
             feedback_file=feedback, pipeline=None, recommendations=False, query="depth success rate", export=output
         )
     )
-    assert "100.0%" in capsys.readouterr().out
+    assert "50.0%" in capsys.readouterr().out
     report = json.loads(output.read_text(encoding="utf-8"))
-    assert report["patterns"]["depth"]["total_runs"] == 1
-    assert report["kpi_summary"]["depth:success_rate"]["current"] == 1.0
+    assert report["patterns"]["depth"]["total_runs"] == 2
+    assert report["kpi_summary"]["depth:success_rate"]["average"] == 0.5
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "diagnostic"),
+    [
+        ("success", "false", "success must be a JSON boolean"),
+        ("success", 0, "success must be a JSON boolean"),
+        ("processing_time", -0.1, "processing_time must be a finite nonnegative number"),
+        ("processing_time", float("inf"), "processing_time must be a finite nonnegative number"),
+        ("processing_time", float("nan"), "processing_time must be a finite nonnegative number"),
+        ("processing_time", True, "processing_time must be a finite nonnegative number"),
+    ],
+)
+def test_analysis_cli_preserves_previous_export_when_a_feedback_record_is_invalid(
+    tmp_path, monkeypatch, capsys, field, value, diagnostic
+):
+    feedback = tmp_path / "feedback.json"
+    good_record = {"pipeline": "depth", "artifact_id": "one", "success": True, "processing_time": 1}
+    feedback.write_text(json.dumps([good_record, {**good_record, "artifact_id": "two", field: value}]), encoding="utf-8")
+    output = tmp_path / "knowledge.json"
+    previous = b'{"previous":"report"}\n'
+    output.write_bytes(previous)
+    monkeypatch.setattr(sys, "argv", ["rag_system.cli", "analyze", "--feedback-file", str(feedback), "--export", str(output)])
+
+    assert rag_main() == 1
+    assert f"Feedback record 2 {diagnostic}" in capsys.readouterr().err
+    assert output.read_bytes() == previous
 
 
 def test_atomic_export_preserves_existing_file_when_publication_fails(tmp_path, monkeypatch):

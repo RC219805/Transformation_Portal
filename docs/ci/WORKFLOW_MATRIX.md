@@ -8,7 +8,7 @@
 
 ## Status Snapshot
 
-- **Workflow files**: 31 (`.github/workflows/*.yml`), 8,751 lines total
+- **Workflow files**: 31 (`.github/workflows/*.yml`), 8,802 lines total
 - **Required PR check snapshot (2026-11-15 UTC)**: GitHub main protection requires `CI Gate` and `Dependency Security`, both bound to GitHub Actions app `15368`, with strict up-to-date checking. Re-read remote settings before merge.
 - **Additional remote rules**: active default-branch ruleset `9331244` configures Copilot review, code quality (`all`), and CodeQL scanning (both alert thresholds `all`); status contexts alone are not the entire merge policy. The Code Quality setup API currently reports that the feature is unavailable; configured severity is not proof of analysis or zero findings.
 - **Historical consolidation target**: 31 → ~19 workflows; the [roadmap](#consolidation-roadmap) is a proposal, not current authorization to remove gates.
@@ -24,7 +24,7 @@ Every `.github/workflows/*.yml` file, current as of the timestamp above. The **R
 |---|------|------|----------|-----------|-------------|----------------|
 | 1 | `build.yml` | CI (Lint, Tests & Manifest) | push, PR, manual | Aggregated by CI Gate | 1533 | **Keep** — primary PR gate with documentation and frontdoor validation, conditional native amd64 Docker builds and offline runtime probes. Lint skips disk cleanup with at least 40 GiB available and records final capacity. |
 | 2 | `ci.yml` | CI Quality Firewall (push) | push (main, develop) | Post-merge | 614 | **Investigate → Selective port into `build.yml`** — overlaps with `build.yml` on `lint`, `typecheck`, `test-core`, `test-ml`, but has **unique jobs** that build.yml does not currently provide: `security` (bandit + pip-audit on the push commit range), `coverage-gate`, `build` (packaging artifact), `repo-hygiene`, `quality-summary`. **Before retiring, port each unique job into `build.yml`** (or confirm it's shadowed by `security-unified.yml` / `enforcement.yml`) and **expand `build.yml`'s push branches to include `develop`** so post-merge coverage on `develop` isn't dropped. Naive deletion would lose real signal. |
-| 3 | `ci-quality-firewall.yml` | CI Quality Firewall (post-CI) | workflow_run | Post-CI trusted push/manual | 941 | **Keep pending equivalence proof** — trusted checkout, locked core test collection, tracked-file isolation checks, resolution, security, coverage, and flake-ledger carry-forward. |
+| 3 | `ci-quality-firewall.yml` | CI Quality Firewall (post-CI) | workflow_run | Post-CI trusted push/manual | 978 | **Keep pending equivalence proof** — trusted checkout, locked Python 3.11 collection, scoped mock isolation checks, resolution, security, coverage, and flake-ledger carry-forward from an earlier successful run with validated current reports. |
 | 4 | `enforcement.yml` | Enforcement | push, PR, schedule | ⚠️ Partial | 334 | **Keep** — owns action-pin, banned-deps, HF-revision, artifact-boundary, full non-ML Layer 1, conditional ML, explicit Golden contracts, and an advisory Postgres/Redis service job on PRs and pushes. |
 | 5 | `quality-gate.yml` | Quality Gate | PR, push | ⚠️ Advisory | 41 | **Investigate → Replace with pre-commit** — runs `scripts/lint_runner.sh advisory` and `scripts/setup/pre-commit-check.sh --all`. If those advisory lint and pre-commit checks are run by devs locally and by `build.yml`'s lint job, this duplicates. |
 | 6 | `codeql.yml` | CodeQL Advanced | push, PR, schedule | Analysis and SARIF upload | 114 | **Keep** — GitHub semantic SAST for Actions, Python, and JavaScript/TypeScript; includes frontdoor and Worker source. |
@@ -45,7 +45,7 @@ Every `.github/workflows/*.yml` file, current as of the timestamp above. The **R
 | 21 | `determinism-gate.yml` | determinism-gate | PR | Contract validation | 205 | **Merge → `determinism.yml`** (proposed) — combine with cross-ISA |
 | 22 | `determinism-cross-isa.yml` | Determinism Harness / Cross-ISA Parity | PR | ⚠️ Advisory | 195 | **Merge → `determinism.yml`** |
 | 23 | `docs.yml` | Documentation | PR, push, manual | ⚠️ Advisory | 133 | **Keep** — multi-job (build, validate-markdown, navigation); coherent. |
-| 24 | `frontdoor-deployment-gate.yml` | Frontdoor Deployment Gate | manual only | Manual | 131 | **Keep** — checks frontdoor deployments and requires either a public FastAPI URL or explicit non-public confirmation. |
+| 24 | `frontdoor-deployment-gate.yml` | Frontdoor Deployment Gate | manual only | Manual | 145 | **Keep** — checks frontdoor deployments and requires either a public FastAPI URL or explicit non-public confirmation. |
 | 25 | `diagnostic-trial.yml` | diagnostic-trial | PR, manual | ⚠️ Advisory | 188 | **Keep / revisit naming** — advisory determinism/provenance diagnostic gate running `scripts/diagnostics/full_chain_determinism_trial.sh` plus bundle-root and evidence-manifest checks. Concrete behavior, just badly named. |
 | 26 | `submit-pypi.yml` | Submit to PyPI | push (tag), manual | Release | 219 | **Keep** — verifies the version tag and distribution metadata, smoke-tests the installed wheel, and checks digests before retrying uploads. Tag pushes can publish to production. Manual dispatch can publish to Test PyPI. |
 | 27 | `tag_retention_prune_preservation_tags.yml` | Tag Retention (Preservation Tags) | schedule, manual | ❌ No | 40 | **Keep** — periodic cleanup. |

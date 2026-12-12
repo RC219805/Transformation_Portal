@@ -443,7 +443,7 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "- Stress Tests: ${{ needs.stress-tests.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- Performance: ${{ needs.performance-benchmarks.result }}" >> $GITHUB_STEP_SUMMARY
-          echo "- Memory Leaks: ${{ needs.memory-leak-detection.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- NumPy Allocator RSS Check: ${{ needs.memory-leak-detection.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- Dependencies: ${{ needs.dependency-audit-deep.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- Integration: ${{ needs.integration-tests-full.result }}" >> $GITHUB_STEP_SUMMARY
 

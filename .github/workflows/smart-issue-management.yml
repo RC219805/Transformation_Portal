@@ -78,9 +78,9 @@ jobs:
           print(f"🔍 Analyzing issue #{issue_number}: {title}")
 
           # Prepare AI analysis prompt
-          system_prompt = """You are an expert GitHub issue/PR manager for a luxury real estate rendering project.
+          system_prompt = """You are an expert GitHub issue manager for a luxury real estate rendering project.
 
-          Analyze the issue/PR and provide:
+          Analyze the issue and provide:
           1. **Category**: bug, feature, enhancement, documentation, question, or maintenance
           2. **Priority**: critical, high, medium, low
           3. **Labels**: Suggest 2-5 relevant labels
@@ -102,7 +102,7 @@ jobs:
           Description:
           {body[:1000]}
 
-          Classify this {'pull request' if is_pr else 'issue'}."""
+          Classify this issue."""
 
           # Use retry logic with exponential backoff + jitter for rate-limit / transient errors.
           print("🤖 Requesting AI classification with retry logic...")
@@ -225,7 +225,7 @@ jobs:
               # Add type and priority labels
               all_labels = [category_label, priority_label] + suggested_labels[:3]
 
-              # Update issue/PR labels
+              # Update issue labels
               labels_url = f'https://api.github.com/repos/{repo}/issues/{issue_number}/labels'
               labels_data = {'labels': all_labels}
 

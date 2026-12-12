@@ -70,6 +70,8 @@ jobs:
     name: Frontdoor shared-deployment gate
     runs-on: ubuntu-latest
     environment: ${{ github.event.inputs.environment == 'production' && 'frontdoor-production' || 'frontdoor-staging' }}
+    env:
+      CORE_PYTHON_VERSION: "3.11"
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -78,12 +80,24 @@ jobs:
 
       - name: Set up Python 3.11
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        id: frontdoor-python
         with:
-          python-version: "3.11"
+          python-version: ${{ env.CORE_PYTHON_VERSION }}
 
       - name: Install core dependencies
+        env:
+          SELECTED_PYTHON: ${{ steps.frontdoor-python.outputs.python-path }}
         run: |
           set -euo pipefail
+          "$SELECTED_PYTHON" -m venv .venv
+          .venv/bin/python -I - "$CORE_PYTHON_VERSION" <<'PY'
+          import sys
+
+          version = f"{sys.version_info.major}.{sys.version_info.minor}"
+          print(f"Frontdoor gate interpreter: {sys.executable} ({sys.version.split()[0]})")
+          if version != sys.argv[1]:
+              raise SystemExit(f"Expected Python {sys.argv[1]}; found {version}")
+          PY
           make install-core
 
       - name: Set up patched Node 22

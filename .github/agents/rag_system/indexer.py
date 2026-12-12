@@ -24,7 +24,7 @@ logger = get_logger(__name__)
 
 CACHE_FORMAT_VERSION = 3
 CACHE_FORMAT_NAME = "tp.rag.chunks.v3"
-PYTHON_CHUNKING_VERSION = 2
+PYTHON_CHUNKING_VERSION = 3
 CACHE_FILENAME = "chunks.json"
 LEGACY_CACHE_FILENAME = "chunks.pkl"
 
@@ -397,7 +397,7 @@ class RepositoryIndexer:
         return source_hash
 
     def _chunk_python_file(self, content: str, file_path: str, chunk_type: str, language: str):
-        """Chunk Python files by functions and classes when possible."""
+        """Keep Python entity spans and the source between them."""
         try:
             tree = ast.parse(content, filename=file_path)
         except (SyntaxError, RecursionError):
@@ -413,6 +413,7 @@ class RepositoryIndexer:
             return
 
         lines = content.split("\n")
+        covered_lines = 0
         for node in entities:
             start = min([node.lineno, *(decorator.lineno for decorator in node.decorator_list)])
             if node.decorator_list:
@@ -420,6 +421,11 @@ class RepositoryIndexer:
                 while start > 1 and not lines[start - 1].lstrip().startswith("@"):
                     start -= 1
             end = node.end_lineno or node.lineno
+            if covered_lines < start - 1:
+                self._chunk_text(
+                    "\n".join(lines[covered_lines : start - 1]), file_path, chunk_type, language, line_offset=covered_lines
+                )
+            covered_lines = max(covered_lines, end)
             entity_type = "class" if isinstance(node, ast.ClassDef) else "function"
             metadata = {"entity_type": entity_type, f"{entity_type}_name": node.name}
             docstring = ast.get_docstring(node)
@@ -436,9 +442,12 @@ class RepositoryIndexer:
                     metadata=metadata,
                 )
             )
+        self._chunk_text("\n".join(lines[covered_lines:]), file_path, chunk_type, language, line_offset=covered_lines)
 
-    def _chunk_text(self, content: str, file_path: str, chunk_type: str, language: Optional[str]):
+    def _chunk_text(self, content: str, file_path: str, chunk_type: str, language: Optional[str], *, line_offset: int = 0):
         """Chunk text content with overlap."""
+        if not content.strip():
+            return
         lines = content.split("\n")
 
         current_chunk = []
@@ -455,8 +464,8 @@ class RepositoryIndexer:
                     DocumentChunk(
                         content=chunk_content,
                         file_path=file_path,
-                        start_line=start_line + 1,
-                        end_line=i,
+                        start_line=line_offset + start_line + 1,
+                        end_line=line_offset + i,
                         chunk_type=chunk_type,
                         language=language,
                         metadata=self._extract_text_metadata(chunk_content, file_path),
@@ -479,8 +488,8 @@ class RepositoryIndexer:
                 DocumentChunk(
                     content=chunk_content,
                     file_path=file_path,
-                    start_line=start_line + 1,
-                    end_line=len(lines),
+                    start_line=line_offset + start_line + 1,
+                    end_line=line_offset + len(lines),
                     chunk_type=chunk_type,
                     language=language,
                     metadata=self._extract_text_metadata(chunk_content, file_path),

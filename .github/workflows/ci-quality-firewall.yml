@@ -245,6 +245,7 @@ jobs:
 
       - name: Set up Python ${{ env.PYTHON_VERSION_TEST_MIN }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        id: isolation-python
         with:
           python-version: ${{ env.PYTHON_VERSION_TEST_MIN }}
           cache: 'pip'
@@ -255,12 +256,30 @@ jobs:
             requirements/tools-archive.txt
 
       - name: Install locked core test dependencies
+        env:
+          SELECTED_PYTHON: ${{ steps.isolation-python.outputs.python-path }}
+          EXPECTED_PYTHON_VERSION: ${{ env.PYTHON_VERSION_TEST_MIN }}
         run: |
           set -euo pipefail
+          "$SELECTED_PYTHON" -m venv .venv
           make install-core
           .venv/bin/python -m pip install -r requirements/tools-archive.txt \
             -c requirements/constraints.txt --build-constraint requirements/constraints.txt
           .venv/bin/python -m pip check
+          .venv/bin/python -I - "$EXPECTED_PYTHON_VERSION" <<'PY'
+          import sys
+          from importlib.util import find_spec
+
+          version = f"{sys.version_info.major}.{sys.version_info.minor}"
+          print(f"Core isolation interpreter: {sys.executable} ({sys.version.split()[0]})")
+          if version != sys.argv[1]:
+              raise SystemExit(f"Expected Python {sys.argv[1]}; found {version}")
+          optional_ml = ("torch", "torchvision", "transformers", "diffusers", "depth_anything_v3")
+          installed = [name for name in optional_ml if find_spec(name) is not None]
+          if installed:
+              raise SystemExit(f"Optional ML modules available in core isolation: {', '.join(installed)}")
+          print("Optional ML modules are absent from the core isolation environment")
+          PY
 
       - name: Check tracked tests for unguarded ML mocks
         run: bash scripts/check_ml_test_isolation.sh --tracked
@@ -773,6 +792,10 @@ jobs:
           script: |
             const { owner, repo } = context.repo;
             const workflow_id = "ci-quality-firewall.yml";
+            const currentRunNumber = context.runNumber;
+            if (!Number.isInteger(currentRunNumber) || currentRunNumber < 1) {
+              throw new Error("Missing post-CI workflow run number for flake ledger lookup");
+            }
 
             const pages = github.paginate.iterator(github.rest.actions.listWorkflowRuns, {
               owner,
@@ -784,10 +807,11 @@ jobs:
               per_page: 100
             });
 
-            // Octokit normalizes workflow_runs to the page's data array.
+            // Only successful, earlier workflow runs on main contribute history.
+            // Run numbers stay fixed when an older run is rerun.
             for await (const { data: runs } of pages) {
               for (const run of runs) {
-                if (run.id === context.runId || run.conclusion !== "success") continue;
+                if (run.conclusion !== "success" || !Number.isInteger(run.run_number) || run.run_number >= currentRunNumber) continue;
 
                 const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
                   owner,
@@ -856,17 +880,30 @@ jobs:
 
       - name: Track flakes
         id: track
+        env:
+          TP_FLAKE_CORE_RESULT: ${{ needs.test-core.result }}
+          TP_FLAKE_ML_RESULT: ${{ needs.test-ml.result }}
         run: |
           shopt -s nullglob
+          expected=()
+          if [[ "$TP_FLAKE_CORE_RESULT" == success ]]; then
+            expected+=(test-results/core-py3.11.json test-results/core-py3.12.json)
+          fi
+          if [[ "$TP_FLAKE_ML_RESULT" == success ]]; then
+            expected+=(test-results/ml-py3.11.json)
+          fi
+          for report in "${expected[@]}"; do
+            if [[ ! -f "$report" ]]; then
+              echo "::error::Missing pytest JSON report for a successful test job: $report"
+              exit 1
+            fi
+          done
           reports=(test-results/*.json)
           if [ "${#reports[@]}" -eq 0 ]; then
             echo "::error::No pytest JSON reports were downloaded."
             exit 1
           fi
-          for report in "${reports[@]}"; do
-            echo "Processing $report..."
-            python scripts/track_test_flakes.py "$report"
-          done
+          python scripts/track_test_flakes.py --require-evidence "${reports[@]}"
 
       - name: Generate flake report
         run: |

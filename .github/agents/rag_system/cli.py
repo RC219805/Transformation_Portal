@@ -235,7 +235,16 @@ def cmd_analyze(args):
 
     # Add feedback
     records = feedback_data["records"] if isinstance(feedback_data, dict) else feedback_data
-    for entry in records:
+    if not isinstance(records, list):
+        raise ValueError("Feedback must contain an array of records")
+    for index, entry in enumerate(records, start=1):
+        if not isinstance(entry, dict):
+            raise ValueError(f"Feedback record {index} must be a JSON object")
+        if not isinstance(entry.get("success"), bool):
+            raise ValueError(f"Feedback record {index} success must be a JSON boolean")
+        duration = entry.get("processing_time")
+        if type(duration) not in (int, float) or not 0 <= duration <= sys.float_info.max:
+            raise ValueError(f"Feedback record {index} processing_time must be a finite nonnegative number")
         engine.add_feedback(**{"parameters": {}, **entry})
 
     if args.pipeline:
