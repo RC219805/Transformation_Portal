@@ -182,9 +182,15 @@ actionable; use the linked docs and `Makefile` for exhaustive inventories.
   or explicitly unknown metadata still fails. Explicit `srgb`/`linear_srgb`
   assert the existing encoding; they do not convert an arbitrary source profile.
   Unsupported profiles need a profile-aware export, never a relabeled encoding.
-  Failed runs retain logs in Operate for recovery. Job progress is
-  backend-authored: queued/running jobs without a measured value stay
-  indeterminate, heartbeats and artifact presence do not invent percentages,
+  Failed runs retain logs in Operate for recovery. Loaded-run search and state
+  filters do not query server history; **Clear filters** restores the loaded
+  list without changing the selected inspector. From its **Logs** tab,
+  **Search or export loaded logs** focuses Loaded Logs, which has a bounded
+  1,200-line browser buffer.
+  Search filters the display, copy/download use the full buffer, and clear is
+  local only; these tools do not fetch or modify durable backend logs.
+  Job progress is backend-authored: queued/running jobs without a measured value
+  stay indeterminate, heartbeats and artifact presence do not invent percentages,
   and completed runs without indexed outputs direct operators to Logs and Run
   Details rather than promise future Review artifacts. Treat `worker_lost` as
   terminal alongside success, ready, partial, failure, and cancellation:
@@ -198,6 +204,18 @@ actionable; use the linked docs and `Makefile` for exhaustive inventories.
   `make test-archive-gate-contract`, `make audit-pipeline-readiness`,
   `make validate-portal-lux-materials-live`, and
   `make validate-portal-fastvlm-captioning-live`.
+  Portal Build requires the current successful configuration preview and
+  readiness before archive dispatch. Leave **Bag Directory** and **Build Report Path**
+  blank to use `bag/` and `bag_build_report.json` under Output Directory.
+  Distributed Gate B keeps explicit `bag_dir` and `report_json` paths under
+  that directory and rejects report paths that overlap the bag directory,
+  payload, or reserved metadata. When a distributed build exceeds the artifact
+  cap (200 files by default), the worker creates a collision-free
+  `bag_complete*.zip`. Review prioritizes the complete ZIP, report, and manifests.
+  The FastVLM live target launches an isolated local backend. It checks the
+  manifest-audited Python executable and model in the sidecar and the model in
+  the run card. Ambient editable installs or runtime-path overrides are not
+  acceptance.
 - Hosted APEX performance contracts:
   `./.venv/bin/pytest tests/test_apex_performance_workflow.py tests/test_apex_backend_deps.py tests/test_apex_measurement_evidence.py -q`.
   PR and push lanes stay synthetic. For scheduled or manual `mode=real` DA3
@@ -341,7 +359,9 @@ actionable; use the linked docs and `Makefile` for exhaustive inventories.
   `make venv`, `make install-core`, `make repair-core-venv`, and
   `make check-environment`.
 - Local stack:
-  `make dev-write-env`, `make dev-start`, and `make dev-stop`.
+  `make dev-write-env`; for separate backend/frontdoor launches, run
+  `source /tmp/tp-local-http-all-on.env` in each shell. Use `make dev-start`
+  and `make dev-stop` for the managed launcher.
   Logs go to `/tmp/tp-backend.log` and `/tmp/tp-frontdoor.log`.
 - Backend only:
   `make run-backend-local` or `make run-backend-local-noreload`; both require
@@ -394,8 +414,9 @@ actionable; use the linked docs and `Makefile` for exhaustive inventories.
   `./.venv/bin/pytest tests/validation/test_docker_runtime_probe.py tests/validation/test_dockerfile_contract.py tests/test_validate_ci_config.py tests/cli/test_module_entrypoint.py -q`.
   The hosted `docker-cpu-runtime` lane builds both CPU and full GPU targets on
   native Linux amd64, then runs the default-user runtime probe offline. Its
-  `--gpu-packages` check verifies installed CUDA Torch/Torchvision packages;
-  it does not establish CUDA execution or GPU hardware acceptance.
+  `--gpu-packages` check verifies installed CUDA Torch/Torchvision packages and
+  the `requirements/all.txt` filelock pin; it does not establish CUDA execution
+  or GPU hardware acceptance.
   Do not add Compose healthchecks for CPU/GPU unless intentionally overriding
   Dockerfile healthchecks.
 
@@ -483,6 +504,10 @@ actionable; use the linked docs and `Makefile` for exhaustive inventories.
   Select enhanced-image encoding with `--output-bit-depth 8` or
   `--output-bit-depth 16`; `--emit-master16` and `--emit-upscaled16` are
   deprecated warning aliases and do not create separate artifacts.
+  New V3 plans with PBR enabled record `relative_depth_surface_v1`. Normal and
+  ambient-occlusion maps are depth-derived previews, and roughness is an
+  explicit placeholder. Frozen PBR stages without the recipe field replay the
+  legacy recipe.
 - Opt-in successor planning:
   use `PYTHONPATH=src ./.venv/bin/python -m transformation_portal.lux_depth_v4 --input-dir <path> --output-dir <new-path> --input-color <srgb|linear_srgb|auto|auto_assume_srgb> --device cpu --plan`
   or `PYTHONPATH=src ./.venv/bin/python -m transformation_portal.lux_depth_v5 --input-dir <path> --output-dir <new-path> --input-color <srgb|linear_srgb|auto|auto_assume_srgb> --device cpu --precision fp32 --plan`.
@@ -538,7 +563,7 @@ actionable; use the linked docs and `Makefile` for exhaustive inventories.
   `./scripts/setup/ensure_node_version.sh`, and
   `./scripts/setup/run_repo_python.sh scripts/validation/check_unsafe_torch_load.py --fix-suggestions`.
   Root, Worker, and frontdoor npm workflows require stable
-  `Node >=22.23.2 <23`; use the latest patched Node 22 release.
+  `Node >=22.23.5 <23`; use the latest patched Node 22 release.
   The blocking Accelerate checkpoint loading gate is
   `python scripts/validation/check_accelerate_loading.py`.
   Unicode-control scans use
@@ -546,9 +571,12 @@ actionable; use the linked docs and `Makefile` for exhaustive inventories.
   omit paths to scan staged Python, shell, YAML, and Markdown files, or pass
   `--all` to scan every tracked file with those suffixes.
 - Dependency security closures:
-  keep generic, native, FastVLM, and all three npm lock roots aligned; validate
-  their floors with
-  `./.venv/bin/pytest tests/security/test_fastvlm_dependency_security.py tests/security/test_native_dependency_security_baselines.py tests/validation/test_npm_security_baselines.py -q`.
+  keep generic, native, FastVLM, and all three npm lock roots aligned. The
+  required Dependency Security job in `security-unified.yml` audits the exact
+  FastVLM requirements without dependency resolution and audits the root,
+  Worker, and frontdoor npm locks with governed Node/npm. Validate the workflow
+  and version floors with
+  `./.venv/bin/pytest tests/test_security_unified_workflow.py tests/security/test_fastvlm_dependency_security.py tests/security/test_native_dependency_security_baselines.py tests/validation/test_npm_security_baselines.py -q`.
   The frontdoor `braces` override is a provenance-recorded local fork. After
   changing it, run `npm ci` and
   `node --test tests/braces-security.test.mjs` from `web/secure-landing`.
