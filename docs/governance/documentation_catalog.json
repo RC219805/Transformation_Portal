@@ -128,7 +128,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "6ef511869f90b34114e647316daa1a1eb271a0b1",
+      "source_commit": "a69cec5f89b2f236441e45e01e315ad608eecfef",
       "content_sha256": "de1074dab3dffcac2a4a099ea449f727d9934c0b365cbcf3381484ffae246f55",
       "source_references": [
         ".github/workflows/build.yml",
@@ -137,10 +137,10 @@
         ".github/workflows/submit-pypi.yml"
       ],
       "source_sha256": {
-        ".github/workflows/build.yml": "aeb3f9956df5cb60d53d76e2ca51254f94ac7ca5e06f09b212474e1a6071990a",
+        ".github/workflows/build.yml": "637de8f65d92497145cdaab0de65084b8381e097fe16c87ee0484b41041f7e6e",
         ".github/workflows/security-unified.yml": "771abbe4c1d62f218f81ab629b6b7e804036617f82855e50ec444996ec3880f7",
         ".github/workflows/ci.yml": "e1e99f594eb2280136ab40dd6e3cd7a43c5a369df28ea9daad8668dafa2c866d",
-        ".github/workflows/submit-pypi.yml": "4a007353c33a6d49116aa95b1c0e70bf0db179f6c9531429b1dbb08a152c7b26"
+        ".github/workflows/submit-pypi.yml": "55dd3db746861e8a624ebd57486327f852afd3acdf8b259d447e670d636b8ab3"
       },
       "validation_commands": [
         "make check-documentation-catalog"
@@ -188,7 +188,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
+      "source_commit": "a69cec5f89b2f236441e45e01e315ad608eecfef",
       "content_sha256": "6a6d33b8cad0baee21ea8ca4209f6a3a1f3b723cae4e2e137b170196061c7333",
       "source_references": [
         ".github/agents/rag_system/indexer.py",
@@ -202,12 +202,12 @@
         "pyproject.toml"
       ],
       "source_sha256": {
-        ".github/agents/rag_system/indexer.py": "6887183f9cb0d780785692623c652330f4b3be9546d847fec0f3d26e6a3cd21b",
+        ".github/agents/rag_system/indexer.py": "093575650728ad255cc10c381f7a003d91ff72a83064752f24f00b8a5d21f702",
         ".github/agents/rag_system/retriever.py": "6fdc151fa778d5e8009d54ab15ef49dbc7aa39f81264c06dfbc326d19f0a1b0e",
         ".github/agents/rag_system/authority.py": "dabf4e9e8b393e4200612f334967ebb329eac1eacd3931b9d06cf989309351d0",
         ".github/agents/rag_system/reranker.py": "722fe1d3860a21f9f6dd04e0602bca489aac98af2f8a6467192dbc8b105674c6",
-        ".github/agents/rag_system/citation.py": "e92566466234e9d727eff0d46ef1c56202d4e4cf7532d71ea5269f359c1cb1fa",
-        ".github/agents/rag_system/cli.py": "13863e9f4937a5288fb0928ebdf0b77155081978a2cea518e267a0747c1776fb",
+        ".github/agents/rag_system/citation.py": "ef400dda9311e29854e620411d79f5199f677c02f10f299c9b96fffd39abee4d",
+        ".github/agents/rag_system/cli.py": "19ff01e518621b22100fb5ebb46fef60d9cb633f460b685e875dd23f79e6d885",
         ".github/agents/rag_system/templates.py": "38d3800fe36ac6c7514db05ef520c22292d6e14ba7f0018d25a585f89f15a91c",
         "tests/test_rag_documentation_authority.py": "2f214c5178f3082aefd25e21f4a6503f2efeb7e9f9a039c199c5d43836d76b71",
         "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1"
@@ -227,7 +227,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
+      "source_commit": "a69cec5f89b2f236441e45e01e315ad608eecfef",
       "content_sha256": "03710ff9be2b791439ce75c29512679914555920552f083325928d78b903d19b",
       "source_references": [
         ".github/agents/rag_system/indexer.py",
@@ -241,12 +241,12 @@
         "pyproject.toml"
       ],
       "source_sha256": {
-        ".github/agents/rag_system/indexer.py": "6887183f9cb0d780785692623c652330f4b3be9546d847fec0f3d26e6a3cd21b",
+        ".github/agents/rag_system/indexer.py": "093575650728ad255cc10c381f7a003d91ff72a83064752f24f00b8a5d21f702",
         ".github/agents/rag_system/retriever.py": "6fdc151fa778d5e8009d54ab15ef49dbc7aa39f81264c06dfbc326d19f0a1b0e",
         ".github/agents/rag_system/authority.py": "dabf4e9e8b393e4200612f334967ebb329eac1eacd3931b9d06cf989309351d0",
         ".github/agents/rag_system/reranker.py": "722fe1d3860a21f9f6dd04e0602bca489aac98af2f8a6467192dbc8b105674c6",
-        ".github/agents/rag_system/citation.py": "e92566466234e9d727eff0d46ef1c56202d4e4cf7532d71ea5269f359c1cb1fa",
-        ".github/agents/rag_system/cli.py": "13863e9f4937a5288fb0928ebdf0b77155081978a2cea518e267a0747c1776fb",
+        ".github/agents/rag_system/citation.py": "ef400dda9311e29854e620411d79f5199f677c02f10f299c9b96fffd39abee4d",
+        ".github/agents/rag_system/cli.py": "19ff01e518621b22100fb5ebb46fef60d9cb633f460b685e875dd23f79e6d885",
         ".github/agents/rag_system/templates.py": "38d3800fe36ac6c7514db05ef520c22292d6e14ba7f0018d25a585f89f15a91c",
         "tests/test_rag_documentation_authority.py": "2f214c5178f3082aefd25e21f4a6503f2efeb7e9f9a039c199c5d43836d76b71",
         "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1"
@@ -410,8 +410,8 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
-      "content_sha256": "b32350525d780b4ab18eab9d8a693ffc55ae42a575b7e01856ae0c10c628a8af",
+      "source_commit": "a69cec5f89b2f236441e45e01e315ad608eecfef",
+      "content_sha256": "99f2767ff02d1f7dff57db5120288fea9e4900447ddd22d8d175fde57da7e931",
       "source_references": [
         ".github/agents/rag_system/indexer.py",
         ".github/agents/rag_system/retriever.py",
@@ -424,12 +424,12 @@
         "pyproject.toml"
       ],
       "source_sha256": {
-        ".github/agents/rag_system/indexer.py": "6887183f9cb0d780785692623c652330f4b3be9546d847fec0f3d26e6a3cd21b",
+        ".github/agents/rag_system/indexer.py": "093575650728ad255cc10c381f7a003d91ff72a83064752f24f00b8a5d21f702",
         ".github/agents/rag_system/retriever.py": "6fdc151fa778d5e8009d54ab15ef49dbc7aa39f81264c06dfbc326d19f0a1b0e",
         ".github/agents/rag_system/authority.py": "dabf4e9e8b393e4200612f334967ebb329eac1eacd3931b9d06cf989309351d0",
         ".github/agents/rag_system/reranker.py": "722fe1d3860a21f9f6dd04e0602bca489aac98af2f8a6467192dbc8b105674c6",
-        ".github/agents/rag_system/citation.py": "e92566466234e9d727eff0d46ef1c56202d4e4cf7532d71ea5269f359c1cb1fa",
-        ".github/agents/rag_system/cli.py": "13863e9f4937a5288fb0928ebdf0b77155081978a2cea518e267a0747c1776fb",
+        ".github/agents/rag_system/citation.py": "ef400dda9311e29854e620411d79f5199f677c02f10f299c9b96fffd39abee4d",
+        ".github/agents/rag_system/cli.py": "19ff01e518621b22100fb5ebb46fef60d9cb633f460b685e875dd23f79e6d885",
         ".github/agents/rag_system/templates.py": "38d3800fe36ac6c7514db05ef520c22292d6e14ba7f0018d25a585f89f15a91c",
         "tests/test_rag_documentation_authority.py": "2f214c5178f3082aefd25e21f4a6503f2efeb7e9f9a039c199c5d43836d76b71",
         "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1"
@@ -577,7 +577,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
+      "source_commit": "a69cec5f89b2f236441e45e01e315ad608eecfef",
       "content_sha256": "562f6882c62e569b152b4f5d03d78adedc3bb04fe204c30287491dfa90315e93",
       "source_references": [
         ".github/agents/rag_system/indexer.py",
@@ -591,12 +591,12 @@
         "pyproject.toml"
       ],
       "source_sha256": {
-        ".github/agents/rag_system/indexer.py": "6887183f9cb0d780785692623c652330f4b3be9546d847fec0f3d26e6a3cd21b",
+        ".github/agents/rag_system/indexer.py": "093575650728ad255cc10c381f7a003d91ff72a83064752f24f00b8a5d21f702",
         ".github/agents/rag_system/retriever.py": "6fdc151fa778d5e8009d54ab15ef49dbc7aa39f81264c06dfbc326d19f0a1b0e",
         ".github/agents/rag_system/authority.py": "dabf4e9e8b393e4200612f334967ebb329eac1eacd3931b9d06cf989309351d0",
         ".github/agents/rag_system/reranker.py": "722fe1d3860a21f9f6dd04e0602bca489aac98af2f8a6467192dbc8b105674c6",
-        ".github/agents/rag_system/citation.py": "e92566466234e9d727eff0d46ef1c56202d4e4cf7532d71ea5269f359c1cb1fa",
-        ".github/agents/rag_system/cli.py": "13863e9f4937a5288fb0928ebdf0b77155081978a2cea518e267a0747c1776fb",
+        ".github/agents/rag_system/citation.py": "ef400dda9311e29854e620411d79f5199f677c02f10f299c9b96fffd39abee4d",
+        ".github/agents/rag_system/cli.py": "19ff01e518621b22100fb5ebb46fef60d9cb633f460b685e875dd23f79e6d885",
         ".github/agents/rag_system/templates.py": "38d3800fe36ac6c7514db05ef520c22292d6e14ba7f0018d25a585f89f15a91c",
         "tests/test_rag_documentation_authority.py": "2f214c5178f3082aefd25e21f4a6503f2efeb7e9f9a039c199c5d43836d76b71",
         "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1"
@@ -712,7 +712,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "99e62d805d0f36afb3cf3db9b79971743b8a9132",
+      "source_commit": "a69cec5f89b2f236441e45e01e315ad608eecfef",
       "content_sha256": "f6209227debf895dffbf1e3d494e0f1f0408924bfb7a70bf6f88ffd5ca8a4858",
       "source_references": [
         ".github/agents/rag_system/indexer.py",
@@ -726,12 +726,12 @@
         "pyproject.toml"
       ],
       "source_sha256": {
-        ".github/agents/rag_system/indexer.py": "6887183f9cb0d780785692623c652330f4b3be9546d847fec0f3d26e6a3cd21b",
+        ".github/agents/rag_system/indexer.py": "093575650728ad255cc10c381f7a003d91ff72a83064752f24f00b8a5d21f702",
         ".github/agents/rag_system/retriever.py": "6fdc151fa778d5e8009d54ab15ef49dbc7aa39f81264c06dfbc326d19f0a1b0e",
         ".github/agents/rag_system/authority.py": "dabf4e9e8b393e4200612f334967ebb329eac1eacd3931b9d06cf989309351d0",
         ".github/agents/rag_system/reranker.py": "722fe1d3860a21f9f6dd04e0602bca489aac98af2f8a6467192dbc8b105674c6",
-        ".github/agents/rag_system/citation.py": "e92566466234e9d727eff0d46ef1c56202d4e4cf7532d71ea5269f359c1cb1fa",
-        ".github/agents/rag_system/cli.py": "13863e9f4937a5288fb0928ebdf0b77155081978a2cea518e267a0747c1776fb",
+        ".github/agents/rag_system/citation.py": "ef400dda9311e29854e620411d79f5199f677c02f10f299c9b96fffd39abee4d",
+        ".github/agents/rag_system/cli.py": "19ff01e518621b22100fb5ebb46fef60d9cb633f460b685e875dd23f79e6d885",
         ".github/agents/rag_system/templates.py": "38d3800fe36ac6c7514db05ef520c22292d6e14ba7f0018d25a585f89f15a91c",
         "tests/test_rag_documentation_authority.py": "2f214c5178f3082aefd25e21f4a6503f2efeb7e9f9a039c199c5d43836d76b71",
         "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1"
@@ -895,8 +895,8 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "6ef511869f90b34114e647316daa1a1eb271a0b1",
-      "content_sha256": "172adf6b68f62c5e80eddac9a0e7438ea0f7a3fd8bdbabbef45fe77ed28f35b1",
+      "source_commit": "a69cec5f89b2f236441e45e01e315ad608eecfef",
+      "content_sha256": "41cb71ca2a955754fd2c30e397a7034f4032199ba84d4e39cf1b44d82feb2c27",
       "source_references": [
         ".github/workflows/build.yml",
         ".github/workflows/security-unified.yml",
@@ -904,10 +904,10 @@
         ".github/workflows/submit-pypi.yml"
       ],
       "source_sha256": {
-        ".github/workflows/build.yml": "aeb3f9956df5cb60d53d76e2ca51254f94ac7ca5e06f09b212474e1a6071990a",
+        ".github/workflows/build.yml": "637de8f65d92497145cdaab0de65084b8381e097fe16c87ee0484b41041f7e6e",
         ".github/workflows/security-unified.yml": "771abbe4c1d62f218f81ab629b6b7e804036617f82855e50ec444996ec3880f7",
         ".github/workflows/ci.yml": "e1e99f594eb2280136ab40dd6e3cd7a43c5a369df28ea9daad8668dafa2c866d",
-        ".github/workflows/submit-pypi.yml": "4a007353c33a6d49116aa95b1c0e70bf0db179f6c9531429b1dbb08a152c7b26"
+        ".github/workflows/submit-pypi.yml": "55dd3db746861e8a624ebd57486327f852afd3acdf8b259d447e670d636b8ab3"
       },
       "validation_commands": [
         "make check-documentation-catalog",
@@ -5946,7 +5946,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "6ef511869f90b34114e647316daa1a1eb271a0b1",
+      "source_commit": "a69cec5f89b2f236441e45e01e315ad608eecfef",
       "content_sha256": "02df44dd54edfa2dadd80f46ce09b9886988ce0d0061a1d0b7a33a956ce51036",
       "source_references": [
         ".github/workflows/build.yml",
@@ -5955,10 +5955,10 @@
         ".github/workflows/submit-pypi.yml"
       ],
       "source_sha256": {
-        ".github/workflows/build.yml": "aeb3f9956df5cb60d53d76e2ca51254f94ac7ca5e06f09b212474e1a6071990a",
+        ".github/workflows/build.yml": "637de8f65d92497145cdaab0de65084b8381e097fe16c87ee0484b41041f7e6e",
         ".github/workflows/security-unified.yml": "771abbe4c1d62f218f81ab629b6b7e804036617f82855e50ec444996ec3880f7",
         ".github/workflows/ci.yml": "e1e99f594eb2280136ab40dd6e3cd7a43c5a369df28ea9daad8668dafa2c866d",
-        ".github/workflows/submit-pypi.yml": "4a007353c33a6d49116aa95b1c0e70bf0db179f6c9531429b1dbb08a152c7b26"
+        ".github/workflows/submit-pypi.yml": "55dd3db746861e8a624ebd57486327f852afd3acdf8b259d447e670d636b8ab3"
       },
       "validation_commands": [
         "make check-documentation-catalog",
@@ -6169,7 +6169,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "6ef511869f90b34114e647316daa1a1eb271a0b1",
+      "source_commit": "a69cec5f89b2f236441e45e01e315ad608eecfef",
       "content_sha256": "9434f4cad1d0dad0082f8949c92922a3443cf303a83765d280d392ac5b90f5c7",
       "source_references": [
         ".github/workflows/build.yml",
@@ -6178,10 +6178,10 @@
         ".github/workflows/submit-pypi.yml"
       ],
       "source_sha256": {
-        ".github/workflows/build.yml": "aeb3f9956df5cb60d53d76e2ca51254f94ac7ca5e06f09b212474e1a6071990a",
+        ".github/workflows/build.yml": "637de8f65d92497145cdaab0de65084b8381e097fe16c87ee0484b41041f7e6e",
         ".github/workflows/security-unified.yml": "771abbe4c1d62f218f81ab629b6b7e804036617f82855e50ec444996ec3880f7",
         ".github/workflows/ci.yml": "e1e99f594eb2280136ab40dd6e3cd7a43c5a369df28ea9daad8668dafa2c866d",
-        ".github/workflows/submit-pypi.yml": "4a007353c33a6d49116aa95b1c0e70bf0db179f6c9531429b1dbb08a152c7b26"
+        ".github/workflows/submit-pypi.yml": "55dd3db746861e8a624ebd57486327f852afd3acdf8b259d447e670d636b8ab3"
       },
       "validation_commands": [
         "make check-documentation-catalog",
@@ -6230,8 +6230,8 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "6ef511869f90b34114e647316daa1a1eb271a0b1",
-      "content_sha256": "c43079be4f97260cae5de3f5120010c999249069608c2af337fa05d6c8ba4853",
+      "source_commit": "a69cec5f89b2f236441e45e01e315ad608eecfef",
+      "content_sha256": "0f803f14ab509e26db86a7509c32363483616a43f38ffcc8280bba7586875ed2",
       "source_references": [
         ".github/workflows/build.yml",
         ".github/workflows/security-unified.yml",
@@ -6239,10 +6239,10 @@
         ".github/workflows/submit-pypi.yml"
       ],
       "source_sha256": {
-        ".github/workflows/build.yml": "aeb3f9956df5cb60d53d76e2ca51254f94ac7ca5e06f09b212474e1a6071990a",
+        ".github/workflows/build.yml": "637de8f65d92497145cdaab0de65084b8381e097fe16c87ee0484b41041f7e6e",
         ".github/workflows/security-unified.yml": "771abbe4c1d62f218f81ab629b6b7e804036617f82855e50ec444996ec3880f7",
         ".github/workflows/ci.yml": "e1e99f594eb2280136ab40dd6e3cd7a43c5a369df28ea9daad8668dafa2c866d",
-        ".github/workflows/submit-pypi.yml": "4a007353c33a6d49116aa95b1c0e70bf0db179f6c9531429b1dbb08a152c7b26"
+        ".github/workflows/submit-pypi.yml": "55dd3db746861e8a624ebd57486327f852afd3acdf8b259d447e670d636b8ab3"
       },
       "validation_commands": [
         "make check-documentation-catalog",
@@ -6307,7 +6307,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "6ef511869f90b34114e647316daa1a1eb271a0b1",
+      "source_commit": "a69cec5f89b2f236441e45e01e315ad608eecfef",
       "content_sha256": "f9a56ab468c0bd6b43b0d243b24abf75616ce7d2af9666334666323ce09e1148",
       "source_references": [
         ".github/workflows/build.yml",
@@ -6316,10 +6316,10 @@
         ".github/workflows/submit-pypi.yml"
       ],
       "source_sha256": {
-        ".github/workflows/build.yml": "aeb3f9956df5cb60d53d76e2ca51254f94ac7ca5e06f09b212474e1a6071990a",
+        ".github/workflows/build.yml": "637de8f65d92497145cdaab0de65084b8381e097fe16c87ee0484b41041f7e6e",
         ".github/workflows/security-unified.yml": "771abbe4c1d62f218f81ab629b6b7e804036617f82855e50ec444996ec3880f7",
         ".github/workflows/ci.yml": "e1e99f594eb2280136ab40dd6e3cd7a43c5a369df28ea9daad8668dafa2c866d",
-        ".github/workflows/submit-pypi.yml": "4a007353c33a6d49116aa95b1c0e70bf0db179f6c9531429b1dbb08a152c7b26"
+        ".github/workflows/submit-pypi.yml": "55dd3db746861e8a624ebd57486327f852afd3acdf8b259d447e670d636b8ab3"
       },
       "validation_commands": [
         "make check-documentation-catalog",
@@ -17285,7 +17285,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "6ef511869f90b34114e647316daa1a1eb271a0b1",
+      "source_commit": "a69cec5f89b2f236441e45e01e315ad608eecfef",
       "content_sha256": "3a1a266137cf5a96654379890a5929f887a5bde6b700816a547ca79d3ac6443d",
       "source_references": [
         "pyproject.toml",
@@ -17294,7 +17294,7 @@
       ],
       "source_sha256": {
         "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1",
-        ".github/workflows/build.yml": "aeb3f9956df5cb60d53d76e2ca51254f94ac7ca5e06f09b212474e1a6071990a",
+        ".github/workflows/build.yml": "637de8f65d92497145cdaab0de65084b8381e097fe16c87ee0484b41041f7e6e",
         "tests/enforcement/test_ml_fast_collection_contract.py": "866488e6395ea7e4268221abeaa1820ee0a5c81f77edc2a8e78f61d7d8f9ec22"
       },
       "validation_commands": [
