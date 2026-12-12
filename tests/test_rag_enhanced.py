@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -29,12 +30,15 @@ agents_path = Path(__file__).parent.parent / ".github" / "agents"
 sys.path.insert(0, str(agents_path))
 
 from rag_system.citation import CitationGenerator  # noqa: E402
+from rag_system.cli import cmd_analyze  # noqa: E402
 from rag_system.config import Config, get_config, reset_config  # noqa: E402
 from rag_system.exceptions import IndexingError, RetrievalError  # noqa: E402
+from rag_system.export import write_text_atomic  # noqa: E402
 from rag_system.indexer import DocumentChunk, RepositoryIndexer  # noqa: E402
 from rag_system.logger import get_logger  # noqa: E402
 from rag_system.reranker import ResultReranker  # noqa: E402
 from rag_system.retriever import HybridRetriever  # noqa: E402
+from rag_system.semantic_search import SemanticCodeSearch  # noqa: E402
 
 
 @pytest.fixture
@@ -634,6 +638,126 @@ def test_rag_cli_can_index_with_both_entrypoints(tmp_path, entrypoint):
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(output.read_text())["total_chunks"] == 1
+
+
+def test_python_chunks_keep_decorators_nested_bodies_and_short_functions(tmp_path):
+    source = tmp_path / "src" / "optics.py"
+    source.parent.mkdir()
+    lines = [
+        "@(",
+        "    decorate",
+        ")",
+        "class Lens:",
+        '    """Optics configuration."""',
+        "    @staticmethod",
+        "    async def measure() -> int:",
+        "        def adjust():",
+        "            return 1",
+        "        return adjust()",
+        "",
+        "def stop(): pass",
+    ]
+    source.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    chunks = RepositoryIndexer(str(tmp_path), use_cache=False).index_repository()
+    by_name = {chunk.metadata.get("function_name", chunk.metadata.get("class_name")): chunk for chunk in chunks}
+    spans = {"Lens": (1, 10), "measure": (6, 10), "adjust": (8, 9), "stop": (12, 12)}
+    assert set(by_name) == spans.keys()
+    for name, (start, end) in spans.items():
+        chunk = by_name[name]
+        assert (chunk.start_line, chunk.end_line) == (start, end)
+        assert chunk.content == "\n".join(lines[start - 1 : end])
+    assert by_name["Lens"].metadata["docstring"] == "Optics configuration."
+
+
+def test_semantic_and_chunk_retrieval_exclude_archived_python_on_reindex(tmp_path):
+    get_config().set("retriever.enable_vector_search", False)
+    for relative in ("src/lens.py", ".github/agents/rag_system/_archive/old.py", "archive/old.py"):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        name = "live_lens" if relative.startswith("src/") else "retired_lens"
+        path.write_text(f"def {name}():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "src" / "alias.py").symlink_to(tmp_path / "archive" / "old.py")
+    search = SemanticCodeSearch(str(tmp_path))
+    search.index_codebase()
+    assert [entity.name for entity in search.entities.values()] == ["live_lens"]
+    assert {chunk.file_path for chunk in search.indexer.chunks} == {"src/lens.py"}
+
+    (tmp_path / "src" / "lens.py").rename(tmp_path / "archive" / "lens.py")
+    search.index_codebase()
+    assert not search.entities
+    assert not search.entity_index
+    assert not search.indexer.chunks
+
+
+def test_citation_cli_writes_the_same_complete_json_to_stdout_and_file(tmp_path):
+    source = tmp_path / "src" / "optics.py"
+    source.parent.mkdir()
+    source.write_text('def aperture():\n    """Measure the aperture."""\n    return 8\n', encoding="utf-8")
+    output = tmp_path / "citations.json"
+    output.write_text("older evidence", encoding="utf-8")
+    env = {**os.environ, "RAG_RETRIEVER_ENABLE_VECTOR_SEARCH": "false"}
+    env.pop("PYTHONPATH", None)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(agents_path / "rag_system" / "cli.py"),
+            "cite",
+            "aperture",
+            "--repo-root",
+            str(tmp_path),
+            "--format",
+            "json",
+            "--output",
+            str(output),
+        ],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        timeout=30,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert json.loads(result.stdout) == payload
+    (citation,) = payload["citations"]
+    assert citation["file_path"] == "src/optics.py"
+    assert (citation["start_line"], citation["end_line"]) == (1, 3)
+    assert citation["snippet"].endswith("return 8")
+
+
+def test_analysis_cli_loads_feedback_and_exports_a_complete_report(tmp_path, capsys):
+    feedback = tmp_path / "feedback.json"
+    feedback.write_text(
+        json.dumps({"records": [{"pipeline": "depth", "artifact_id": "one", "success": True, "processing_time": 1}]}),
+        encoding="utf-8",
+    )
+    output = tmp_path / "knowledge.json"
+    cmd_analyze(
+        SimpleNamespace(
+            feedback_file=feedback, pipeline=None, recommendations=False, query="depth success rate", export=output
+        )
+    )
+    assert "100.0%" in capsys.readouterr().out
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["patterns"]["depth"]["total_runs"] == 1
+    assert report["kpi_summary"]["depth:success_rate"]["current"] == 1.0
+
+
+def test_atomic_export_preserves_existing_file_when_publication_fails(tmp_path, monkeypatch):
+    output = tmp_path / "report.json"
+    output.write_text("existing report", encoding="utf-8")
+
+    def fail_replacement(source, destination):
+        assert source.read_text(encoding="utf-8") == "new report"
+        assert destination == output
+        raise OSError("replacement failed")
+
+    monkeypatch.setattr(Path, "replace", fail_replacement)
+    with pytest.raises(OSError, match="replacement failed"):
+        write_text_atomic(output, "new report")
+    assert output.read_text(encoding="utf-8") == "existing report"
+    assert list(tmp_path.iterdir()) == [output]
 
 
 if __name__ == "__main__":

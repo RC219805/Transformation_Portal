@@ -14,8 +14,8 @@ Contracts enforced:
 4. The Create Pull Request body must mention the required lockfile / ML
    contract references and must not mention superseded, retired, or frozen-lane
    updates as installable manifests.
-5. Dependency-update audit reports must be written outside the git checkout
-   and uploaded from that temp location only.
+5. All six dependency-update audit reports must be validated before PR creation,
+   written outside the git checkout, and uploaded from that temp location only.
 6. Repository-owned dependency targets must be validated before lock generation.
 7. The update transaction must bypass pip's Simple API cache so pip 26.2 does
    not hide newly published releases from scheduled resolution.
@@ -174,7 +174,9 @@ REQUIRED_AUDIT_COMMANDS = (
     'for requirement_file in "${audit_targets[@]}"; do',
     'report_path="${audit_reports_dir}/$(basename "${requirement_file%.txt}").json"',
     'echo "Auditing ${requirement_file} -> ${report_path}"',
-    'pip-audit -r "${requirement_file}" --format json --output "${report_path}" || true',
+    "audit_exit=0",
+    f'{TRUSTED_PYTHON} -m pip_audit -r "${{requirement_file}}" --format json --output "${{report_path}}"' " || audit_exit=$?",
+    f'{TRUSTED_PYTHON} scripts/ci/check_pip_audit_report.py "${{report_path}}" "${{audit_exit}}"',
     "done",
 )
 
@@ -533,7 +535,7 @@ def validate_dependency_update_workflow(text: str) -> list[str]:
             "with": {
                 "name": "pip-audit-report",
                 "path": "${{ runner.temp }}/dependency-update-audit-reports/",
-                "if-no-files-found": "warn",
+                "if-no-files-found": "error",
                 "retention-days": 30,
             },
         }:

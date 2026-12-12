@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     timeout-minutes: 10
-    if: github.event.pull_request.draft == false
+    if: vars.TP_ENABLE_AI_ADVISORIES == 'true' && github.event.pull_request.draft == false
 
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -69,6 +69,7 @@ jobs:
           pip install requests==2.32.5
 
       - name: Run AI Code Review
+        id: review
         if: steps.api-key.outputs.available == 'true' && steps.changes.outputs.any_changed == 'true'
         timeout-minutes: 4
         env:
@@ -290,6 +291,8 @@ jobs:
                   post_response = requests.post(comment_url, headers=headers, json=comment_data, timeout=20)
                   if post_response.status_code == 201:
                       print("AI review posted successfully!")
+                      with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                          output.write("comment_posted=true\n")
                   else:
                       print(f"Failed to post comment: {post_response.status_code}")
                       print(review_text)
@@ -303,17 +306,12 @@ jobs:
 
           PY
 
-      - name: Display Review
-        if: steps.changes.outputs.any_changed == 'true'
-        run: |
-          echo "AI review completed successfully"
-
       - name: Summary
         if: always()
+        env:
+          COMMENT_POSTED: ${{ steps.review.outputs.comment_posted == 'true' }}
         run: |
-          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-          echo "  🧠 AI Code Review Completed"
-          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "AI code review comment posted: $COMMENT_POSTED" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report non-blocking AI failure
         if: failure()

@@ -144,9 +144,7 @@ class CodeParser:
                 # Build the dotted path of THIS class so its body members
                 # record the class that directly contains them.
                 nested_context = f"{parent_class}.{node.name}" if parent_class else node.name
-                collected.extend(
-                    self._collect_body_entities(node.body, file_path, imports, parent_class=nested_context)
-                )
+                collected.extend(self._collect_body_entities(node.body, file_path, imports, parent_class=nested_context))
             elif isinstance(node, ast.FunctionDef):
                 collected.append(self._parse_function(node, file_path, imports, parent_class=parent_class))
         return collected
@@ -314,19 +312,16 @@ class SemanticCodeSearch:
         """Index all code entities in the repository."""
         logger.info("Indexing codebase for semantic search...")
 
-        # Parse all Python files
-        for py_file in self.repo_root.rglob("*.py"):
-            if self._should_index(py_file):
-                entities = self.parser.parse_file(str(py_file))
-                for entity in entities:
-                    # Use qualified_name so two classes in the same file can
-                    # both define a method with the same bare name without
-                    # overwriting each other in the entity index.
-                    self.entities[f"{entity.file_path}:{entity.qualified_name}"] = entity
-                    # entity_index is list-valued and is used for case-
-                    # insensitive lookup by bare name, so keep that keyed
-                    # on the unqualified name.
-                    self.entity_index[entity.name.lower()].append(entity)
+        self.entities.clear()
+        self.entity_index.clear()
+        for py_file in self.indexer.iter_python_sources():
+            if py_file.name in {"__init__.py", "setup.py"}:
+                continue
+            for entity in self.parser.parse_file(str(py_file)):
+                # Qualified keys distinguish same-named methods. Name searches
+                # still use the case-insensitive, list-valued index.
+                self.entities[f"{entity.file_path}:{entity.qualified_name}"] = entity
+                self.entity_index[entity.name.lower()].append(entity)
 
         # Build call graph
         self._build_call_graph()
@@ -655,20 +650,6 @@ class SemanticCodeSearch:
             similarity += (keyword_matches / len(patterns["keywords"])) * 0.3
 
         return similarity
-
-    def _should_index(self, file_path: Path) -> bool:
-        """Check if file should be indexed."""
-        # Skip test files, cache, build artifacts
-        skip_dirs = {"__pycache__", ".pytest_cache", "build", "dist", ".git"}
-
-        if any(part in skip_dirs for part in file_path.parts):
-            return False
-
-        # Skip __init__.py and setup.py
-        if file_path.name in {"__init__.py", "setup.py"}:
-            return False
-
-        return True
 
 
 def main():

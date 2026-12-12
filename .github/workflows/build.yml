@@ -737,6 +737,14 @@ jobs:
           set -euo pipefail
           echo "Initial disk usage:"
           df -h
+          # Recent hosted lint jobs used about 2 GiB for checkout and installation.
+          if free_kib=$(df -Pk / | awk 'NR == 2 {print $4}') &&
+             [[ "$free_kib" =~ ^[0-9]+$ ]] &&
+             (( 10#$free_kib >= 40 * 1024 * 1024 )); then
+            echo "Skipping lint runner cleanup: ${free_kib} KiB free on / (at least 40 GiB)."
+            exit 0
+          fi
+          echo "Running lint runner cleanup: less than 40 GiB free on / or measurement unavailable."
           # Selective cleanup - free up disk while preserving Python toolcache
           sudo rm -rf /usr/share/dotnet || true
           sudo rm -rf /opt/ghc || true
@@ -800,6 +808,10 @@ jobs:
       - name: Validate CI contracts
         run: |
           make validate-ci
+
+      - name: Record final lint disk usage
+        if: always()
+        run: df -Pk /
 
   typecheck:
     name: Type Check

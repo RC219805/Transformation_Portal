@@ -13,6 +13,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
+if __package__:
+    from .export import write_text_atomic
+else:
+    from export import write_text_atomic
+
 
 @dataclass
 class PatternAnalysis:
@@ -82,7 +87,6 @@ class KnowledgeIntegrationEngine:
     def __init__(self):
         """Initialize the knowledge engine."""
         self.feedback_records: List[FeedbackRecord] = []
-        self.pattern_cache: Dict[str, PatternAnalysis] = {}
         self.recommendations: List[Recommendation] = []
         self.kpi_history: Dict[str, List[Tuple[datetime, float]]] = defaultdict(list)
 
@@ -123,10 +127,6 @@ class KnowledgeIntegrationEngine:
         )
         self.feedback_records.append(record)
 
-        # Clear cached analysis for this pipeline
-        if pipeline in self.pattern_cache:
-            del self.pattern_cache[pipeline]
-
         # Update KPIs
         self._update_kpis(pipeline, success, processing_time, quality_score)
 
@@ -164,12 +164,7 @@ class KnowledgeIntegrationEngine:
         Returns:
             Pattern analysis results
         """
-        # Check cache
-        cache_key = f"{pipeline}:{days}"
-        if cache_key in self.pattern_cache:
-            return self.pattern_cache[cache_key]
-
-        # Filter records for this pipeline and time window
+        # A rolling window changes as records arrive and as older records expire.
         cutoff = datetime.now() - timedelta(days=days)
         records = [r for r in self.feedback_records if r.pipeline == pipeline and r.timestamp >= cutoff]
 
@@ -202,7 +197,7 @@ class KnowledgeIntegrationEngine:
                 if error_type_match:
                     error_type = error_type_match.group(1)
                     failure_modes[error_type] += 1
-                    if error_type not in error_patterns:
+                    if failure_modes[error_type] == 1:
                         error_patterns.append(record.error_message[:100])  # First 100 chars
 
         # Analyze trends (compare first half vs second half of period)
@@ -245,7 +240,7 @@ class KnowledgeIntegrationEngine:
             key: counter.most_common(1)[0][0] for key, counter in successful_parameter_values.items() if counter
         }
 
-        analysis = PatternAnalysis(
+        return PatternAnalysis(
             pipeline_name=pipeline,
             total_runs=total_runs,
             success_rate=success_rate,
@@ -259,11 +254,6 @@ class KnowledgeIntegrationEngine:
             common_parameters=common_parameters,
             optimal_parameters=optimal_parameters,
         )
-
-        # Cache result
-        self.pattern_cache[cache_key] = analysis
-
-        return analysis
 
     def _analyze_trend(
         self,
@@ -322,7 +312,7 @@ class KnowledgeIntegrationEngine:
         if pipeline:
             pipelines = {pipeline}
 
-        for pipeline_name in pipelines:
+        for pipeline_name in sorted(pipelines):
             analysis = self.analyze_patterns(pipeline_name)
 
             # Recommendation: Low success rate
@@ -543,17 +533,17 @@ class KnowledgeIntegrationEngine:
 
     def export_knowledge_base(self, output_path: str):
         """Export knowledge base to JSON."""
+        pipelines = sorted({record.pipeline for record in self.feedback_records})
         data = {
             "export_time": datetime.now().isoformat(),
             "total_feedback_records": len(self.feedback_records),
-            "pipelines": list({r.pipeline for r in self.feedback_records}),
+            "pipelines": pipelines,
             "patterns": {},
             "recommendations": [],
             "kpi_summary": {},
         }
 
         # Export patterns for each pipeline
-        pipelines = {r.pipeline for r in self.feedback_records}
         for pipeline in pipelines:
             analysis = self.analyze_patterns(pipeline)
             data["patterns"][pipeline] = {
@@ -563,6 +553,7 @@ class KnowledgeIntegrationEngine:
                 "median_processing_time": analysis.median_processing_time,
                 "p95_processing_time": analysis.p95_processing_time,
                 "failure_modes": analysis.failure_modes,
+                "error_patterns": analysis.error_patterns,
                 "time_trend": analysis.time_trend,
                 "quality_trend": analysis.quality_trend,
                 "common_parameters": analysis.common_parameters,
@@ -580,6 +571,7 @@ class KnowledgeIntegrationEngine:
                     "description": rec.description,
                     "affected_component": rec.affected_component,
                     "suggested_action": rec.suggested_action,
+                    "evidence": rec.evidence,
                     "confidence": rec.confidence,
                 }
             )
@@ -590,8 +582,7 @@ class KnowledgeIntegrationEngine:
         for kpi_key, kpi_data in data["kpi_summary"].items():
             kpi_data["data_points"] = [(ts.isoformat(), val) for ts, val in kpi_data["data_points"]]
 
-        with open(output_path, "w") as f:
-            json.dump(data, f, indent=2)
+        write_text_atomic(output_path, json.dumps(data, indent=2, allow_nan=False))
 
 
 def main():

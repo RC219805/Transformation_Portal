@@ -2,7 +2,9 @@
 Tests for RAG Knowledge Integration Engine.
 """
 
+import json
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,7 @@ pytestmark = pytest.mark.unit
 agents_path = Path(__file__).parent.parent / ".github" / "agents"
 sys.path.insert(0, str(agents_path))
 
+from rag_system import knowledge_engine  # noqa: E402
 from rag_system.knowledge_engine import KnowledgeIntegrationEngine  # noqa: E402
 
 
@@ -541,6 +544,40 @@ class TestExport:
         pattern = data["patterns"]["depth_pipeline"]
         assert "success_rate" in pattern
         assert "avg_processing_time" in pattern
+
+    def test_export_includes_the_evidence_for_recommendations(self, engine, tmp_path):
+        for run in range(10):
+            engine.add_feedback("depth", str(run), False, 1.0, {}, error_message="ValueError: invalid shape")
+        output = tmp_path / "evidence.json"
+        engine.export_knowledge_base(str(output))
+        data = json.loads(output.read_text(encoding="utf-8"))
+        assert data["patterns"]["depth"]["error_patterns"] == ["ValueError: invalid shape"]
+        assert all(item["evidence"] for item in data["recommendations"])
+
+
+def test_rolling_success_rate_reflects_new_and_expired_feedback(engine, monkeypatch):
+    class Clock(datetime):
+        current = datetime(2026, 1, 1)
+
+        @classmethod
+        def now(cls):
+            return cls.current
+
+    monkeypatch.setattr(knowledge_engine, "datetime", Clock)
+    engine.add_feedback("depth", "first", True, 1.0, {})
+    assert engine.analyze_patterns("depth", days=1).success_rate == 1.0
+    assert engine.analyze_patterns("depth", days=30).success_rate == 1.0
+
+    Clock.current += timedelta(hours=12)
+    engine.add_feedback("depth", "second", False, 2.0, {})
+    assert engine.analyze_patterns("depth", days=1).success_rate == 0.5
+    assert engine.analyze_patterns("depth", days=30).success_rate == 0.5
+
+    Clock.current += timedelta(hours=13)
+    recent = engine.analyze_patterns("depth", days=1)
+    assert recent.total_runs == 1
+    assert recent.success_rate == 0.0
+    assert engine.analyze_patterns("depth", days=30).success_rate == 0.5
 
 
 if __name__ == "__main__":

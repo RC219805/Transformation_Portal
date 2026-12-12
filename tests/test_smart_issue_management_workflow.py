@@ -22,7 +22,7 @@ def _load_workflow() -> dict:
 def _run_triage_step() -> dict:
     workflow = _load_workflow()
     steps = workflow["jobs"]["smart-triage"]["steps"]
-    return next(step for step in steps if step.get("name") == "Smart Issue/PR Triage")
+    return next(step for step in steps if step.get("name") == "Smart Issue Triage")
 
 
 def test_smart_triage_workflow_remains_advisory_and_timeout_bounded() -> None:
@@ -33,6 +33,10 @@ def test_smart_triage_workflow_remains_advisory_and_timeout_bounded() -> None:
     assert job["continue-on-error"] == "true"
     assert job["timeout-minutes"] == "10"
     assert run_step["timeout-minutes"] == "4"
+    assert job["if"] == "vars.TP_ENABLE_AI_ADVISORIES == 'true'"
+    assert "pull-requests" not in workflow["permissions"]
+    summary = next(step for step in job["steps"] if step.get("name") == "AI Triage Status")
+    assert summary["env"]["COMMENT_POSTED"] == "${{ steps.triage.outputs.comment_posted == 'true' }}"
 
 
 def test_smart_triage_classifies_insufficient_quota_as_non_retryable() -> None:
@@ -72,16 +76,8 @@ def test_smart_triage_suppresses_fallback_pr_comments() -> None:
     assert "Fallback AI-unavailable diagnostics stay in logs only" in workflow
 
 
-def test_smart_triage_trigger_excludes_label_events() -> None:
+def test_smart_triage_triggers_only_on_new_or_reopened_issues() -> None:
     workflow = _load_workflow()
     triggers = workflow["on"]
 
-    issues_types = triggers["issues"]["types"]
-    pr_types = triggers["pull_request_target"]["types"]
-
-    assert "labeled" not in issues_types
-    assert "unlabeled" not in issues_types
-    assert "labeled" not in pr_types
-    assert "unlabeled" not in pr_types
-    assert set(issues_types) == {"opened", "reopened"}
-    assert set(pr_types) == {"opened", "reopened"}
+    assert triggers == {"issues": {"types": ["opened", "reopened"]}}

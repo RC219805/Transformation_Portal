@@ -22,6 +22,7 @@ if __package__ in (None, ""):
 from rag_system.authority import RETRIEVAL_MODES
 from rag_system.citation import CitationGenerator
 from rag_system.classifier import ArtifactClassifier
+from rag_system.export import write_text_atomic
 from rag_system.indexer import RepositoryIndexer
 from rag_system.knowledge_engine import KnowledgeIntegrationEngine
 from rag_system.reranker import ResultReranker
@@ -59,8 +60,7 @@ def cmd_index(args):
             "overlap_tokens": args.chunk_overlap,
         }
 
-        with open(args.output, "w") as f:
-            json.dump(stats, f, indent=2)
+        write_text_atomic(args.output, json.dumps(stats, indent=2, allow_nan=False))
 
         print(f"\nStats saved to: {args.output}")
 
@@ -116,7 +116,8 @@ def cmd_search(args):
 
 def cmd_cite(args):
     """Generate citations for a query."""
-    print(f"Generating citations for: {args.query}")
+    progress = sys.stderr if args.format == "json" else sys.stdout
+    print(f"Generating citations for: {args.query}", file=progress)
 
     # Index and retrieve
     indexer = RepositoryIndexer(args.repo_root)
@@ -142,12 +143,8 @@ def cmd_cite(args):
 
     # Save if requested
     if args.output:
-        with open(args.output, "w") as f:
-            if args.format == "json":
-                json.dump(citations, f, indent=2)
-            else:
-                f.write(formatted)
-        print(f"\nCitations saved to: {args.output}")
+        write_text_atomic(args.output, formatted)
+        print(f"\nCitations saved to: {args.output}", file=progress)
 
     return citations
 
@@ -231,19 +228,20 @@ def cmd_analyze(args):
     print(f"Analyzing feedback from: {args.feedback_file}")
 
     # Load feedback
-    with open(args.feedback_file, "r") as f:
+    with open(args.feedback_file, encoding="utf-8") as f:
         feedback_data = json.load(f)
 
     engine = KnowledgeIntegrationEngine()
 
     # Add feedback
-    for entry in feedback_data:
-        engine.add_feedback(entry)
+    records = feedback_data["records"] if isinstance(feedback_data, dict) else feedback_data
+    for entry in records:
+        engine.add_feedback(**{"parameters": {}, **entry})
 
     if args.pipeline:
         # Analyze specific pipeline
         print(f"\nAnalyzing pipeline: {args.pipeline}")
-        analysis = engine.analyze_pipeline(args.pipeline)
+        analysis = engine.analyze_patterns(args.pipeline)
 
         print(f"\nSuccess rate: {analysis.success_rate:.1%}")
         print(f"Processing time: avg={analysis.avg_processing_time:.2f}s, " f"p95={analysis.p95_processing_time:.2f}s")
@@ -260,8 +258,8 @@ def cmd_analyze(args):
         recommendations = engine.generate_recommendations()
 
         for rec in recommendations:
-            print(f"\n[{rec.type.upper()}] {rec.title}")
-            print(f"  Priority: {rec.priority}")
+            print(f"\n[{rec.recommendation_type.upper()}] {rec.title}")
+            print(f"  Priority: {rec.severity}")
             print(f"  Description: {rec.description}")
             if rec.suggested_action:
                 print(f"  Action: {rec.suggested_action}")
@@ -269,14 +267,12 @@ def cmd_analyze(args):
     elif args.query:
         # Natural language query
         print(f"\nQuery: {args.query}")
-        answer = engine.query(args.query)
+        answer = engine.query_natural_language(args.query)
         print(f"\nAnswer:\n{answer}")
 
     # Export if requested
     if args.export:
-        knowledge_base = engine.export_knowledge_base()
-        with open(args.export, "w") as f:
-            json.dump(knowledge_base, f, indent=2)
+        engine.export_knowledge_base(args.export)
         print(f"\nKnowledge base exported to: {args.export}")
 
 

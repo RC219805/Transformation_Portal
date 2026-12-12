@@ -4,6 +4,7 @@
 # This pre-commit hook enforces ADR-031 (Test Dependency Isolation Contract):
 # - Tests using @patch("transformers.*") or @patch("torch.*") must have import guards
 # - Prevents import-before-mock failures in offline CI environments
+# - Pass --tracked in CI to scan the whole tracked test tree
 #
 # Exit codes:
 #   0 - No violations detected
@@ -19,21 +20,44 @@ NC='\033[0m' # No Color
 
 # Track violations
 VIOLATIONS_FOUND=0
+SCANNED_FILES=0
 
 echo "🔍 Checking ML test isolation (ADR-031)..."
 
-# Find Python test files
-TEST_FILES=$(git diff --cached --name-only --diff-filter=ACM | grep '^tests/.*\.py$' || true)
+TEST_FILES=$(mktemp)
+trap 'rm -f "$TEST_FILES"' EXIT
 
-if [ -z "$TEST_FILES" ]; then
-    echo -e "${GREEN}✓${NC} No test files modified"
-    exit 0
-fi
+case "$#:${1-}" in
+    0:)
+        git diff --cached --name-only --diff-filter=ACM -z -- 'tests/*.py' > "$TEST_FILES"
+        if [ ! -s "$TEST_FILES" ]; then
+            echo -e "${GREEN}✓${NC} No test files modified"
+            exit 0
+        fi
+        ;;
+    1:--tracked)
+        git ls-files -z -- 'tests/*.py' > "$TEST_FILES"
+        if [ ! -s "$TEST_FILES" ]; then
+            echo 'ERROR: No tracked Python test files to scan' >&2
+            exit 1
+        fi
+        ;;
+    *)
+        echo "Usage: $0 [--tracked]" >&2
+        exit 2
+        ;;
+esac
 
 # Check each test file
-for FILE in $TEST_FILES; do
-    # Skip if file doesn't exist (deleted)
-    [ ! -f "$FILE" ] && continue
+while IFS= read -r -d '' FILE; do
+    if [ ! -f "$FILE" ]; then
+        if [ "${1-}" = "--tracked" ]; then
+            echo "ERROR: Missing tracked test file: $FILE" >&2
+            exit 1
+        fi
+        continue
+    fi
+    SCANNED_FILES=$((SCANNED_FILES + 1))
 
     # Check for @patch patterns (multiple variants):
     # - @patch("transformers.CLIPModel") or @patch('transformers.CLIPModel')
@@ -45,7 +69,7 @@ for FILE in $TEST_FILES; do
     # - With or without target= kwarg
     # - Full unittest.mock prefix
     # - Whole module or module.submodule patterns
-    PATCH_LINES=$(grep -nE '@(unittest\.mock\.)?patch\((target=)?["\x27'"'"'](transformers|torch)(["\x27'"'"']|\.)' "$FILE" || true)
+    PATCH_LINES=$(grep -nE "^[[:space:]]*@(unittest\\.mock\\.)?patch\\((target=)?[\"'](transformers|torch)([\"']|\\.)" "$FILE" || [ "$?" -eq 1 ])
 
     if [ -n "$PATCH_LINES" ]; then
         # File has ML mocking - check for import guard
@@ -63,7 +87,7 @@ for FILE in $TEST_FILES; do
             VIOLATIONS_FOUND=$((VIOLATIONS_FOUND + 1))
         fi
     fi
-done
+done < "$TEST_FILES"
 
 # Report results
 if [ $VIOLATIONS_FOUND -gt 0 ]; then
@@ -100,5 +124,5 @@ if [ $VIOLATIONS_FOUND -gt 0 ]; then
     exit 1
 fi
 
-echo -e "${GREEN}✓${NC} ML test isolation verified ($TEST_FILES)"
+echo -e "${GREEN}✓${NC} ML test isolation verified ($SCANNED_FILES Python files)"
 exit 0

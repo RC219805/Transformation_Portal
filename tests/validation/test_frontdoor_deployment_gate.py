@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 pytestmark = pytest.mark.unit
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = PROJECT_ROOT / "scripts" / "validation" / "check_frontdoor_deployment_gate.py"
+WORKFLOW_PATH = PROJECT_ROOT / ".github" / "workflows" / "frontdoor-deployment-gate.yml"
 
 
 def _load_module(module_name: str):
@@ -789,3 +793,86 @@ def test_generic_deployment_url_requires_explicit_target(capsys: pytest.CaptureF
         )
 
     assert "--deployment-target is required" in capsys.readouterr().err
+
+
+def test_workflow_uses_the_typed_fastapi_confirmation_input():
+    workflow = yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    dispatch_input = workflow["on"]["workflow_dispatch"]["inputs"]["confirm_fastapi_non_public"]
+    assert dispatch_input["type"] == "boolean"
+    assert dispatch_input["default"] == "false"
+    gate_step = next(
+        step for step in workflow["jobs"]["gate"]["steps"] if "make validate-frontdoor-deployment-gate" in step.get("run", "")
+    )
+    assert (
+        gate_step["env"]["TP_FRONTDOOR_GATE_CONFIRM_FASTAPI_NON_PUBLIC"]
+        == "${{ inputs.confirm_fastapi_non_public && '1' || '' }}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("confirmation", "has_public_url", "exit_code", "expected_result"),
+    [
+        ("", False, 1, "code=fastapi_attestation_missing"),
+        ("", True, 0, "code=fastapi_probe_blocked"),
+        ("1", False, 0, "code=fastapi_non_public_confirmed"),
+        ("1", True, 2, "Use either --fastapi-public-url or --confirm-fastapi-non-public"),
+    ],
+)
+def test_make_gate_preserves_the_fastapi_attestation_choices(
+    confirmation: str,
+    has_public_url: bool,
+    exit_code: int,
+    expected_result: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    module = _load_module("tests_frontdoor_gate_make_attestation")
+    frontdoor_url = "https://portal.example.test"
+    deployment_url = "https://portal-preview.vercel.app"
+    public_url = "https://api.example.test"
+    access_location = "https://team.cloudflareaccess.com/cdn-cgi/access/login"
+    mapping = {
+        **{(frontdoor_url, path): _probe(module, path=path, status=302, location=access_location) for path in ("/", "/login")},
+        **{
+            (deployment_url, path): _probe(module, path=path, status=401, headers={"X-Vercel-Id": "iad1::abc"})
+            for path in ("/", "/login")
+        },
+        **{(public_url, path): _probe(module, path=path, status=403) for path in ("/ready", "/healthz")},
+    }
+    monkeypatch.setattr(module, "_perform_request", _fake_request_factory(module, mapping))
+
+    # Capture the validator argv from the real Make recipe, then run it with mocked HTTP responses.
+    argv_file = tmp_path / "argv"
+    python_shim = tmp_path / "capture-argv"
+    python_shim.write_text('#!/bin/sh\nprintf \'%s\\0\' "$@" > "$FRONTDOOR_GATE_TEST_ARGV"\n', encoding="utf-8")
+    python_shim.chmod(0o700)
+    env = {name: value for name, value in os.environ.items() if not name.startswith("TP_FRONTDOOR_GATE_")}
+    env.update(
+        FRONTDOOR_GATE_TEST_ARGV=str(argv_file),
+        TP_FRONTDOOR_GATE_ENVIRONMENT="staging",
+        TP_FRONTDOOR_GATE_FRONTDOOR_URL=frontdoor_url,
+        TP_FRONTDOOR_GATE_CF_ACCESS_TEAM_DOMAIN="team.cloudflareaccess.com",
+        TP_FRONTDOOR_GATE_DEPLOYMENT_TARGET="vercel",
+        TP_FRONTDOOR_GATE_DEPLOYMENT_URL=deployment_url,
+        TP_FRONTDOOR_GATE_FASTAPI_PUBLIC_URL=public_url if has_public_url else "",
+        TP_FRONTDOOR_GATE_CONFIRM_FASTAPI_NON_PUBLIC=confirmation,
+    )
+    subprocess.run(
+        ["make", "validate-frontdoor-deployment-gate", f"PY={python_shim}"],
+        cwd=PROJECT_ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    script, *args = argv_file.read_text(encoding="utf-8").rstrip("\0").split("\0")
+    assert PROJECT_ROOT / script == SCRIPT_PATH
+    if exit_code == 2:
+        with pytest.raises(SystemExit) as error:
+            module.main(args)
+        assert error.value.code == exit_code
+        assert expected_result in capsys.readouterr().err
+    else:
+        assert module.main(args) == exit_code
+        assert expected_result in capsys.readouterr().out

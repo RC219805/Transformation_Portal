@@ -5,24 +5,26 @@ Indexes repository content (docs/, src/, tests/, agent files, changelogs, README
 into chunks with metadata for efficient retrieval.
 """
 
+import ast
 import hashlib
 import json
 import os
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 from uuid import uuid4
 
 from .authority import CATALOG_PATH, DocumentationCatalog
 from .config import get_config
 from .exceptions import CacheError, IndexingError
+from .export import write_text_atomic
 from .logger import get_logger
 
 logger = get_logger(__name__)
 
 CACHE_FORMAT_VERSION = 3
 CACHE_FORMAT_NAME = "tp.rag.chunks.v3"
+PYTHON_CHUNKING_VERSION = 2
 CACHE_FILENAME = "chunks.json"
 LEGACY_CACHE_FILENAME = "chunks.pkl"
 
@@ -243,13 +245,8 @@ class RepositoryIndexer:
             (".github/agents", "agent"),
             ("examples", "code"),
         ):
-            for root, directories, names in os.walk(self.repo_root / rel_path):
-                directory = Path(root)
-                directories[:] = sorted(name for name in directories if self._should_index(directory / name, directory=True))
-                for name in names:
-                    file_path = directory / name
-                    if file_path.is_file() and self._should_index(file_path):
-                        files[file_path] = chunk_type
+            for file_path in self._walk_sources(self.repo_root / rel_path):
+                files[file_path] = chunk_type
 
         for pattern in (
             "README*.md",
@@ -271,10 +268,38 @@ class RepositoryIndexer:
                 files[file_path] = "agent"
         return sorted(files.items(), key=lambda item: item[0].relative_to(self.repo_root).as_posix())
 
+    def iter_python_sources(self) -> Iterator[Path]:
+        """Find live Python sources, including standalone packages outside src/."""
+        return self._walk_sources(self.repo_root, python_only=True)
+
+    def _walk_sources(self, root: Path, *, python_only: bool = False) -> Iterator[Path]:
+        if root.is_symlink():
+            return
+        for current, directories, names in os.walk(root):
+            directory = Path(current)
+            directories[:] = sorted(
+                name
+                for name in directories
+                if self._should_index(directory / name, directory=True)
+                and not (python_only and name in {"archive", "_archive"})
+            )
+            for name in sorted(names):
+                file_path = directory / name
+                if python_only and file_path.suffix != ".py":
+                    continue
+                if self._should_index(file_path) and file_path.is_file():
+                    yield file_path
+
     def _fingerprint_sources(self, sources: List[Tuple[Path, str, str]], catalog_fingerprint: Optional[str] = None) -> str:
         """Hash an ordered inventory of source digests and effective settings."""
         digest = hashlib.sha256()
-        settings = [CACHE_FORMAT_VERSION, self.chunk_size, self.overlap, catalog_fingerprint or self.catalog.fingerprint]
+        settings = [
+            CACHE_FORMAT_VERSION,
+            PYTHON_CHUNKING_VERSION,
+            self.chunk_size,
+            self.overlap,
+            catalog_fingerprint or self.catalog.fingerprint,
+        ]
         digest.update(json.dumps(settings, separators=(",", ":")).encode("utf-8"))
         for file_path, chunk_type, source_hash in sources:
             entry = [file_path.relative_to(self.repo_root).as_posix(), chunk_type, source_hash]
@@ -313,6 +338,8 @@ class RepositoryIndexer:
             ".tox",
             "venv",
             ".venv",
+            ".runtime",
+            ".rag_cache",
             "dist",
             "build",
         }
@@ -320,7 +347,9 @@ class RepositoryIndexer:
         if file_path.relative_to(self.repo_root).as_posix() == CATALOG_PATH:
             return False
         parts = file_path.relative_to(self.repo_root).parts
-        if any(part in skip_dirs for part in parts):
+        if any(part in skip_dirs or part.startswith(".venv-") for part in parts):
+            return False
+        if (directory or file_path.suffix == ".py") and file_path.is_symlink():
             return False
         if file_path.is_relative_to(self.cache_dir):
             return False
@@ -329,6 +358,9 @@ class RepositoryIndexer:
             return False
         if directory:
             return True
+
+        if file_path.suffix == ".py" and any(part in {"archive", "_archive"} for part in parts[:-1]):
+            return False
 
         # Index specific file types
         valid_extensions = {".py", ".md", ".rst", ".txt", ".yaml", ".yml", ".json", ".toml", ".cfg", ".sh", ".bash"}
@@ -354,7 +386,7 @@ class RepositoryIndexer:
 
         first_chunk = len(self.chunks)
         # For Python files, try to chunk by function/class
-        if file_path.suffix == ".py" and chunk_type in ("code", "test"):
+        if file_path.suffix == ".py":
             self._chunk_python_file(content, rel_path, chunk_type, language)
         else:
             self._chunk_text(content, rel_path, chunk_type, language)
@@ -366,85 +398,44 @@ class RepositoryIndexer:
 
     def _chunk_python_file(self, content: str, file_path: str, chunk_type: str, language: str):
         """Chunk Python files by functions and classes when possible."""
-        lines = content.split("\n")
-
-        # Try to identify function/class boundaries
-        boundaries = self._find_python_boundaries(lines)
-
-        if boundaries:
-            # Chunk by logical units (functions/classes)
-            for start, end in boundaries:
-                chunk_content = "\n".join(lines[start:end])
-                if len(chunk_content.strip()) > 50:  # Skip very small chunks
-                    metadata = self._extract_python_metadata(chunk_content)
-                    self.chunks.append(
-                        DocumentChunk(
-                            content=chunk_content,
-                            file_path=file_path,
-                            start_line=start + 1,
-                            end_line=end,
-                            chunk_type=chunk_type,
-                            language=language,
-                            metadata=metadata,
-                        )
-                    )
-        else:
-            # Fall back to text chunking
+        try:
+            tree = ast.parse(content, filename=file_path)
+        except (SyntaxError, RecursionError):
             self._chunk_text(content, file_path, chunk_type, language)
+            return
 
-    def _find_python_boundaries(self, lines: List[str]) -> List[Tuple[int, int]]:
-        """Find function and class boundaries in Python code."""
-        boundaries = []
-        current_start = None
-        indent_stack = []
+        entities = sorted(
+            (node for node in ast.walk(tree) if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))),
+            key=lambda node: node.lineno,
+        )
+        if not entities:
+            self._chunk_text(content, file_path, chunk_type, language)
+            return
 
-        for i, line in enumerate(lines):
-            stripped = line.lstrip()
-
-            # Detect function or class definition
-            if stripped.startswith(("def ", "class ", "async def ")):
-                if current_start is not None:
-                    boundaries.append((current_start, i))
-                current_start = i
-                indent_stack = [len(line) - len(stripped)]
-            elif current_start is not None:
-                # Track indentation to detect end of block
-                if stripped and not stripped.startswith("#"):
-                    current_indent = len(line) - len(stripped)
-                    if current_indent <= indent_stack[0] and i > current_start + 1:
-                        boundaries.append((current_start, i))
-                        current_start = None
-                        indent_stack = []
-
-        # Add final boundary
-        if current_start is not None:
-            boundaries.append((current_start, len(lines)))
-
-        return boundaries
-
-    def _extract_python_metadata(self, code: str) -> Dict:
-        """Extract metadata from Python code chunk."""
-        metadata = {}
-
-        # Extract function/class name
-        first_line = code.split("\n")[0].strip()
-        if first_line.startswith("def ") or first_line.startswith("async def "):
-            match = re.match(r"(?:async\s+)?def\s+(\w+)", first_line)
-            if match:
-                metadata["function_name"] = match.group(1)
-                metadata["entity_type"] = "function"
-        elif first_line.startswith("class "):
-            match = re.match(r"class\s+(\w+)", first_line)
-            if match:
-                metadata["class_name"] = match.group(1)
-                metadata["entity_type"] = "class"
-
-        # Extract docstring if present
-        docstring_match = re.search(r'(?:"""|\'\'\')(.*?)(?:"""|\'\'\')', code, re.DOTALL)
-        if docstring_match:
-            metadata["docstring"] = docstring_match.group(1).strip()[:200]  # First 200 chars
-
-        return metadata
+        lines = content.split("\n")
+        for node in entities:
+            start = min([node.lineno, *(decorator.lineno for decorator in node.decorator_list)])
+            if node.decorator_list:
+                # A parenthesized decorator may start on a prior line to its AST expression.
+                while start > 1 and not lines[start - 1].lstrip().startswith("@"):
+                    start -= 1
+            end = node.end_lineno or node.lineno
+            entity_type = "class" if isinstance(node, ast.ClassDef) else "function"
+            metadata = {"entity_type": entity_type, f"{entity_type}_name": node.name}
+            docstring = ast.get_docstring(node)
+            if docstring:
+                metadata["docstring"] = docstring[:200]
+            self.chunks.append(
+                DocumentChunk(
+                    content="\n".join(lines[start - 1 : end]),
+                    file_path=file_path,
+                    start_line=start,
+                    end_line=end,
+                    chunk_type=chunk_type,
+                    language=language,
+                    metadata=metadata,
+                )
+            )
 
     def _chunk_text(self, content: str, file_path: str, chunk_type: str, language: Optional[str]):
         """Chunk text content with overlap."""
@@ -725,8 +716,7 @@ def main():
             print(f"Content preview: {chunk.content[:150]}...")
 
     # Save statistics
-    with open(args.output, "w") as f:
-        json.dump(stats, f, indent=2)
+    write_text_atomic(args.output, json.dumps(stats, indent=2, allow_nan=False))
     print(f"\nStatistics saved to {args.output}")
 
 

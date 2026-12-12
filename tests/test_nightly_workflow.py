@@ -407,6 +407,45 @@ def test_audit_evidence_is_always_retained_and_all_failed_suites_notify() -> Non
     assert {clause.strip() for clause in notify["if"].strip().split("||")} == expected
 
 
+@pytest.mark.parametrize(("pytest_exit", "output"), [(0, "pytest log"), (1, "pytest failure"), (0, "")])
+def test_stress_step_retains_evidence_and_preserves_failure(tmp_path: Path, pytest_exit: int, output: str) -> None:
+    steps = {step.get("name"): step for step in _workflow()["jobs"]["stress-tests"]["steps"]}
+    pytest_stub = tmp_path / "pytest"
+    pytest_stub.write_text(f"#!/bin/bash\nprintf '%s' '{output}'\nexit {pytest_exit}\n", encoding="utf-8")
+    pytest_stub.chmod(0o755)
+    log_file = tmp_path / "nightly-stress.log"
+    env = {**os.environ, "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"], "STRESS_LOG": str(log_file)}
+    result = _shell(steps["Run stress tests"]["run"], env, tmp_path)
+    assert result.returncode == (pytest_exit or int(not output))
+    assert log_file.read_text(encoding="utf-8") == output
+    upload = steps["Upload stress test logs"]
+    assert upload["if"] == "always()"
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert upload["with"]["path"] == steps["Run stress tests"]["env"]["STRESS_LOG"]
+
+
+def test_allocator_check_writes_rss_samples_and_uploads_them(tmp_path: Path) -> None:
+    pytest.importorskip("psutil")
+    job = _workflow()["jobs"]["memory-leak-detection"]
+    steps = {step.get("name"): step for step in job["steps"]}
+    profile = tmp_path / "memory_profile.txt"
+    env = {
+        **os.environ,
+        "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+        "MEMORY_PROFILE": str(profile),
+    }
+    result = _shell(steps["Record NumPy allocator RSS"]["run"], env, tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    evidence = profile.read_text(encoding="utf-8")
+    assert "NumPy allocator RSS at iteration 0:" in evidence
+    assert "NumPy allocator RSS at iteration 100:" in evidence
+    assert "NumPy allocator RSS growth:" in evidence
+    upload = steps["Upload memory profile"]
+    assert upload["if"] == "always()"
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert upload["with"]["path"] == steps["Record NumPy allocator RSS"]["env"]["MEMORY_PROFILE"]
+
+
 def _installer_environment(tmp_path: Path, **updates: str) -> dict[str, str]:
     interpreter = tmp_path / "controlled-python"
     interpreter.write_text(

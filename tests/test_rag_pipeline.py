@@ -13,17 +13,16 @@ import sys
 import tempfile
 from pathlib import Path
 
-# Make the rag_system package importable when tests are invoked directly
-# (pytest discovery handles this for typical layouts; this keeps `python
-# tests/test_rag_pipeline.py` working too).
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
 import pytest
-from rag_system.citation import CitationGenerator
-from rag_system.indexer import DocumentChunk, RepositoryIndexer
-from rag_system.reranker import ResultReranker
-from rag_system.retriever import HybridRetriever
-from rag_system.templates import CodeModificationResponse, PromptTemplates
+
+pytestmark = pytest.mark.unit
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".github" / "agents"))
+
+from rag_system.citation import CitationGenerator  # noqa: E402
+from rag_system.indexer import DocumentChunk, RepositoryIndexer  # noqa: E402
+from rag_system.reranker import ResultReranker  # noqa: E402
+from rag_system.retriever import HybridRetriever  # noqa: E402
+from rag_system.templates import CodeModificationResponse, PromptTemplates  # noqa: E402
 
 
 @pytest.fixture
@@ -35,8 +34,7 @@ def temp_repo():
         # Create sample documentation
         docs_dir = repo_path / "docs"
         docs_dir.mkdir()
-        (docs_dir / "README.md").write_text(
-            """
+        (docs_dir / "README.md").write_text("""
 # Depth Pipeline Documentation
 
 The depth pipeline processes images using Depth Anything V2 for monocular depth estimation.
@@ -45,14 +43,12 @@ The depth pipeline processes images using Depth Anything V2 for monocular depth 
 - Depth-aware tone mapping
 - Atmospheric effects
 - Zone-based processing
-        """
-        )
+        """)
 
         # Create sample source code
         src_dir = repo_path / "src"
         src_dir.mkdir()
-        (src_dir / "pipeline.py").write_text(
-            """
+        (src_dir / "pipeline.py").write_text("""
 def process_image(image_path, depth_map):
     '''Process image with depth information.
 
@@ -65,20 +61,17 @@ def process_image(image_path, depth_map):
     '''
     # Apply depth-aware processing
     return processed_image
-        """
-        )
+        """)
 
         # Create sample test
         tests_dir = repo_path / "tests"
         tests_dir.mkdir()
-        (tests_dir / "test_pipeline.py").write_text(
-            """
+        (tests_dir / "test_pipeline.py").write_text("""
 def test_process_image():
     '''Test depth pipeline processing.'''
     result = process_image('test.jpg', depth_map)
     assert result is not None
-        """
-        )
+        """)
 
         yield str(repo_path)
 

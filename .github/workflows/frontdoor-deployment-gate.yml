@@ -123,7 +123,7 @@ jobs:
           TP_FRONTDOOR_GATE_DEPLOYMENT_URL: ${{ github.event.inputs.deployment_url }}
           TP_FRONTDOOR_GATE_VERCEL_DEPLOYMENT_URL: ${{ github.event.inputs.vercel_deployment_url }}
           TP_FRONTDOOR_GATE_FASTAPI_PUBLIC_URL: ${{ github.event.inputs.fastapi_public_url }}
-          TP_FRONTDOOR_GATE_CONFIRM_FASTAPI_NON_PUBLIC: ${{ github.event.inputs.confirm_fastapi_non_public && '1' || '' }}
+          TP_FRONTDOOR_GATE_CONFIRM_FASTAPI_NON_PUBLIC: ${{ inputs.confirm_fastapi_non_public && '1' || '' }}
           TP_FRONTDOOR_GATE_TIMEOUT_SECONDS: ${{ github.event.inputs.timeout_seconds }}
           TP_FRONTDOOR_GATE_USER_AGENT: ${{ github.event.inputs.user_agent }}
         run: |

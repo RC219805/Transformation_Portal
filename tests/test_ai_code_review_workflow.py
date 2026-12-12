@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -35,6 +37,11 @@ def test_ai_code_review_workflow_remains_advisory_and_timeout_bounded() -> None:
     assert job["continue-on-error"] == "true"
     assert job["timeout-minutes"] == "10"
     assert run_step["timeout-minutes"] == "4"
+    assert "vars.TP_ENABLE_AI_ADVISORIES == 'true'" in job["if"]
+    summary = next(step for step in job["steps"] if step.get("name") == "Summary")
+    assert summary["env"]["COMMENT_POSTED"] == "${{ steps.review.outputs.comment_posted == 'true' }}"
+    assert "if post_response.status_code == 201:" in run_step["run"]
+    assert 'output.write("comment_posted=true\\n")' in run_step["run"]
 
 
 @pytest.mark.parametrize("api_key", ["", "test-api-key"])
@@ -93,3 +100,41 @@ def test_ai_code_review_suppresses_fallback_pr_comments() -> None:
     assert "if should_post_review_comment and review_text:" in workflow
     assert "Post comments only when OpenAI returned real review content." in workflow
     assert "attempt even if fallback review_text used" not in workflow
+
+
+@pytest.mark.parametrize(("model_status", "comment_status"), [(200, 201), (200, 403), (429, 201)])
+def test_ai_code_review_records_only_an_accepted_comment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model_status: int, comment_status: int
+) -> None:
+    delivery_attempts = []
+
+    def post(url, **kwargs):
+        if url.startswith("https://api.openai.com/"):
+            payload = {"choices": [{"message": {"content": "Review text"}}]}
+            if model_status == 429:
+                payload = {"error": {"code": "insufficient_quota"}}
+            return SimpleNamespace(status_code=model_status, text="", json=lambda: payload)
+        delivery_attempts.append(kwargs["json"]["body"])
+        return SimpleNamespace(status_code=comment_status)
+
+    files = [{"filename": "workflow.py", "patch": "+print('hello')"}]
+    response = SimpleNamespace(status_code=200, headers={}, json=lambda: files)
+    monkeypatch.setitem(sys.modules, "requests", SimpleNamespace(get=lambda *_args, **_kwargs: response, post=post))
+    output = tmp_path / "github-output"
+    output.touch()
+    for key, value in {
+        "OPENAI_API_KEY": "test",
+        "GH_TOKEN": "test",
+        "PR_NUMBER": "1",
+        "REPO": "example/portal",
+        "RESPONSE_FILE": str(tmp_path / "review"),
+        "GITHUB_OUTPUT": str(output),
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    script = "\n".join(_run_ai_code_review_step()["run"].splitlines()[1:-1])
+    exec(compile(script, "ai-code-review.yml", "exec"), {})
+    assert len(delivery_attempts) == (1 if model_status == 200 else 0)
+    assert output.read_text(encoding="utf-8") == (
+        "comment_posted=true\n" if model_status == 200 and comment_status == 201 else ""
+    )

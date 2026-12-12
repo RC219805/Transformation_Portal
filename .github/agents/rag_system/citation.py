@@ -241,7 +241,7 @@ class CitationGenerator:
             for cite in citations
         ]
 
-        return json.dumps({"citations": citations_dict}, indent=2)
+        return json.dumps({"citations": citations_dict}, indent=2, allow_nan=False)
 
 
 def main():

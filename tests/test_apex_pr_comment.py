@@ -275,6 +275,9 @@ def test_measurement_reader_retains_explicit_twenty_image_measurements(tmp_path)
     assert stats[0]["measurement_unit"] == "image_wall_seconds"
     assert stats[0]["workload_id"] == "a" * 64
     assert stats[0]["is_insufficient_data"] is False
+    report = apex_pr_comment.generate_pr_comment(run_id="real-run", commit_sha="a" * 40, v1_stats=[], v2_stats=stats)
+    assert "**Measurements (v2 / local / reader-fixture):** 20 independent / 20 capsules" in report
+    assert "**Budget evaluation (v2 / local / reader-fixture):** Eligible" in report
 
 
 def test_measurement_reader_reports_one_batch_for_twenty_capsules(tmp_path):
@@ -286,6 +289,7 @@ def test_measurement_reader_reports_one_batch_for_twenty_capsules(tmp_path):
     assert stats[0]["is_insufficient_data"] is True
     assert "1 independent / 20 capsules" in report
     assert "batch_wall_seconds" in report
+    assert "Ineligible (`insufficient_independent_measurements`)" in report
 
 
 def test_measurement_reader_comparison_does_not_pool_units_or_workloads(tmp_path):
