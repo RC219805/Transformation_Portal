@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import subprocess
 import sys
 import tarfile
 import urllib.error
@@ -12,8 +13,6 @@ from zipfile import ZipFile
 
 import pytest
 import yaml
-
-from scripts.ci.check_release_distributions import verify_distributions
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,16 +69,40 @@ def _write_source_archive(path, metadata=PKG_INFO, pyproject=PROJECT, timestamp=
             archive.addfile(member, io.BytesIO(content))
 
 
+def _verify_distributions(pyproject: Path, dist: Path, ref: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(ROOT / "scripts/ci/check_release_distributions.py"),
+            "--pyproject",
+            str(pyproject),
+            "--dist",
+            str(dist),
+            "--ref",
+            ref,
+            "--source-date-epoch",
+            "1760000000",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def test_release_metadata_matches_and_source_archive_is_reproducible(distributions):
     pyproject, dist = distributions
     archive = dist / f"{SOURCE}.tar.gz"
     _write_source_archive(archive, timestamp=1)
-    args = (pyproject, dist, "refs/tags/v0.8.0", 1760000000)
-    assert str(verify_distributions(*args)) == "0.8.0"
+    result = _verify_distributions(pyproject, dist, "refs/tags/v0.8.0")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "0.8.0"
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 
     _write_source_archive(archive, timestamp=2)
-    verify_distributions(*args)
+    result = _verify_distributions(pyproject, dist, "refs/tags/v0.8.0")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "0.8.0"
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest
 
 
@@ -97,8 +120,9 @@ def test_release_metadata_rejects_version_mismatch(distributions, ref, wheel, sd
     with ZipFile(dist / f"{SOURCE}-py3-none-any.whl", "w") as archive:
         archive.writestr(f"{SOURCE}.dist-info/METADATA", wheel)
     _write_source_archive(dist / f"{SOURCE}.tar.gz", metadata=sdist, pyproject=source)
-    with pytest.raises(ValueError, match=error):
-        verify_distributions(pyproject, dist, ref, 1760000000)
+    result = _verify_distributions(pyproject, dist, ref)
+    assert result.returncode == 1
+    assert error in result.stderr
 
 
 @pytest.mark.parametrize(
