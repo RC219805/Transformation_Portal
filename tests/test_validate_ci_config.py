@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -1089,3 +1090,56 @@ def test_frontdoor_workflows_pin_the_patched_node_runtime(workflow: str) -> None
     for step in node_steps:
         assert step["with"]["node-version"] == "22.23.5"
         assert "node-version-file" not in step["with"]
+
+
+@pytest.mark.parametrize(
+    ("available_kib", "skips_cleanup"),
+    [(41 * 1024 * 1024, True), (40 * 1024 * 1024, True), (40 * 1024 * 1024 - 1, False), ("unavailable", False), (None, False)],
+)
+def test_build_workflow_conditions_lint_disk_cleanup_on_available_space(available_kib, skips_cleanup):
+    _, config = _load_config(BUILD_WORKFLOW_PATH)
+    cleanup = next(
+        step["run"] for step in config["jobs"]["lint"]["steps"] if step.get("name") == "Maximize available disk space"
+    )
+    awk = shutil.which("awk")
+    assert awk is not None
+    measure_disk = (
+        "return 1"
+        if available_kib is None
+        else f"printf '%s\\n' 'Filesystem 1024-blocks Used Available Capacity Mounted' '/dev/root 1 1 {available_kib} 1% /'"
+    )
+    mock_commands = f"""
+PATH=/nonexistent
+df() {{
+    if [[ $1 == -Pk ]]; then
+        {measure_disk}
+    else
+        printf 'disk usage\\n'
+    fi
+}}
+awk() {{ {shlex.quote(awk)} "$@"; }}
+sudo() {{ printf 'sudo %s\\n' "$*"; }}
+docker() {{ printf 'docker %s\\n' "$*"; }}
+"""
+    result = subprocess.run(["bash", "-c", mock_commands + cleanup], capture_output=True, text=True, check=True)
+    assert "Initial disk usage:" in result.stdout
+    assert ("Skipping lint runner cleanup" in result.stdout) is skips_cleanup
+    assert ("Disk usage after cleanup:" in result.stdout) is not skips_cleanup
+    assert ("sudo rm -rf /usr/share/dotnet" in result.stdout) is not skips_cleanup
+    assert ("docker system prune -af --volumes" in result.stdout) is not skips_cleanup
+
+
+def test_build_workflow_keeps_docker_capacity_and_test_disk_cleanup():
+    _, config = _load_config(BUILD_WORKFLOW_PATH)
+    jobs = config["jobs"]
+    lint_final = next(step for step in jobs["lint"]["steps"] if step.get("name") == "Record final lint disk usage")
+    assert lint_final["if"] == "always()"
+    assert lint_final["run"] == "df -Pk /"
+    test_cleanup = next(step["run"] for step in jobs["test"]["steps"] if step.get("name") == "Maximize available disk space")
+    assert "docker system prune -af --volumes" in test_cleanup
+    assert "free_kib" not in test_cleanup
+
+    docker_steps = {step.get("name"): step.get("run", "") for step in jobs["docker-cpu-runtime"]["steps"]}
+    for step_name in ("Reserve Docker build disk space", "Verify GPU build disk space"):
+        assert "df -Pk /" in docker_steps[step_name]
+        assert "free_kib < 30 * 1024 * 1024" in docker_steps[step_name]

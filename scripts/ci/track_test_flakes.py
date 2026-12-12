@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,6 +26,8 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LEDGER_PATH = REPO_ROOT / "tests" / "flake_ledger.json"
+TRACKED_OUTCOMES = frozenset({"passed", "failed"})
+PYTEST_OUTCOMES = TRACKED_OUTCOMES | {"skipped", "error", "xfailed", "xpassed", "rerun"}
 
 
 def load_ledger(ledger_path: Path | None = None) -> dict[str, Any]:
@@ -69,23 +72,18 @@ def save_ledger(ledger: dict[str, Any], ledger_path: Path | None = None) -> None
         raise e
 
 
-def parse_pytest_json(report_path: Path) -> dict[str, Any]:
+def parse_pytest_json(report_path: Path, *, require_evidence: bool = False) -> dict[str, Any]:
     """Parse pytest JSON report with error handling."""
     try:
-        with open(report_path) as f:
+        with open(report_path, encoding="utf-8") as f:
             return json.load(f)
-    except json.JSONDecodeError as e:
-        print(
-            f"⚠️  Error: Malformed JSON in {report_path}: {e}",
-            file=sys.stderr,
-        )
-        return {"tests": []}  # Return empty but valid structure
-    except IOError as e:
-        print(
-            f"⚠️  Error: Cannot read {report_path}: {e}",
-            file=sys.stderr,
-        )
-        return {"tests": []}
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
+        message = "Cannot read" if isinstance(exc, OSError) else "Malformed JSON in"
+        detail = f"{message} {report_path}: {exc}"
+        if require_evidence:
+            raise ValueError(detail) from exc
+        print(f"⚠️  Error: {detail}", file=sys.stderr)
+    return {"tests": []}
 
 
 def update_test_record(ledger: dict[str, Any], test_id: str, outcome: str, duration: float) -> None:
@@ -144,19 +142,40 @@ def update_test_record(ledger: dict[str, Any], test_id: str, outcome: str, durat
             record["status"] = "stable"
 
 
-def process_report(report_path: Path, ledger: dict[str, Any]) -> dict[str, Any]:
+def process_report(report_path: Path, ledger: dict[str, Any], *, require_evidence: bool = False) -> dict[str, Any]:
     """Process pytest JSON report and update ledger."""
-    report = parse_pytest_json(report_path)
+    report = parse_pytest_json(report_path, require_evidence=require_evidence)
+    if require_evidence and (not isinstance(report, dict) or not isinstance(report.get("tests"), list) or not report["tests"]):
+        raise ValueError(f"{report_path}: expected a nonempty tests array in the pytest report")
 
-    # Parse test results
-    for test in report.get("tests", []):
+    observations = []
+    for index, test in enumerate(report.get("tests", []), start=1):
+        if require_evidence and (
+            not isinstance(test, dict)
+            or not isinstance(test.get("nodeid"), str)
+            or not test["nodeid"].strip()
+            or not isinstance(test.get("outcome"), str)
+            or test["outcome"] not in PYTEST_OUTCOMES
+        ):
+            raise ValueError(f"{report_path}: test #{index} needs a nodeid and a valid pytest outcome")
+
         test_id = test["nodeid"]
-        outcome = test["outcome"]  # passed, failed, skipped
-        duration = test.get("call", {}).get("duration", 0.0)
+        outcome = test["outcome"]
+        if outcome not in TRACKED_OUTCOMES:
+            continue
+        call = test.get("call", {})
+        if require_evidence and not isinstance(call, dict):
+            raise ValueError(f"{report_path}: test #{index} has an invalid call record")
+        duration = call.get("duration", 0.0)
+        if require_evidence and (type(duration) not in (int, float) or not math.isfinite(duration) or duration < 0):
+            raise ValueError(f"{report_path}: test #{index} has an invalid call duration")
+        observations.append((test_id, outcome, duration))
 
-        # Only track passed/failed (skip skipped tests)
-        if outcome in ("passed", "failed"):
-            update_test_record(ledger, test_id, outcome, duration)
+    if require_evidence and not observations:
+        raise ValueError(f"{report_path}: contains no passed or failed test outcomes to track")
+
+    for test_id, outcome, duration in observations:
+        update_test_record(ledger, test_id, outcome, duration)
 
     return ledger
 
@@ -208,7 +227,8 @@ def main() -> int:
     parser.add_argument(
         "report",
         type=Path,
-        help="Path to pytest JSON report file",
+        nargs="+",
+        help="Path to a pytest JSON report file (repeat to track multiple reports together)",
     )
     parser.add_argument(
         "--ledger",
@@ -221,20 +241,28 @@ def main() -> int:
         action="store_true",
         help="Suppress summary output",
     )
+    parser.add_argument(
+        "--require-evidence",
+        action="store_true",
+        help="Fail unless every report contains a valid test inventory with passed or failed outcomes",
+    )
 
     args = parser.parse_args()
 
-    if not args.report.exists():
-        print(f"❌ Error: Report file not found: {args.report}", file=sys.stderr)
-        return 1
-
-    # Load ledger
     ledger = load_ledger(args.ledger)
+    for report_path in args.report:
+        if not report_path.exists():
+            print(f"❌ Error: Report file not found: {report_path}", file=sys.stderr)
+            return 1
+        if args.require_evidence and not args.quiet:
+            print(f"Processing {report_path}...", flush=True)
+        try:
+            process_report(report_path, ledger, require_evidence=args.require_evidence)
+        except ValueError as exc:
+            print(f"❌ Error: {exc}", file=sys.stderr)
+            return 1
 
-    # Process report
-    ledger = process_report(args.report, ledger)
-
-    # Save ledger
+    # Publish only after every input report has been processed.
     save_ledger(ledger, args.ledger)
 
     # Print summary

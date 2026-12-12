@@ -27,7 +27,9 @@ permissions:
 jobs:
   build:
     name: Build distribution packages
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.release-metadata.outputs.version }}
 
     steps:
     - name: Checkout code
@@ -42,24 +44,58 @@ jobs:
 
     - name: Install build dependencies
       run: |
-        python -m pip install --upgrade pip
-        pip install build twine
+        python -m pip install "setuptools==84.1.0" "build==1.6.1" "twine==7.0.0" \
+          "auditwheel==6.8.2" "patchelf==0.19.3.0"
 
-    - name: Build source and wheel distributions
+    - name: Build and verify release identity
+      id: release-metadata
+      env:
+        RELEASE_REF: ${{ github.ref }}
+        # The native probe's debug info otherwise embeds the random build path.
+        CFLAGS: -g0
       run: |
-        python -m build --wheel --sdist --outdir dist/
+        export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+        original_dist="$(mktemp -d "$RUNNER_TEMP/release-dist.XXXXXXXX")"
+        python -m build --no-isolation --outdir "$original_dist/"
+        python -m auditwheel repair --plat manylinux_2_28_x86_64 --only-plat \
+          --wheel-dir dist/ "$original_dist/"*.whl
+        cp "$original_dist/"*.tar.gz dist/
+        release_version="$(python -I scripts/ci/check_release_distributions.py \
+          --dist dist --ref "$RELEASE_REF" --source-date-epoch "$SOURCE_DATE_EPOCH")"
+        echo "version=$release_version" >> "$GITHUB_OUTPUT"
 
     - name: Check distribution
       run: |
-        twine check dist/*
+        python -m twine check dist/*
 
-    - name: Verify package contents
+    - name: Smoke test the installed wheel
+      env:
+        RELEASE_VERSION: ${{ steps.release-metadata.outputs.version }}
       run: |
-        echo "=== Wheel contents ==="
-        python -m zipfile -l dist/*.whl | head -30
-        echo ""
-        echo "=== Source distribution contents ==="
-        tar -tzf dist/*.tar.gz | head -30
+        smoke_env="$(mktemp -d "$RUNNER_TEMP/release-smoke.XXXXXXXX")"
+        python -m venv "$smoke_env"
+        smoke_python="$smoke_env/bin/python"
+        "$smoke_python" -I -m pip install -c requirements/ci.txt -r requirements/base.txt dist/*.whl
+        "$smoke_python" -I -m pip check
+        cd "$RUNNER_TEMP"
+        "$smoke_python" -I -m transformation_portal --help
+        "$smoke_python" -I - "$RELEASE_VERSION" <<'PY'
+        import json
+        import sys
+        from importlib import metadata, resources
+
+        import tp.crypto
+        import transformation_portal
+        from transformation_portal.determinism import _fpstate
+
+        version = sys.argv[1]
+        if version != metadata.version("transformation-portal") or version != transformation_portal.__version__:
+            raise SystemExit("Installed wheel has the wrong package version")
+        if _fpstate.get_fp_state()["register"] != "MXCSR":
+            raise SystemExit("Installed native wheel did not read the expected CPU register")
+        schema = resources.files("transformation_portal.schemas.execution").joinpath("plan.v1.schema.json")
+        json.loads(schema.read_text(encoding="utf-8"))
+        PY
 
     - name: Upload build artifacts
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -87,11 +123,69 @@ jobs:
         name: dist
         path: dist/
 
+    - name: Verify already published files by digest
+      id: existing-files
+      env:
+        RELEASE_INDEX: https://test.pypi.org
+        RELEASE_VERSION: ${{ needs.build.outputs.version }}
+      run: &verify_existing_files |
+        python3 -I - "$RELEASE_INDEX" "$RELEASE_VERSION" <<'PY'
+        import hashlib
+        import json
+        import os
+        import re
+        import sys
+        from pathlib import Path
+        from urllib.error import HTTPError
+        from urllib.parse import quote
+        from urllib.request import urlopen
+
+        index, version = sys.argv[1:]
+        if index not in {"https://pypi.org", "https://test.pypi.org"} or not version:
+            raise SystemExit("Missing or unexpected release identity")
+        files = {path.name: path for path in Path("dist").iterdir()}
+        if len(files) != 2 or any(path.is_symlink() or not path.is_file() for path in files.values()):
+            raise SystemExit("Expected two regular build artifacts")
+        url = f"{index}/pypi/transformation-portal/{quote(version, safe='')}/json"
+        try:
+            with urlopen(url, timeout=30) as response:
+                if response.geturl() != url:
+                    raise SystemExit("Release lookup redirected")
+                raw = response.read(4 * 1024 * 1024 + 1)
+                if len(raw) > 4 * 1024 * 1024:
+                    raise SystemExit("Release response exceeded size limit")
+                records = json.loads(raw)["urls"]
+                if not isinstance(records, list) or not records:
+                    raise SystemExit("Release response lacked a file inventory")
+        except HTTPError as exc:
+            if exc.code != 404 or exc.geturl() != url:
+                raise
+            records = []
+
+        matched = set()
+        for record in records:
+            name = record["filename"]
+            expected = record["digests"]["sha256"]
+            if name not in files or name in matched or not re.fullmatch("[a-f0-9]{64}", expected):
+                raise SystemExit("Unexpected release file or digest")
+            with files[name].open("rb") as stream:
+                actual = hashlib.file_digest(stream, "sha256").hexdigest()
+            if expected != actual:
+                raise SystemExit(f"Already published file has different bytes: {name}")
+            matched.add(name)
+
+        for name in sorted(matched):
+            files[name].unlink()
+            print(f"Already published with the same SHA-256: {name}")
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print(f"upload-needed={str(len(matched) < len(files)).lower()}", file=output)
+        PY
+
     - name: Publish to Test PyPI (Trusted Publishing)
+      if: steps.existing-files.outputs.upload-needed == 'true'
       uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1
       with:
         repository-url: https://test.pypi.org/legacy/
-        skip-existing: true
 
   pypi:
     name: Upload to PyPI
@@ -113,7 +207,13 @@ jobs:
         name: dist
         path: dist/
 
+    - name: Verify already published files by digest
+      id: existing-files
+      env:
+        RELEASE_INDEX: https://pypi.org
+        RELEASE_VERSION: ${{ needs.build.outputs.version }}
+      run: *verify_existing_files
+
     - name: Publish to PyPI (Trusted Publishing)
+      if: steps.existing-files.outputs.upload-needed == 'true'
       uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1
-      with:
-        skip-existing: true

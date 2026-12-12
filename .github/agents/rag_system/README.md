@@ -465,12 +465,12 @@ Run tests for RAG components:
 
 ```bash
 # End-to-end RAG pipeline test
-./.venv/bin/pytest .github/agents/rag_system/tests/test_rag_pipeline.py -v
+./.venv/bin/pytest tests/test_rag_pipeline.py -v
 
 # Target specific component behavior within the same suite
-./.venv/bin/pytest .github/agents/rag_system/tests/test_rag_pipeline.py -k indexer -v
-./.venv/bin/pytest .github/agents/rag_system/tests/test_rag_pipeline.py -k retriever -v
-./.venv/bin/pytest .github/agents/rag_system/tests/test_rag_pipeline.py -k templates -v
+./.venv/bin/pytest tests/test_rag_pipeline.py -k indexer -v
+./.venv/bin/pytest tests/test_rag_pipeline.py -k retriever -v
+./.venv/bin/pytest tests/test_rag_pipeline.py -k templates -v
 ```
 
 ## Contributing

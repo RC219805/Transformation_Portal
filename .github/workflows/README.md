@@ -74,7 +74,11 @@ Pushing a version tag matching `v*` triggers production publication. For a
 Test PyPI upload, use `workflow_dispatch` with `test_pypi=true` on the intended
 ref. Manual dispatch never publishes to production PyPI, including when a
 version-tag ref is selected. A dispatch with `test_pypi=false` builds packages
-without publishing them.
+without publishing them. Use the exact `v<version>` from `pyproject.toml` for
+version-tag builds. The build validates the native wheel's manylinux platform,
+verifies distribution metadata and smoke-tests the installed wheel. A publishing
+retry uploads only missing files after verifying the SHA-256 of every file
+already on the index.
 Building packages or passing this repository's checks does not prove that the
 external trusted-publisher configuration or release approvals are in place.
 

@@ -1,8 +1,11 @@
 import importlib.util
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 pytestmark = pytest.mark.unit
 
@@ -89,7 +92,7 @@ jobs:
       with:
         name: pip-audit-report
         path: ${{{{ runner.temp }}}}/dependency-update-audit-reports/
-        if-no-files-found: warn
+        if-no-files-found: error
         retention-days: 30
     - name: Check lock ownership authority
       shell: {workflow_contract.TRUSTED_PREFLIGHT_SHELL}
@@ -176,6 +179,63 @@ def test_dependency_update_requires_serialized_shared_branch_publication(replace
     errors = workflow_contract.validate_dependency_update_workflow(broken)
 
     assert "dependency-update workflow must serialize publication without cancelling an active update" in errors
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected_error"),
+    [
+        ("findings", None),
+        ("missing", "Invalid advisory audit evidence for security.json"),
+        ("malformed", "Invalid advisory audit evidence for security.json"),
+        ("scanner_failure", "scanner exit 2 disagrees with report"),
+    ],
+)
+def test_actual_dependency_audit_requires_all_six_readable_reports(tmp_path, scenario, expected_error):
+    workflow = yaml.load(workflow_contract.WORKFLOW_PATH.read_text(), Loader=yaml.BaseLoader)
+    step = next(
+        step
+        for step in workflow["jobs"]["update-dependencies"]["steps"]
+        if step.get("name") == workflow_contract.AUDIT_STEP_NAME
+    )
+    scanner = tmp_path / "scanner"
+    scanner.write_text(f"#!{sys.executable}\n" """import json
+import os
+import sys
+from pathlib import Path
+
+if sys.argv[1:4] != ["-I", "-m", "pip_audit"]:
+    os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+
+report = Path(sys.argv[sys.argv.index("--output") + 1])
+scenario = os.environ["TP_AUDIT_FIXTURE"] if report.name == "security.json" else "findings"
+if scenario == "missing":
+    raise SystemExit(0)
+if scenario == "malformed":
+    report.write_text('{"dependencies": []}')
+    raise SystemExit(0)
+report.write_text(json.dumps({"dependencies": [{"name": "fixture", "version": "1", "vulns": [{"id": "FIXTURE"}]}]}))
+raise SystemExit(2 if scenario == "scanner_failure" else 1)
+""")
+    scanner.chmod(0o755)
+    run = step["run"].replace("${{ steps.setup-python.outputs.python-path }}", str(scanner))
+    run = run.replace("${{ runner.temp }}", str(tmp_path))
+    process = subprocess.run(
+        ["/bin/bash", "-euo", "pipefail", "-c", run],
+        cwd=PROJECT_ROOT,
+        env={**os.environ, "TP_AUDIT_FIXTURE": scenario},
+        capture_output=True,
+        text=True,
+    )
+    reports = tmp_path / "dependency-update-audit-reports"
+    if expected_error is None:
+        assert process.returncode == 0, process.stderr
+        assert sorted(path.name for path in reports.iterdir()) == sorted(
+            Path(target).with_suffix(".json").name for target in workflow_contract.REQUIRED_AUDIT_TARGETS
+        )
+    else:
+        assert process.returncode == 1
+        assert expected_error in process.stderr
+        assert not (reports / "tools-archive.json").exists()
 
 
 def test_missing_required_audit_target_is_reported() -> None:

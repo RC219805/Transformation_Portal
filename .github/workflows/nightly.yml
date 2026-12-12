@@ -53,24 +53,26 @@ jobs:
 
       - name: Run stress tests
         run: |
+          set -euo pipefail
           pytest -v tests/ \
             -m "stress" \
             --timeout=300 \
             --maxfail=5 \
             --tb=short \
             -o log_cli=true \
-            -o log_cli_level=INFO
+            -o log_cli_level=INFO 2>&1 | tee "$STRESS_LOG"
+          test -s "$STRESS_LOG"
         env:
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/src
+          STRESS_LOG: ${{ runner.temp }}/nightly-stress.log
 
       - name: Upload stress test logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: stress-test-logs
-          path: |
-            logs/
-            *.log
+          path: ${{ runner.temp }}/nightly-stress.log
+          if-no-files-found: error
           retention-days: 14
 
   performance-benchmarks:
@@ -194,7 +196,7 @@ jobs:
           fi
 
   memory-leak-detection:
-    name: Memory Leak Detection
+    name: NumPy Allocator RSS Check
     if: ${{ github.event_name != 'workflow_dispatch' || !inputs.install_only }}
     runs-on: ubuntu-latest
 
@@ -210,47 +212,45 @@ jobs:
         run: |
           bash scripts/ci/install_nightly_dependencies.sh
 
-      - name: Run memory profiling tests
+      - name: Record NumPy allocator RSS
         run: |
-          # Test for memory growth over repeated operations
-          python -c "
+          set -euo pipefail
+          python -u - <<'PY' 2>&1 | tee "$MEMORY_PROFILE"
           import gc
           import psutil
           import numpy as np
-          from pathlib import Path
 
           process = psutil.Process()
           initial_mem = process.memory_info().rss / 1024 / 1024
+          rng = np.random.default_rng(0)
+          print(f'NumPy allocator RSS at iteration 0: {initial_mem:.1f} MiB')
 
-          # Simulate 100 iterations of depth processing
-          for i in range(100):
-              # Create dummy depth map
-              depth = np.random.rand(1024, 1024).astype(np.float32)
-              # Process (mock)
+          for iteration in range(1, 101):
+              depth = rng.random((1024, 1024)).astype(np.float32)
               result = depth * 2.0
               del depth, result
-              if i % 10 == 0:
+              if iteration % 10 == 0:
                   gc.collect()
+                  final_mem = process.memory_info().rss / 1024 / 1024
+                  print(f'NumPy allocator RSS at iteration {iteration}: {final_mem:.1f} MiB')
 
-          final_mem = process.memory_info().rss / 1024 / 1024
           growth = final_mem - initial_mem
-
-          print(f'Memory: {initial_mem:.1f} MB -> {final_mem:.1f} MB (growth: {growth:.1f} MB)')
-
-          # Fail if memory grew more than 100 MB for this simple test
+          print(f'NumPy allocator RSS growth: {growth:.1f} MiB')
           if growth > 100:
-              print('FAIL: Memory leak detected')
-              exit(1)
-          "
+              raise SystemExit('NumPy allocator RSS grew by more than 100 MiB')
+          PY
+          test -s "$MEMORY_PROFILE"
+
+        env:
+          MEMORY_PROFILE: ${{ runner.temp }}/memory_profile.txt
 
       - name: Upload memory profile
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: memory-profile
-          path: |
-            *.dat
-            memory_profile.txt
+          path: ${{ runner.temp }}/memory_profile.txt
+          if-no-files-found: error
           retention-days: 14
 
   dependency-audit-deep:
@@ -443,7 +443,7 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "- Stress Tests: ${{ needs.stress-tests.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- Performance: ${{ needs.performance-benchmarks.result }}" >> $GITHUB_STEP_SUMMARY
-          echo "- Memory Leaks: ${{ needs.memory-leak-detection.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- NumPy Allocator RSS Check: ${{ needs.memory-leak-detection.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- Dependencies: ${{ needs.dependency-audit-deep.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- Integration: ${{ needs.integration-tests-full.result }}" >> $GITHUB_STEP_SUMMARY
 
@@ -473,7 +473,7 @@ jobs:
             const failureDetails = `
             - Stress Tests: ${{ needs.stress-tests.result }}
             - Performance Benchmarks: ${{ needs.performance-benchmarks.result }}
-            - Memory Leak Detection: ${{ needs.memory-leak-detection.result }}
+            - NumPy Allocator RSS Check: ${{ needs.memory-leak-detection.result }}
             - Dependency Audit: ${{ needs.dependency-audit-deep.result }}
             - Integration Tests: ${{ needs.integration-tests-full.result }}
 

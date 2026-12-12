@@ -236,7 +236,7 @@ jobs:
     needs: preflight
     if: needs.preflight.outputs.should_run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -245,54 +245,49 @@ jobs:
 
       - name: Set up Python ${{ env.PYTHON_VERSION_TEST_MIN }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        id: isolation-python
         with:
           python-version: ${{ env.PYTHON_VERSION_TEST_MIN }}
           cache: 'pip'
-          cache-dependency-path: 'requirements-ci.txt'
+          cache-dependency-path: |
+            requirements/base.txt
+            requirements/dev.txt
+            requirements/constraints.txt
+            requirements/tools-archive.txt
 
-      - name: Install minimal dependencies
+      - name: Install locked core test dependencies
+        env:
+          SELECTED_PYTHON: ${{ steps.isolation-python.outputs.python-path }}
+          EXPECTED_PYTHON_VERSION: ${{ env.PYTHON_VERSION_TEST_MIN }}
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install pytest
+          set -euo pipefail
+          "$SELECTED_PYTHON" -m venv .venv
+          make install-core
+          .venv/bin/python -m pip install -r requirements/tools-archive.txt \
+            -c requirements/constraints.txt --build-constraint requirements/constraints.txt
+          .venv/bin/python -m pip check
+          .venv/bin/python -I - "$EXPECTED_PYTHON_VERSION" <<'PY'
+          import sys
+          from importlib.util import find_spec
 
-      - name: Check ML test isolation (pre-commit hook)
+          version = f"{sys.version_info.major}.{sys.version_info.minor}"
+          print(f"Core isolation interpreter: {sys.executable} ({sys.version.split()[0]})")
+          if version != sys.argv[1]:
+              raise SystemExit(f"Expected Python {sys.argv[1]}; found {version}")
+          optional_ml = ("torch", "torchvision", "transformers", "diffusers", "depth_anything_v3")
+          installed = [name for name in optional_ml if find_spec(name) is not None]
+          if installed:
+              raise SystemExit(f"Optional ML modules available in core isolation: {', '.join(installed)}")
+          print("Optional ML modules are absent from the core isolation environment")
+          PY
+
+      - name: Check tracked tests for unguarded ML mocks
+        run: bash scripts/check_ml_test_isolation.sh --tracked
+
+      - name: Require successful nonempty core test collection
         run: |
-          # Pre-commit hook uses git diff --cached, so stage test files
-          # In CI, no files are staged by default (working tree is clean)
-          git add tests/ || true
-
-          # Run pre-commit hook validation
-          bash scripts/check_ml_test_isolation.sh
-
-      - name: Verify core tests don't import ML dependencies
-        run: |
-          # Collect core tests and check for ML imports
-          # This catches violations that escaped the pre-commit hook
-
-          echo "🔍 Collecting core tests (without ML marker)..."
-          CORE_TEST_OUTPUT=$(python -m pytest tests/ -m "not ml" --collect-only -q 2>&1 || true)
-
-          echo "📋 Collection output:"
-          echo "$CORE_TEST_OUTPUT"
-
-          # Check for ML dependency imports in collection output
-          if echo "$CORE_TEST_OUTPUT" | grep -qi "ModuleNotFoundError.*\(transformers\|torch\|diffusers\)"; then
-            echo ""
-            echo "❌ ERROR: Core tests attempted to import ML dependencies!"
-            echo ""
-            echo "Tests NOT marked with @pytest.mark.ml must not import:"
-            echo "  - transformers"
-            echo "  - torch (except via safe utilities)"
-            echo "  - diffusers"
-            echo "  - ML backend packages"
-            echo ""
-            echo "These dependencies are not installed in core CI environment."
-            echo ""
-            echo "See: docs/architecture/ADR-031-test-dependency-isolation.md"
-            exit 1
-          fi
-
-          echo "✅ Core test isolation verified"
+          # pytest exits nonzero on collection errors or when no tests are selected.
+          .venv/bin/python -m pytest tests/ -m "not ml" --collect-only -q
 
   validate-dependency-constraints:
     name: Validate Dependency Constraints (ADR-032)
@@ -797,25 +792,26 @@ jobs:
           script: |
             const { owner, repo } = context.repo;
             const workflow_id = "ci-quality-firewall.yml";
+            const currentRunNumber = context.runNumber;
+            if (!Number.isInteger(currentRunNumber) || currentRunNumber < 1) {
+              throw new Error("Missing post-CI workflow run number for flake ledger lookup");
+            }
 
-            try {
-              const runs = await github.paginate(
-                github.rest.actions.listWorkflowRuns,
-                {
-                  owner,
-                  repo,
-                  workflow_id,
-                  branch: "main",
-                  status: "completed",
-                  per_page: 100
-                },
-                (response) => response.data?.workflow_runs ?? []
-              );
+            const pages = github.paginate.iterator(github.rest.actions.listWorkflowRuns, {
+              owner,
+              repo,
+              workflow_id,
+              branch: "main",
+              status: "success",
+              event: "workflow_run",
+              per_page: 100
+            });
 
+            // Only successful, earlier workflow runs on main contribute history.
+            // Run numbers stay fixed when an older run is rerun.
+            for await (const { data: runs } of pages) {
               for (const run of runs) {
-                if (!run || !run.id) continue;
-                if (run.id === context.runId) continue;
-                if (run.conclusion !== "success") continue;
+                if (run.conclusion !== "success" || !Number.isInteger(run.run_number) || run.run_number >= currentRunNumber) continue;
 
                 const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
                   owner,
@@ -836,13 +832,10 @@ jobs:
                   return;
                 }
               }
-
-              core.info("No prior flake-ledger artifact found on main; using repository baseline.");
-              core.setOutput("found", "false");
-            } catch (error) {
-              core.warning(`Unable to query previous flake ledger artifacts: ${error?.message ?? error}`);
-              core.setOutput("found", "false");
             }
+
+            core.info("No prior flake-ledger artifact found on main; using repository baseline.");
+            core.setOutput("found", "false");
 
       - name: Download previous flake ledger
         if: steps.find-ledger.outputs.found == 'true'
@@ -864,7 +857,8 @@ jobs:
             cp previous-ledger/tests/flake_ledger.json tests/flake_ledger.json
             echo "✅ Restored flake ledger from previous-ledger/tests/flake_ledger.json"
           else
-            echo "::warning::Previous flake ledger artifact did not include flake_ledger.json; using repository baseline."
+            echo "::error::Previous flake ledger artifact did not include flake_ledger.json."
+            exit 1
           fi
 
       - name: Set up Python 3.11
@@ -886,31 +880,45 @@ jobs:
 
       - name: Track flakes
         id: track
-        continue-on-error: true
+        env:
+          TP_FLAKE_CORE_RESULT: ${{ needs.test-core.result }}
+          TP_FLAKE_ML_RESULT: ${{ needs.test-ml.result }}
         run: |
-          for report in test-results/*.json; do
-            if [ -f "$report" ]; then
-              echo "Processing $report..."
-              python scripts/track_test_flakes.py "$report"
+          shopt -s nullglob
+          expected=()
+          if [[ "$TP_FLAKE_CORE_RESULT" == success ]]; then
+            expected+=(test-results/core-py3.11.json test-results/core-py3.12.json)
+          fi
+          if [[ "$TP_FLAKE_ML_RESULT" == success ]]; then
+            expected+=(test-results/ml-py3.11.json)
+          fi
+          for report in "${expected[@]}"; do
+            if [[ ! -f "$report" ]]; then
+              echo "::error::Missing pytest JSON report for a successful test job: $report"
+              exit 1
             fi
           done
+          reports=(test-results/*.json)
+          if [ "${#reports[@]}" -eq 0 ]; then
+            echo "::error::No pytest JSON reports were downloaded."
+            exit 1
+          fi
+          python scripts/track_test_flakes.py --require-evidence "${reports[@]}"
 
       - name: Generate flake report
-        if: always()
         run: |
           python scripts/analyze_flakes.py --format=markdown > flake-report.md
           python scripts/analyze_flakes.py --format=text
 
       - name: Upload flake ledger
-        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: flake-ledger
           path: tests/flake_ledger.json
+          if-no-files-found: error
           retention-days: 30
 
       - name: Upload flake report
-        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: flake-report
@@ -918,7 +926,6 @@ jobs:
           retention-days: 30
 
       - name: Check flake threshold
-        if: always()
         run: |
           # Extract repo-wide flake rate
           FLAKE_RATE=$(python scripts/analyze_flakes.py --format=json | python -c "import sys, json; print(json.load(sys.stdin).get('repo_flake_rate', 0.0))")

@@ -22,9 +22,37 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Review dependency changes
+        id: review
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
+          base-ref: ${{ github.event.pull_request.base.sha }}
+          # Dependency Submission validates and publishes the PR test merge commit.
+          head-ref: ${{ github.sha }}
           warn-only: true
           retry-on-snapshot-warnings: true
           retry-on-snapshot-warnings-timeout: 120
           show-openssf-scorecard: false
+
+      - name: Verify dependency review evidence
+        if: ${{ !cancelled() }}
+        env:
+          REVIEW_OUTCOME: ${{ steps.review.outcome }}
+          REPORT_AVAILABLE: ${{ steps.review.outputs.dependency-changes != '' && steps.review.outputs.comment-content != '' }}
+          # The pinned action keeps this heading in comment-content when its indexing wait expires.
+          SNAPSHOT_WARNINGS: ${{ contains(steps.review.outputs.comment-content, '<h2>Snapshot Warnings</h2>') }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$SNAPSHOT_WARNINGS" == true ]]; then
+            reason='GitHub still reports snapshot warnings after the indexing wait.'
+          elif [[ "$REVIEW_OUTCOME" != success || "$REPORT_AVAILABLE" != true ]]; then
+            reason='GitHub did not return a complete dependency review report.'
+          else
+            printf '\nReviewed dependency changes from `%s` to `%s`.\n' "$BASE_SHA" "$TARGET_SHA" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          printf '::error::Dependency review incomplete. %s\n' "$reason"
+          printf '### Dependency review incomplete\n\n%s\n\nBase `%s`, target `%s`.\n' \
+            "$reason" "$BASE_SHA" "$TARGET_SHA" >> "$GITHUB_STEP_SUMMARY"
+          exit 1

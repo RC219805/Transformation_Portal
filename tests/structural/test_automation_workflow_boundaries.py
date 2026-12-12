@@ -60,6 +60,18 @@ def test_dependency_submission_retains_retry_and_trigger_contract_without_unused
     assert all("pip-tools" not in step.get("run", "") for step in steps)
 
 
+def test_dependency_submission_measures_capacity_without_cleaning_the_fresh_runner() -> None:
+    steps = _workflow("dependency-submission.yml")["jobs"]["submit-pypi"]["steps"]
+    initial = next(step for step in steps if step["name"] == "Measure initial runner disk capacity")
+    final = next(step for step in steps if step["name"] == "Measure final runner disk capacity")
+
+    assert steps.index(initial) == 0
+    assert final["if"] == "always()"
+    assert all(step["run"] == 'df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"' for step in (initial, final))
+    commands = "\n".join(step.get("run", "") for step in steps)
+    assert all(command not in commands for command in ("rm -rf", "apt-get", "docker system prune", "pip install", "pip cache"))
+
+
 def test_ingest_schema_drift_defers_blobs_without_weakening_history_or_policy() -> None:
     job = _workflow("ingest_contract_validation.yml")["jobs"]["schema-drift-detection"]
     steps = job["steps"]

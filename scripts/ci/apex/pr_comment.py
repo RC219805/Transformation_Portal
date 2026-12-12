@@ -573,6 +573,12 @@ def generate_pr_comment(
                 f"**Measurements ({scope}):** {row['independent_count']} independent / {row['capsule_count']} capsules "
                 f"(unit: `{unit}`; workload: `{row.get('workload_id') or 'unattributed'}`)"
             )
+            if row["is_insufficient_data"]:
+                reason = row.get("insufficiency_reason") or "insufficient_measurement_evidence"
+                eligibility = f"Ineligible (`{reason}`)"
+            else:
+                eligibility = "Eligible"
+            lines.append(f"**Budget evaluation ({scope}):** {eligibility}")
 
     # Gate verdict details
     if gate_result_v1:

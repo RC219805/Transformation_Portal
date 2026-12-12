@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -22,7 +26,7 @@ def _load_workflow() -> dict:
 def _run_triage_step() -> dict:
     workflow = _load_workflow()
     steps = workflow["jobs"]["smart-triage"]["steps"]
-    return next(step for step in steps if step.get("name") == "Smart Issue/PR Triage")
+    return next(step for step in steps if step.get("name") == "Smart Issue Triage")
 
 
 def test_smart_triage_workflow_remains_advisory_and_timeout_bounded() -> None:
@@ -33,6 +37,10 @@ def test_smart_triage_workflow_remains_advisory_and_timeout_bounded() -> None:
     assert job["continue-on-error"] == "true"
     assert job["timeout-minutes"] == "10"
     assert run_step["timeout-minutes"] == "4"
+    assert job["if"] == "vars.TP_ENABLE_AI_ADVISORIES == 'true'"
+    assert "pull-requests" not in workflow["permissions"]
+    summary = next(step for step in job["steps"] if step.get("name") == "AI Triage Status")
+    assert summary["env"]["COMMENT_POSTED"] == "${{ steps.triage.outputs.comment_posted == 'true' }}"
 
 
 def test_smart_triage_classifies_insufficient_quota_as_non_retryable() -> None:
@@ -72,16 +80,49 @@ def test_smart_triage_suppresses_fallback_pr_comments() -> None:
     assert "Fallback AI-unavailable diagnostics stay in logs only" in workflow
 
 
-def test_smart_triage_trigger_excludes_label_events() -> None:
+def test_smart_triage_triggers_only_on_new_or_reopened_issues() -> None:
     workflow = _load_workflow()
     triggers = workflow["on"]
 
-    issues_types = triggers["issues"]["types"]
-    pr_types = triggers["pull_request_target"]["types"]
+    assert triggers == {"issues": {"types": ["opened", "reopened"]}}
 
-    assert "labeled" not in issues_types
-    assert "unlabeled" not in issues_types
-    assert "labeled" not in pr_types
-    assert "unlabeled" not in pr_types
-    assert set(issues_types) == {"opened", "reopened"}
-    assert set(pr_types) == {"opened", "reopened"}
+
+@pytest.mark.parametrize("comment_status", [201, 403])
+def test_opted_in_triage_reports_only_accepted_comments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, comment_status: int
+) -> None:
+    issue_url = "https://api.github.com/repos/example/portal/issues/42"
+    classification = {"category": "bug", "priority": "high", "labels": ["ci"], "summary": "Fix workflow."}
+    github_get = Mock(return_value=SimpleNamespace(json=lambda: {"title": "Workflow fails", "body": "Traceback"}))
+    post = Mock(
+        side_effect=[
+            SimpleNamespace(
+                status_code=200,
+                json=lambda: {"choices": [{"message": {"content": json.dumps(classification)}}]},
+            ),
+            SimpleNamespace(status_code=200),
+            SimpleNamespace(status_code=comment_status),
+        ]
+    )
+    monkeypatch.setitem(sys.modules, "requests", SimpleNamespace(get=github_get, post=post))
+    output = tmp_path / "github-output"
+    output.touch()
+    for key, value in {
+        "OPENAI_API_KEY": "test",
+        "GITHUB_TOKEN": "test",
+        "ISSUE_NUMBER": "42",
+        "REPO_FULL_NAME": "example/portal",
+        "GITHUB_OUTPUT": str(output),
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    script = "\n".join(_run_triage_step()["run"].splitlines()[1:-1])
+    exec(compile(script, "smart-issue-management.yml", "exec"), {})
+    assert github_get.call_args.args == (issue_url,)
+    model_call, label_call, comment_call = post.call_args_list
+    assert model_call.kwargs["json"]["messages"][1]["content"].endswith("Classify this issue.")
+    assert label_call.args == (f"{issue_url}/labels",)
+    assert label_call.kwargs["json"] == {"labels": ["type: bug", "priority: high", "ci"]}
+    assert comment_call.args == (f"{issue_url}/comments",)
+    assert "Fix workflow." in comment_call.kwargs["json"]["body"]
+    assert output.read_text(encoding="utf-8") == ("comment_posted=true\n" if comment_status == 201 else "")

@@ -24,6 +24,7 @@ jobs:
     name: AI Advisory / Summary
     # Avoid blocked/required PR checks for bot-authored PR events.
     if: >-
+      vars.TP_ENABLE_AI_ADVISORIES == 'true' &&
       (github.event_name != 'issue_comment' || github.event.comment.user.type != 'Bot') &&
       !(github.event_name == 'pull_request' && (github.actor == 'Copilot' || github.actor == 'copilot-swe-agent[bot]'))
     runs-on: ubuntu-latest
@@ -235,6 +236,7 @@ jobs:
           head -n 5 "$RESPONSE_FILE" || true
 
       - name: Post successful summary comment only
+        id: comment
         env:
           RESPONSE_FILE: ${{ runner.temp }}/issue_summary.txt
           GH_TOKEN: ${{ github.token }}
@@ -263,6 +265,7 @@ jobs:
           # NOTE: use GH_TOKEN with minimal scope (issues:write)
           echo "Posting comment to issue/PR #$ISSUE_NUMBER"
           gh issue comment "$ISSUE_NUMBER" --body-file "$RESPONSE_FILE"
+          echo "comment_posted=true" >> "$GITHUB_OUTPUT"
 
       - name: Report non-blocking AI failure
         if: failure()
@@ -271,5 +274,7 @@ jobs:
 
       - name: AI Summary Status
         if: always()
+        env:
+          COMMENT_POSTED: ${{ steps.comment.outputs.comment_posted == 'true' }}
         run: |
-          echo "AI summarizer job completed (non-blocking)."
+          echo "AI summary comment posted: $COMMENT_POSTED" >> "$GITHUB_STEP_SUMMARY"

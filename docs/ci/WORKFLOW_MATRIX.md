@@ -2,13 +2,13 @@
 
 **Purpose**: Canonical reference for all GitHub Actions workflows. Tracks the full inventory and the consolidation roadmap.
 **Owner**: Transformation Portal Architect
-**Last Updated**: 2026-12-07
+**Last Updated**: 2026-12-11
 
 ---
 
 ## Status Snapshot
 
-- **Workflow files**: 31 (`.github/workflows/*.yml`), 8,723 lines total
+- **Workflow files**: 31 (`.github/workflows/*.yml`), 8,802 lines total
 - **Required PR check snapshot (2026-11-15 UTC)**: GitHub main protection requires `CI Gate` and `Dependency Security`, both bound to GitHub Actions app `15368`, with strict up-to-date checking. Re-read remote settings before merge.
 - **Additional remote rules**: active default-branch ruleset `9331244` configures Copilot review, code quality (`all`), and CodeQL scanning (both alert thresholds `all`); status contexts alone are not the entire merge policy. The Code Quality setup API currently reports that the feature is unavailable; configured severity is not proof of analysis or zero findings.
 - **Historical consolidation target**: 31 → ~19 workflows; the [roadmap](#consolidation-roadmap) is a proposal, not current authorization to remove gates.
@@ -22,19 +22,19 @@ Every `.github/workflows/*.yml` file, current as of the timestamp above. The **R
 
 | # | File | Name | Triggers | Source behavior | LOC | Recommendation |
 |---|------|------|----------|-----------|-------------|----------------|
-| 1 | `build.yml` | CI (Lint, Tests & Manifest) | push, PR, manual | Aggregated by CI Gate | 1521 | **Keep** — primary PR gate; aggregated `CI Gate` check; conditional native amd64 CPU/full GPU image builds and offline software probes; lightweight documentation catalog, maintained-link and editorial lock validation; declared npm ownership, root/Worker compilation and dry-runs, and generated portal asset budget checks in the Frontdoor gate |
+| 1 | `build.yml` | CI (Lint, Tests & Manifest) | push, PR, manual | Aggregated by CI Gate | 1533 | **Keep** — primary PR gate with documentation and frontdoor validation, conditional native amd64 Docker builds and offline runtime probes. Lint skips disk cleanup with at least 40 GiB available and records final capacity. |
 | 2 | `ci.yml` | CI Quality Firewall (push) | push (main, develop) | Post-merge | 614 | **Investigate → Selective port into `build.yml`** — overlaps with `build.yml` on `lint`, `typecheck`, `test-core`, `test-ml`, but has **unique jobs** that build.yml does not currently provide: `security` (bandit + pip-audit on the push commit range), `coverage-gate`, `build` (packaging artifact), `repo-hygiene`, `quality-summary`. **Before retiring, port each unique job into `build.yml`** (or confirm it's shadowed by `security-unified.yml` / `enforcement.yml`) and **expand `build.yml`'s push branches to include `develop`** so post-merge coverage on `develop` isn't dropped. Naive deletion would lose real signal. |
-| 3 | `ci-quality-firewall.yml` | CI Quality Firewall (post-CI) | workflow_run | Post-CI trusted push/manual | 971 | **Keep pending equivalence proof** — trusted `workflow_run` verification includes resolution, isolation, security, coverage, and flake-analysis evidence. A passing upstream `CI Gate` alone does not prove this workflow redundant. |
+| 3 | `ci-quality-firewall.yml` | CI Quality Firewall (post-CI) | workflow_run | Post-CI trusted push/manual | 978 | **Keep pending equivalence proof** — trusted checkout, locked Python 3.11 collection, scoped mock isolation checks, resolution, security, coverage, and flake-ledger carry-forward from an earlier successful run with validated current reports. |
 | 4 | `enforcement.yml` | Enforcement | push, PR, schedule | ⚠️ Partial | 334 | **Keep** — owns action-pin, banned-deps, HF-revision, artifact-boundary, full non-ML Layer 1, conditional ML, explicit Golden contracts, and an advisory Postgres/Redis service job on PRs and pushes. |
 | 5 | `quality-gate.yml` | Quality Gate | PR, push | ⚠️ Advisory | 41 | **Investigate → Replace with pre-commit** — runs `scripts/lint_runner.sh advisory` and `scripts/setup/pre-commit-check.sh --all`. If those advisory lint and pre-commit checks are run by devs locally and by `build.yml`'s lint job, this duplicates. |
 | 6 | `codeql.yml` | CodeQL Advanced | push, PR, schedule | Analysis and SARIF upload | 114 | **Keep** — GitHub semantic SAST for Actions, Python, and JavaScript/TypeScript; includes frontdoor and Worker source. |
 | 7 | `security-unified.yml` | Security Unified | schedule, push, PR, manual | Dependency Security required on main | 312 | **Keep** — pip-audit covers the installed CI environment and exact FastVLM pins. npm audit covers the root, Cloudflare Worker, and secure landing locks, including tooling dependencies. Checkpoint-loading source gates run in the same unfiltered, read-only PR job. |
-| 8 | `dependency-review.yml` | Dependency Review | PR | ⚠️ Advisory (warn-only) | 30 | **Keep** — GitHub-native PR dependency check; minimal cost. The workflow sets `warn-only: true` and the job name is "Dependency Review (advisory)", so findings never fail a PR — they only post warnings. |
-| 9 | `dependency-submission.yml` | Dependency Submission | push, PR, manual | ❌ No | 232 | **Keep** — submits verified committed Python lock inventories; API failures remain advisory. |
-| 10 | `dependency-update.yml` | Dependency Updates | schedule, manual | ❌ No | 228 | **Keep** — Dependabot supplement; scheduled. |
+| 8 | `dependency-review.yml` | Dependency Review | PR | ⚠️ Advisory | 58 | **Keep** — compares the PR event base with the test-merge commit submitted by Dependency Submission. Missing snapshot evidence fails the advisory job. |
+| 9 | `dependency-submission.yml` | Dependency Submission | push, PR, manual | ❌ No | 147 | **Keep** — verifies ten committed lock inventories, publishes a dependency snapshot for the checked-out commit, and records the submission receipt and available disk space. |
+| 10 | `dependency-update.yml` | Dependency Updates | schedule, manual | ❌ No | 231 | **Keep** — serialized lock updates with six validated audit reports. |
 | 11 | `dependency-pinning-check.yml` | Dependency Pinning Check | push, PR | Job fails on drift | 46 | **Keep** — focused exact-pin drift guard for requirements and the dependency-pinning validator; the same check also runs through `make ci`, but this workflow surfaces supply-chain drift quickly on scoped changes. |
 | 12 | `secure-install-pilot.yml` | Secure Install Pilot | PR | ⚠️ Advisory | 63 | **Investigate** — pilot/experimental; check whether the pilot has graduated or should be retired. |
-| 13 | `nightly.yml` | Nightly Deep Checks | schedule (2 AM UTC), manual | ❌ No | 499 | **Keep** — owns stress, evidence-gated broad benchmarks, memory leak, advisory core requirement-spec audit with fail-closed report validation, full integration; default-off manual install-only mode qualifies the shared CPU dependency path without suites/models. |
+| 13 | `nightly.yml` | Nightly Deep Checks | schedule (2 AM UTC), manual | ❌ No | 499 | **Keep** — requires stress and NumPy allocator RSS evidence, gates benchmark reports, audits the core requirement specification, and runs full integration. Manual install-only mode qualifies the shared CPU dependency path. |
 | 14 | `ml-slow-suite.yml` | ML Slow Suite | schedule (3:30 AM UTC), manual | ❌ No | 155 | **Merge → `nightly.yml`** — overlapping concern (long-running ML coverage). Note schedule differs (`nightly.yml` runs `0 2 * * *`, `ml-slow-suite.yml` runs `30 3 * * *`); the merger needs to either preserve both crons (two `cron:` entries with a job-level guard on schedule) or pick one — choosing 3:30 AM UTC keeps the ML cache warm from the 2 AM nightly run. Decide before consolidation. |
 | 15 | `performance-monitor.yml` | Performance Monitor | schedule (3:30 AM UTC), manual | ❌ No | 219 | **Keep** — schedule-only by design; runs the Lux perf smoke harness against committed baselines (`tests/benchmarks/baselines/`) and is green only when `scripts/ci/check_performance_evidence.py` proves the required tests executed and the four artifacts were produced (repair 1.6-a, #2062); the gate's exit code also classifies regression (valid evidence, failed baseline-writer comparison) vs failed (invalid evidence, or a non-writer suite failure); distinct from nightly benchmarks. |
 | 16 | `apex_performance.yml` | APEX Performance Matrix | PR, push, manual, schedule | ⚠️ Advisory | 756 | **Keep** — APEX-specific matrix runner with synthetic PR/push evidence, real scheduled/manual backend runs, and opt-in manual DA3 CPU batch qualification. Standalone domain. |
@@ -45,13 +45,13 @@ Every `.github/workflows/*.yml` file, current as of the timestamp above. The **R
 | 21 | `determinism-gate.yml` | determinism-gate | PR | Contract validation | 205 | **Merge → `determinism.yml`** (proposed) — combine with cross-ISA |
 | 22 | `determinism-cross-isa.yml` | Determinism Harness / Cross-ISA Parity | PR | ⚠️ Advisory | 195 | **Merge → `determinism.yml`** |
 | 23 | `docs.yml` | Documentation | PR, push, manual | ⚠️ Advisory | 133 | **Keep** — multi-job (build, validate-markdown, navigation); coherent. |
-| 24 | `frontdoor-deployment-gate.yml` | Frontdoor Deployment Gate | manual only | Manual | 131 | **Keep** — operational gate for frontdoor deploys. |
+| 24 | `frontdoor-deployment-gate.yml` | Frontdoor Deployment Gate | manual only | Manual | 145 | **Keep** — checks frontdoor deployments and requires either a public FastAPI URL or explicit non-public confirmation. |
 | 25 | `diagnostic-trial.yml` | diagnostic-trial | PR, manual | ⚠️ Advisory | 188 | **Keep / revisit naming** — advisory determinism/provenance diagnostic gate running `scripts/diagnostics/full_chain_determinism_trial.sh` plus bundle-root and evidence-manifest checks. Concrete behavior, just badly named. |
-| 26 | `submit-pypi.yml` | Submit to PyPI | push (tag), manual | Release | 119 | **Keep** — tag pushes publish production; manual dispatch can publish only Test PyPI. |
+| 26 | `submit-pypi.yml` | Submit to PyPI | push (tag), manual | Release | 219 | **Keep** — verifies the version tag and distribution metadata, smoke-tests the installed wheel, and checks digests before retrying uploads. Tag pushes can publish to production. Manual dispatch can publish to Test PyPI. |
 | 27 | `tag_retention_prune_preservation_tags.yml` | Tag Retention (Preservation Tags) | schedule, manual | ❌ No | 40 | **Keep** — periodic cleanup. |
-| 28 | `ai-code-review.yml` | AI Code Review | PR | ❌ No | 321 | **Measure advisory usefulness** — missing credentials skip checkout/install; service diagnostics remain log-only. PR #1558 rate-limit observations are historical, not current telemetry. |
-| 29 | `summary.yml` | Issue Summarizer | issue_comment, PR, issues | ❌ No | 275 | **Measure advisory usefulness** — expected service failures are advisory; inspect current run evidence before changing policy. |
-| 30 | `smart-issue-management.yml` | Smart Issue Management | issues, pull_request_target | ❌ No | 347 | **Investigate → Consolidate or retire** — same. |
+| 28 | `ai-code-review.yml` | AI Code Review | PR | ❌ No | 319 | **Measure advisory usefulness** — enabled when `TP_ENABLE_AI_ADVISORIES` is `true`. Reports whether GitHub accepted the review comment. |
+| 29 | `summary.yml` | Issue Summarizer | issue_comment, PR, issues | ❌ No | 280 | **Measure advisory usefulness** — uses the same opt-in and reports whether GitHub accepted the summary comment. |
+| 30 | `smart-issue-management.yml` | Smart Issue Management | issues | ❌ No | 344 | **Measure advisory usefulness** — uses the same opt-in and runs for opened or reopened issues. Records comment delivery in the job summary. |
 | 31 | `issue_printer.yml` | Print Issue Info | issues | ❌ No | 24 | **Retirement candidate** — prints title/body to logs without enforcement or artifacts; retained pending ownership decision. |
 
 **Interpretation:** A workflow can fail even when its status is not required
@@ -74,6 +74,24 @@ historical proposal; no retirement or policy change is authorized by this doc.
 Post-CI core tests use the push firewall's `pytest -n auto` parallelism within
 the existing 20-minute job limit. Both retain the same positive marker selection
 and coverage reports; post-CI also retains its per-Python JSON test evidence.
+
+On December 11, the three lanes at `7402ca61` matched all 22,872 reported
+test IDs and outcomes per Python version. Python 3.11.18 reported 22,472
+passes and 400 item skips. Python 3.12.16 reported 22,471 passes and 401 item
+skips. Each lane also reported 38 collection skips. The main build and post-CI
+logs had matching skip reasons and counts. The push firewall reported the skip
+IDs and counts. The main build ran serially on Ubuntu 24.04 with 117,735
+coverage statements. Both firewalls used four xdist workers on Ubuntu 26.04 with
+111,211 coverage statements. Retain the distinct coverage, security, packaging,
+repository hygiene, and JSON evidence while assessing consolidation.
+[Main build](https://github.com/RC219805/Transformation_Portal/actions/runs/48905936749)
+· [Push firewall](https://github.com/RC219805/Transformation_Portal/actions/runs/48905936673)
+· [Post-CI firewall](https://github.com/RC219805/Transformation_Portal/actions/runs/48911125003)
+
+Across ten main revisions, the three workflows used a median of 184.7
+aggregate job-minutes. The two push core jobs accounted for a median of 31.2
+job-minutes. These totals add parallel job durations. Measure elapsed time and
+runner capacity on the changed workflows to verify realized savings.
 
 The native Docker job builds both final image targets and probes their default
 user and offline runtime contracts. GPU package checks establish software-only

@@ -3,30 +3,26 @@ name: Smart Issue Management
 on:
   issues:
     types: [opened, reopened]
-  pull_request_target:
-    types: [opened, reopened]
 
 # Concurrency control: cancel stale triage runs for the same item.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event.issue.number }}
   cancel-in-progress: true
 
 permissions:
   contents: read
   issues: write
-  pull-requests: write
 
 jobs:
   smart-triage:
     name: AI Advisory / Smart Triage
+    if: vars.TP_ENABLE_AI_ADVISORIES == 'true'
     runs-on: ubuntu-latest
     continue-on-error: true
     timeout-minutes: 10
 
     steps:
-      # NOTE: No checkout needed - this workflow only uses the GitHub API to fetch
-      # issue/PR data. Avoiding checkout with pull_request_target prevents any
-      # risk of executing untrusted code from PRs.
+      # Issue triage uses the GitHub API and does not need a checkout.
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -37,13 +33,13 @@ jobs:
         run: |
           pip install requests==2.32.5
 
-      - name: Smart Issue/PR Triage
+      - name: Smart Issue Triage
+        id: triage
         timeout-minutes: 4
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ISSUE_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
-          IS_PR: ${{ github.event.pull_request != null }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
           REPO_FULL_NAME: ${{ github.repository }}
         run: |
           python << 'PYTHON_SCRIPT'
@@ -58,7 +54,6 @@ jobs:
           openai_api_key = os.getenv('OPENAI_API_KEY', '').strip()
           github_token = os.getenv('GITHUB_TOKEN', '').strip()
           issue_number = os.getenv('ISSUE_NUMBER', '').strip()
-          is_pr = os.getenv('IS_PR', 'false').lower() == 'true'
           repo = os.getenv('REPO_FULL_NAME', '').strip()
 
           if not openai_api_key or not github_token:
@@ -73,21 +68,19 @@ jobs:
               'Accept': 'application/vnd.github.v3+json'
           }
 
-          # Get issue/PR details
-          endpoint = 'pulls' if is_pr else 'issues'
-          url = f'https://api.github.com/repos/{repo}/{endpoint}/{issue_number}'
+          url = f'https://api.github.com/repos/{repo}/issues/{issue_number}'
           response = requests.get(url, headers=headers)
           item = response.json()
 
           title = item.get('title', '')
           body = item.get('body', '') or ''
 
-          print(f"🔍 Analyzing {'PR' if is_pr else 'Issue'} #{issue_number}: {title}")
+          print(f"🔍 Analyzing issue #{issue_number}: {title}")
 
           # Prepare AI analysis prompt
-          system_prompt = """You are an expert GitHub issue/PR manager for a luxury real estate rendering project.
+          system_prompt = """You are an expert GitHub issue manager for a luxury real estate rendering project.
 
-          Analyze the issue/PR and provide:
+          Analyze the issue and provide:
           1. **Category**: bug, feature, enhancement, documentation, question, or maintenance
           2. **Priority**: critical, high, medium, low
           3. **Labels**: Suggest 2-5 relevant labels
@@ -109,7 +102,7 @@ jobs:
           Description:
           {body[:1000]}
 
-          Classify this {'pull request' if is_pr else 'issue'}."""
+          Classify this issue."""
 
           # Use retry logic with exponential backoff + jitter for rate-limit / transient errors.
           print("🤖 Requesting AI classification with retry logic...")
@@ -232,7 +225,7 @@ jobs:
               # Add type and priority labels
               all_labels = [category_label, priority_label] + suggested_labels[:3]
 
-              # Update issue/PR labels
+              # Update issue labels
               labels_url = f'https://api.github.com/repos/{repo}/issues/{issue_number}/labels'
               labels_data = {'labels': all_labels}
 
@@ -269,13 +262,15 @@ jobs:
 
                   if comment_response.status_code == 201:
                       print("✅ Posted analysis comment")
+                      with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                          output.write("comment_posted=true\n")
                   else:
                       print(f"⚠️ Failed to post comment: {comment_response.status_code}")
               except Exception as comment_err:
                   print(f"⚠️ Failed to post comment due to: {str(comment_err)}")
 
               # Check for duplicates (optional)
-              if analysis and 'duplicate_check' in analysis and not is_pr:
+              if analysis and 'duplicate_check' in analysis:
                   search_terms = analysis['duplicate_check']
                   search_url = f'https://api.github.com/search/issues?q=repo:{repo}+{search_terms}+is:issue'
 
@@ -343,5 +338,7 @@ jobs:
 
       - name: AI Triage Status
         if: always()
+        env:
+          COMMENT_POSTED: ${{ steps.triage.outputs.comment_posted == 'true' }}
         run: |
-          echo "Smart Issue Triage completed (non-blocking)."
+          echo "AI issue triage comment posted: $COMMENT_POSTED" >> "$GITHUB_STEP_SUMMARY"

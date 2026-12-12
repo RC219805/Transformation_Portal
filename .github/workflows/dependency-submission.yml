@@ -31,55 +31,18 @@ jobs:
       contents: write  # Required to submit dependencies to the dependency graph
 
     steps:
-      - name: Maximize available disk space
-        run: |
-          echo "=== Initial disk usage ==="
-          df -h
-          echo ""
-
-          echo "Removing unnecessary tools and libraries..."
-          # Aggressive cleanup - free up a lot of disk space
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo rm -rf /usr/local/share/boost
-          # DO NOT delete AGENT_TOOLSDIRECTORY - breaks Python setup-python cache
-          # See: docs/incidents/2026-02-03_ci_python_toolcache_deletion.md
-          sudo rm -rf /usr/local/.ghcup
-          sudo rm -rf /usr/share/swift
-          sudo rm -rf /usr/local/graalvm
-          sudo rm -rf /usr/local/sqlpackage
-
-          echo "Cleaning package manager caches..."
-          sudo apt-get clean
-          sudo apt-get autoremove -y
-          sudo apt-get autoclean -y
-
-          echo "Cleaning Docker..."
-          docker system prune -af --volumes || true
-          sudo rm -rf /var/lib/docker || true
-
-          echo "Cleaning temporary directories..."
-          sudo rm -rf /tmp/* || true
-          sudo rm -rf /var/tmp/* || true
-
-          echo "Cleaning pip cache..."
-          rm -rf ~/.cache/pip || true
-
-          echo ""
-          echo "=== Disk usage after cleanup ==="
-          df -h
-          echo ""
-          echo "Available space: $(df -h / | awk 'NR==2 {print $4}')"
+      - name: Measure initial runner disk capacity
+        run: df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
 
       - name: Checkout repository (attempt 1)
         id: checkout_attempt_1
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          # Shallow clone to save space
+          # Dependency Review compares this exact commit for pull requests.
+          ref: ${{ github.sha }}
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Checkout repository (attempt 2)
         id: checkout_attempt_2
@@ -87,7 +50,9 @@ jobs:
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Enforce checkout success
         if: steps.checkout_attempt_1.outcome == 'failure' && steps.checkout_attempt_2.outcome == 'failure'
@@ -100,35 +65,6 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.12'
-
-      - name: Configure pip for minimal disk usage
-        run: |
-          echo "Configuring pip for space efficiency..."
-
-          # Upgrade pip without cache
-          python -m pip install --upgrade pip --no-cache-dir
-
-          echo ""
-          echo "=== Disk usage after pip setup ==="
-          df -h
-          echo ""
-
-      - name: Validate requirements files
-        run: |
-          echo "Validating requirements files..."
-
-          if [ -f "requirements.txt" ]; then
-            echo "✓ requirements.txt exists ($(wc -l < requirements.txt) lines)"
-          fi
-
-          if [ -d "requirements/" ]; then
-            echo "✓ requirements/ directory exists"
-            ls -lh requirements/*.txt 2>/dev/null || true
-          fi
-
-          if [ -f "pyproject.toml" ]; then
-            echo "✓ pyproject.toml exists"
-          fi
 
       - name: Build and validate committed dependency snapshot
         id: dependency_snapshot
@@ -179,30 +115,9 @@ jobs:
           # Exit with success to not block PRs due to transient GitHub API errors
           exit 0
 
-      - name: Cleanup after submission
+      - name: Measure final runner disk capacity
         if: always()
-        run: |
-          echo "Cleaning up temporary files..."
-
-          # Purge all pip caches
-          pip cache purge || true
-          rm -rf ~/.cache/pip || true
-
-          # Clean build artifacts
-          rm -rf build/ dist/ ./*.egg-info || true
-
-          # Clean Python cache
-          find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
-          find . -type f -name "*.pyc" -delete 2>/dev/null || true
-
-          # Clean temp
-          sudo rm -rf /tmp/* || true
-
-          echo ""
-          echo "=== Final disk usage ==="
-          df -h
-          echo ""
-          echo "Dependency submission cleanup completed."
+        run: df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
 
       - name: Report submission status
         if: always()

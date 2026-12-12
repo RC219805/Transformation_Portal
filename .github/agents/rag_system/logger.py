@@ -3,7 +3,6 @@ Logging configuration for RAG System.
 """
 
 import logging
-import sys
 from typing import Optional
 
 
@@ -27,8 +26,8 @@ def get_logger(name: str, level: Optional[int] = None) -> logging.Logger:
 
         logger.setLevel(level)
 
-        # Create console handler
-        handler = logging.StreamHandler(sys.stdout)
+        # Keep diagnostics off machine-readable command output.
+        handler = logging.StreamHandler()
         handler.setLevel(level)
 
         # Create formatter
