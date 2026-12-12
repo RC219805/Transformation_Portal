@@ -53,13 +53,8 @@ EXPECTED_SEED_FIXTURE_PATH_REGEX = r"^web/secure-landing/tests/seed-frontdoor-us
 EXPECTED_SEED_FIXTURE_PATTERN_SHA256 = "430aefe2b580ad7869d2f6068e56ed92c8667c0d1f2031c7c22576284e870132"
 EXPECTED_CI_SNIPPET = "GITLEAKS_CONFIG: .gitleaks.toml"
 EXPECTED_FIREWALL_SNIPPET = "detect --config .gitleaks.toml --source . --verbose --no-git --exit-code 1"
-EXPECTED_HISTORICAL_FINGERPRINTS = (
-    "c31e8e3fee9f9b8159c8be85e0073acccfc0771c:tests/test_portal_backend_hardening.py:generic-api-key:295",
-    "c31e8e3fee9f9b8159c8be85e0073acccfc0771c:tests/test_portal_backend_hardening.py:generic-api-key:296",
-    "e9740a412e2a60471e7d9611cc79b256915b41e0:src/transformation_portal/core/storage/autotune_helpers.py:generic-api-key:79",
-    "31031fc63ca1712764ede96748853289c9fc16b0:lux_depth_v2/MATERIALS_V2_V3_GUIDE.md:generic-api-key:252",
-    "a3aeecbf3cc43e60a75a9d028f31922ea228a2ad:docs/PHASE2_DEPLOYMENT_GUIDE.md:curl-auth-header:176",
-)
+# SHA-256 of the five reviewed entries, sorted and separated by LF.
+EXPECTED_HISTORICAL_FINGERPRINTS_SHA256 = "c43b583c7c4155f35378e50f3df758eb6b1c553a7ac46ca74ee6f2dce51126e5"
 
 
 def validate_gitleaks_contract(
@@ -104,7 +99,7 @@ def validate_historical_fingerprints(ignore_bytes: bytes) -> list[str]:
 
     stripped = (line.strip(b" \t\r") for line in lines)
     entries = sorted(line for line in stripped if line and not line.startswith(b"#"))
-    if entries != sorted(fingerprint.encode("ascii") for fingerprint in EXPECTED_HISTORICAL_FINGERPRINTS):
+    if hashlib.sha256(b"\n".join(entries)).hexdigest() != EXPECTED_HISTORICAL_FINGERPRINTS_SHA256:
         return [".gitleaksignore must contain exactly the reviewed historical false-positive fingerprints"]
     return []
 

@@ -14,6 +14,8 @@ IGNORE_SUFFIXES = {".pyc"}
 # Exclude them from stale docs path detection.
 IGNORE_PATH_PATTERNS = {"tests/"}  # Paths starting with these are skipped
 ARCHIVE_DOC_PREFIXES = ("docs/historical/", "docs/pr_archive/")
+GITLEAKS_IGNORE_PATH = pathlib.Path(".gitleaksignore")
+GITLEAKS_DOC_FINGERPRINT = re.compile(r"[0-9a-f]{40}:docs/[A-Za-z0-9_-]+\.(?:md|txt|csv):[a-z0-9-]+:[1-9][0-9]*")
 INTENTIONAL_MISSING_REF_TERMS = (
     "broken reference",
     "broken documentation reference",
@@ -124,9 +126,12 @@ def _allows_intentional_missing_ref(
     line: str,
     relative_path: pathlib.Path | None,
 ) -> bool:
-    """Allow archived evidence to quote a path that was broken historically."""
+    """Allow archived evidence and commit-bound fingerprints to name historical paths."""
     if relative_path is None:
         return False
+
+    if relative_path == GITLEAKS_IGNORE_PATH:
+        return GITLEAKS_DOC_FINGERPRINT.fullmatch(line.strip(" \t\r")) is not None
 
     rel_str = str(relative_path).replace("\\", "/")
     if not rel_str.startswith(ARCHIVE_DOC_PREFIXES):
