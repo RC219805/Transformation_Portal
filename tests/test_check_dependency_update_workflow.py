@@ -1,5 +1,8 @@
+import hashlib
 import importlib.util
-import os
+import json
+import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +14,7 @@ pytestmark = pytest.mark.unit
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TOOL_PATH = PROJECT_ROOT / "scripts" / "validation" / "check_dependency_update_workflow.py"
+AUDIT_REPORT_DIR = "dependency-update-audit-reports"
 SPEC = importlib.util.spec_from_file_location("check_dependency_update_workflow", TOOL_PATH)
 assert SPEC is not None and SPEC.loader is not None
 workflow_contract = importlib.util.module_from_spec(SPEC)
@@ -40,6 +44,11 @@ on:
   schedule:
     - cron: '0 9 * * 1'
   workflow_dispatch:
+    inputs:
+      audit_only:
+        description: Generate and audit locks without creating or updating a pull request
+        type: boolean
+        default: false
 
 concurrency:
   group: dependency-updates
@@ -99,6 +108,7 @@ jobs:
       run: |
 {required_lock_authority_commands}
     - name: Create Pull Request
+      if: ${{{{ success() && !inputs.audit_only }}}}
       uses: {workflow_contract.TRUSTED_CREATE_PR_ACTION}
       with:
         token: ${{{{ secrets.GITHUB_TOKEN }}}}
@@ -181,61 +191,310 @@ def test_dependency_update_requires_serialized_shared_branch_publication(replace
     assert "dependency-update workflow must serialize publication without cancelling an active update" in errors
 
 
-@pytest.mark.parametrize(
-    ("scenario", "expected_error"),
-    [
-        ("findings", None),
-        ("missing", "Invalid advisory audit evidence for security.json"),
-        ("malformed", "Invalid advisory audit evidence for security.json"),
-        ("scanner_failure", "scanner exit 2 disagrees with report"),
-    ],
-)
-def test_actual_dependency_audit_requires_all_six_readable_reports(tmp_path, scenario, expected_error):
-    workflow = yaml.load(workflow_contract.WORKFLOW_PATH.read_text(), Loader=yaml.BaseLoader)
+@pytest.mark.parametrize("argument", ["--strict", "--no-deps", "--disable-pip", '--lockfile "${requirement_file}"'])
+def test_dependency_audit_requires_direct_scan_and_lock_binding(argument: str) -> None:
+    broken = valid_workflow_text().replace(argument, "", 1)
+    errors = workflow_contract.validate_dependency_update_workflow(broken)
+    assert "dependency-update vulnerability audit must use only the exact sanitized commands" in errors
+
+
+@pytest.mark.parametrize("condition", ["always()", "success()", "!inputs.audit_only || failure()"])
+def test_publication_requires_success_and_respects_audit_only(condition: str) -> None:
+    broken = valid_workflow_text().replace("success() && !inputs.audit_only", condition, 1)
+    errors = workflow_contract.validate_dependency_update_workflow(broken)
+    assert "dependency-update PR creation must use only the pinned action and governed inputs" in errors
+
+
+def audit_rows(*pins: tuple[str, str]) -> list[dict]:
+    return [{"name": name, "version": version, "vulns": []} for name, version in pins]
+
+
+@pytest.fixture
+def audit_inputs():
+    locks = {
+        "all": "authlib==1.2.3\npackaging==26.4\n",
+        "base": "httpx==2.1\n",
+        "dev": "pytest==2.0\npackaging==26.4\n",
+        "ci": "bandit[toml]==1.8\npackaging==26.4\n",
+        "security": "security.Tool==2.0\npackaging==26.4\n",
+        "tools-archive": "bagit==1.8\n",
+    }
+    reports = {
+        "all": audit_rows(("authlib", "1.2.3"), ("packaging", "26.4")),
+        "base": audit_rows(("httpx", "2.1")),
+        "dev": audit_rows(("pytest", "2.0"), ("packaging", "26.4")),
+        "ci": audit_rows(("bandit", "1.8"), ("packaging", "26.4")),
+        "security": audit_rows(("security-tool", "2.0"), ("packaging", "26.4")),
+        "tools-archive": audit_rows(("bagit", "1.8")),
+    }
+    return locks, reports
+
+
+def run_audit_step(
+    tmp_path: Path,
+    locks: dict[str, str],
+    reports: dict,
+    *,
+    exits: dict[str, int] | None = None,
+    scanner_effect: str | None = None,
+    workflow_text: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    if workflow_text is None:
+        workflow_text = workflow_contract.WORKFLOW_PATH.read_text(encoding="utf-8")
+    workflow = yaml.load(workflow_text, Loader=yaml.BaseLoader)
     step = next(
         step
         for step in workflow["jobs"]["update-dependencies"]["steps"]
         if step.get("name") == workflow_contract.AUDIT_STEP_NAME
     )
+    checker = Path("scripts/ci/check_pip_audit_report.py")
+    (tmp_path / checker.parent).mkdir(parents=True)
+    shutil.copyfile(PROJECT_ROOT / checker, tmp_path / checker)
+    (tmp_path / "requirements").mkdir()
+    for lane, lock in locks.items():
+        (tmp_path / "requirements" / f"{lane}.txt").write_text(lock, encoding="utf-8")
+
+    # Supply predetermined scanner output independently of the lock bytes.
+    (tmp_path / "scanner-inputs.json").write_text(json.dumps([reports, exits or {}, scanner_effect]), encoding="utf-8")
     scanner = tmp_path / "scanner"
-    scanner.write_text(f"#!{sys.executable}\n" """import json
+    scanner.write_text(
+        f"#!{sys.executable}\n" """import json
 import os
 import sys
 from pathlib import Path
 
-if sys.argv[1:4] != ["-I", "-m", "pip_audit"]:
-    os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+args = sys.argv[1:]
+if args[:3] != ["-I", "-m", "pip_audit"]:
+    os.execv(sys.executable, [sys.executable, *args])
 
-report = Path(sys.argv[sys.argv.index("--output") + 1])
-scenario = os.environ["TP_AUDIT_FIXTURE"] if report.name == "security.json" else "findings"
-if scenario == "missing":
-    raise SystemExit(0)
-if scenario == "malformed":
-    report.write_text('{"dependencies": []}')
-    raise SystemExit(0)
-report.write_text(json.dumps({"dependencies": [{"name": "fixture", "version": "1", "vulns": [{"id": "FIXTURE"}]}]}))
-raise SystemExit(2 if scenario == "scanner_failure" else 1)
-""")
+report = Path(args[-1])
+lane = report.stem
+assert args == [
+    "-I", "-m", "pip_audit", "--strict", "--no-deps", "--disable-pip",
+    "-r", f"requirements/{lane}.txt", "--format", "json", "--output", str(report),
+]
+reports, exits, effect = json.loads(Path("scanner-inputs.json").read_text(encoding="utf-8"))
+payload = reports[lane]
+if payload is not None:
+    report.write_text(payload if isinstance(payload, str) else json.dumps({"dependencies": payload}), encoding="utf-8")
+if lane == "tools-archive":
+    if effect == "extra-report":
+        report.with_name("extra.json").write_text("{}", encoding="utf-8")
+    if effect in {"change-report", "change-lock"}:
+        previous = report.with_name("all.json") if effect == "change-report" else Path("requirements/all.txt")
+        with previous.open("a", encoding="utf-8") as stream:
+            stream.write("\\n")
+raise SystemExit(exits.get(lane, 0))
+""",
+        encoding="utf-8",
+    )
     scanner.chmod(0o755)
     run = step["run"].replace("${{ steps.setup-python.outputs.python-path }}", str(scanner))
     run = run.replace("${{ runner.temp }}", str(tmp_path))
-    process = subprocess.run(
-        ["/bin/bash", "-euo", "pipefail", "-c", run],
-        cwd=PROJECT_ROOT,
-        env={**os.environ, "TP_AUDIT_FIXTURE": scenario},
-        capture_output=True,
-        text=True,
+    script_path = tmp_path / "audit.sh"
+    script_path.write_text(run, encoding="utf-8")
+    command = [str(script_path) if word == "{0}" else word for word in shlex.split(step["shell"])]
+    return subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=15)
+
+
+def assert_audit_rejected(tmp_path: Path, process: subprocess.CompletedProcess[str], lane: str, *details: str) -> None:
+    assert process.returncode == 1, (process.stdout, process.stderr)
+    assert not (tmp_path / AUDIT_REPORT_DIR / "locks").exists()
+    assert f"Invalid advisory audit evidence for {lane}.txt and {lane}.json:" in process.stderr
+    assert all(detail in process.stderr for detail in details), process.stderr
+    assert f"Verified {lane}.json:" not in process.stdout
+
+
+@pytest.mark.parametrize("with_advisory", [False, True], ids=["clean", "advisory"])
+def test_actual_dependency_audit_accepts_all_six_complete_reports(tmp_path, audit_inputs, with_advisory):
+    locks, reports = audit_inputs
+    # Equivalent PEP 440 spellings, different order and aliases must compare equal.
+    reports["security"] = audit_rows(("PACKAGING", "26.4.0"), ("Security_TOOL", "2"))
+    if with_advisory:
+        reports["security"][0]["vulns"] = [{"id": "FIXTURE"}]
+
+    process = run_audit_step(tmp_path, locks, reports, exits={"security": int(with_advisory)})
+
+    assert process.returncode == 0, (process.stdout, process.stderr)
+    receipts = [line for line in process.stdout.splitlines() if line.startswith("Verified ")]
+    assert len(receipts) == len(locks)
+    for lane, lock in locks.items():
+        digest = hashlib.sha256(lock.encode()).hexdigest()
+        count = int(lane == "security" and with_advisory)
+        assert (
+            f"Verified {lane}.json: {count} advisory findings, {len(reports[lane])} applicable pins, "
+            f"{lane}.txt sha256={digest}"
+        ) in receipts
+    artifact = tmp_path / AUDIT_REPORT_DIR
+    assert {path.name for path in artifact.iterdir()} == {f"{lane}.json" for lane in locks} | {"locks"}
+    assert {path.name: path.read_bytes() for path in (artifact / "locks").iterdir()} == {
+        f"{lane}.txt": lock.encode() for lane, lock in locks.items()
+    }
+
+
+@pytest.mark.parametrize("lane", ["all", "dev", "ci", "security"])
+def test_actual_dependency_audit_rejects_packaging_omission_in_each_affected_lane(tmp_path, audit_inputs, lane):
+    locks, reports = audit_inputs
+    reports[lane] = [row for row in reports[lane] if row["name"] != "packaging"]
+
+    process = run_audit_step(tmp_path, locks, reports)
+
+    assert_audit_rejected(tmp_path, process, lane, "missing packaging==26.4")
+    assert "Auditing requirements/tools-archive.txt" not in process.stdout
+
+
+@pytest.mark.parametrize(
+    ("report", "details"),
+    [
+        pytest.param(None, ("security.json", "No such file"), id="missing"),
+        pytest.param("{invalid json", ("Expecting property name",), id="corrupt"),
+        pytest.param(
+            audit_rows(("bandit", "1.8"), ("packaging", "26.4")),
+            ("missing security-tool==2.0", "unexpected bandit==1.8"),
+            id="swapped",
+        ),
+        pytest.param(
+            audit_rows(("security-tool", "2.0"), ("unrelated", "26.4")),
+            ("missing packaging==26.4", "unexpected unrelated==26.4"),
+            id="same-count-substitution",
+        ),
+        pytest.param(
+            audit_rows(("security-tool", "2.0"), ("packaging", "26.3")),
+            ("expected packaging==26.4, observed packaging==26.3",),
+            id="wrong-version",
+        ),
+        pytest.param(
+            audit_rows(("security-tool", "2.0"), ("packaging", "26.4"), ("fixture-extra", "1")),
+            ("unexpected fixture-extra==1",),
+            id="extra",
+        ),
+        pytest.param(
+            audit_rows(("security-tool", "2.0"), ("packaging", "26.4"), ("Security_TOOL", "2.0")),
+            ("duplicate package security-tool",),
+            id="canonical-duplicate",
+        ),
+        pytest.param(
+            audit_rows(("security-tool", "2.0"), ("packaging", "26.4"), ("Security.TOOL", "3.0")),
+            ("duplicate package security-tool",),
+            id="conflicting-duplicate",
+        ),
+        pytest.param(
+            [{"name": "security-tool", "skip_reason": "no data"}, *audit_rows(("packaging", "26.4"))],
+            ("skipped package security-tool",),
+            id="skipped",
+        ),
+    ],
+)
+def test_actual_dependency_audit_rejects_invalid_report(tmp_path, audit_inputs, report, details):
+    locks, reports = audit_inputs
+    reports["security"] = report
+
+    process = run_audit_step(tmp_path, locks, reports)
+
+    assert_audit_rejected(tmp_path, process, "security", *details)
+
+
+@pytest.mark.parametrize(
+    ("line", "detail"),
+    [
+        pytest.param("Broken??", "Broken??", id="malformed"),
+        pytest.param("other>=2", "expected one exact pin", id="unpinned"),
+        pytest.param("other==2.*", "expected one exact pin", id="wildcard"),
+        pytest.param('Security_Tool==2.0 ; python_version >= "3"', "duplicate package security-tool", id="active-alias"),
+        pytest.param('Security_Tool==3.0 ; python_version >= "3"', "duplicate package security-tool", id="conflicting-alias"),
+    ],
+)
+def test_actual_dependency_audit_rejects_invalid_lock(tmp_path, audit_inputs, line, detail):
+    locks, reports = audit_inputs
+    locks["security"] += line + "\n"
+
+    process = run_audit_step(tmp_path, locks, reports)
+
+    assert_audit_rejected(tmp_path, process, "security", detail)
+
+
+@pytest.mark.parametrize(("scanner_exit", "advisories"), [(0, 1), (1, 0), (2, 0), (2, 1)])
+def test_actual_dependency_audit_rejects_inconsistent_scanner_exit(tmp_path, audit_inputs, scanner_exit, advisories):
+    locks, reports = audit_inputs
+    reports["security"][0]["vulns"] = [{"id": "FIXTURE"}] * advisories
+
+    process = run_audit_step(tmp_path, locks, reports, exits={"security": scanner_exit})
+
+    assert_audit_rejected(
+        tmp_path, process, "security", f"scanner exit {scanner_exit} disagrees with report containing {advisories} advisories"
     )
-    reports = tmp_path / "dependency-update-audit-reports"
-    if expected_error is None:
-        assert process.returncode == 0, process.stderr
-        assert sorted(path.name for path in reports.iterdir()) == sorted(
-            Path(target).with_suffix(".json").name for target in workflow_contract.REQUIRED_AUDIT_TARGETS
-        )
+
+
+@pytest.mark.parametrize("lane", ["all", "base"])
+@pytest.mark.parametrize("select_active", [True, False], ids=["active-opencv", "inactive-opencv"])
+def test_actual_dependency_audit_evaluates_governed_opencv_markers(tmp_path, audit_inputs, lane, select_active):
+    locks, reports = audit_inputs
+    lines = (PROJECT_ROOT / "requirements" / f"{lane}.txt").read_text(encoding="utf-8").splitlines()
+    markers = [line for line in lines if line.startswith(("opencv-python==", "opencv-python-headless=="))]
+    assert len(markers) == 2
+    locks[lane] += "\n".join(markers) + "\n"
+    pins = dict(line.split(";", maxsplit=1)[0].strip().split("==") for line in markers)
+    active, inactive = ("opencv-python-headless", "opencv-python")
+    if sys.platform != "linux":
+        active, inactive = inactive, active
+    reported = active if select_active else inactive
+    reports[lane].extend(audit_rows((reported, pins[reported])))
+
+    process = run_audit_step(tmp_path, locks, reports)
+
+    if select_active:
+        assert process.returncode == 0, (process.stdout, process.stderr)
+        assert (tmp_path / AUDIT_REPORT_DIR / "locks" / f"{lane}.txt").read_text(encoding="utf-8") == locks[lane]
     else:
-        assert process.returncode == 1
-        assert expected_error in process.stderr
-        assert not (reports / "tools-archive.json").exists()
+        assert_audit_rejected(tmp_path, process, lane, f"missing {active}=={pins[active]}")
+        assert f"unexpected {inactive}=={pins[inactive]}" in process.stderr
+
+
+@pytest.mark.parametrize(
+    ("effect", "stream", "detail"),
+    [
+        ("extra-report", "stderr", "unexpected audit report set"),
+        ("change-report", "stdout", "all.json: FAILED"),
+        ("change-lock", "stdout", "all.txt: FAILED"),
+    ],
+)
+def test_actual_dependency_audit_rechecks_the_complete_evidence_set(tmp_path, audit_inputs, effect, stream, detail):
+    locks, reports = audit_inputs
+
+    process = run_audit_step(tmp_path, locks, reports, scanner_effect=effect)
+
+    assert process.returncode == 1, (process.stdout, process.stderr)
+    assert not (tmp_path / AUDIT_REPORT_DIR / "locks").exists()
+    assert "Verified tools-archive.json:" in process.stdout
+    assert detail in getattr(process, stream)
+
+
+@pytest.mark.parametrize("bypass", ["early-success", "skip-validator", "ignore-validator-exit"])
+def test_dependency_audit_contract_rejects_working_command_bypasses(tmp_path, audit_inputs, bypass):
+    text = workflow_contract.WORKFLOW_PATH.read_text(encoding="utf-8")
+    lines = text.splitlines(keepends=True)
+    start = next(i for i, line in enumerate(lines) if "-I scripts/ci/check_pip_audit_report.py" in line)
+    checker = lines[start] + lines[start + 1]
+    replacement = {
+        "early-success": "            exit 0\n" + checker,
+        "skip-validator": "            if false; then\n" + checker + "            fi\n",
+        "ignore-validator-exit": checker.rstrip() + " || true\n",
+    }[bypass]
+    broken = text.replace(checker, replacement, 1)
+    assert broken != text
+    assert "dependency-update vulnerability audit must use only the exact sanitized commands" in (
+        workflow_contract.validate_dependency_update_workflow(broken)
+    )
+
+    locks, reports = audit_inputs
+    reports["all"] = "{invalid json"
+    process = run_audit_step(tmp_path, locks, reports, workflow_text=broken)
+
+    assert process.returncode == 0, (process.stdout, process.stderr)
+    artifact = tmp_path / AUDIT_REPORT_DIR
+    assert (artifact / "all.json").read_text(encoding="utf-8") == "{invalid json"
+    assert "Verified all.json:" not in process.stdout
+    assert (artifact / "locks").exists() == (bypass != "early-success")
 
 
 def test_missing_required_audit_target_is_reported() -> None:
