@@ -1,8 +1,8 @@
 {
   "artifacts": {
     "charset-normalizer": {
-      "sha256": "ed2a239c0ea213acc1908150a3037257083c7c083128f1a4cec2ec4b97dca491",
-      "url": "https://files.pythonhosted.org/packages/e7/c8/693809898870237d82785a03f3b2b58fe4c9f14669f84a7d4e623c92a59e/charset_normalizer-3.5.2-cp312-cp312-macosx_10_13_universal2.whl"
+      "sha256": "92bf85ecec3ad6374ae50d870bd1deb34de12bc1158b5fd09036d4c435c6f58c",
+      "url": "https://files.pythonhosted.org/packages/c6/3b/df144a2ee54de30605fb046b80c5948dca47499383e5efecfbca3c46c2f7/charset_normalizer-3.5.3-cp312-cp312-macosx_10_13_universal2.whl"
     },
     "exifread": {
       "sha256": "e5426ce2857423ad401e575ea9d159dc97449dc041fb6e61b35109caea72c311",
@@ -33,8 +33,8 @@
       "url": "https://files.pythonhosted.org/packages/3f/06/3e4420302363fbb71be3c7f35ce042f54bfca330e3e66b3a2e3c4cca579f/pip-26.2.2-py3-none-any.whl"
     },
     "pyyaml": {
-      "sha256": "fc09d0aa354569bc501d4e787133afc08552722d3ab34836a80547331bb5d4a0",
-      "url": "https://files.pythonhosted.org/packages/89/a0/6cf41a19a1f2f3feab0e9c0b74134aa2ce6849093d5517a0c550fe37a648/pyyaml-6.0.3-cp312-cp312-macosx_11_0_arm64.whl"
+      "sha256": "4d30c2f186612bd2f9f07c08a4c96721af59cfc8da3ec7cb27dfa2834e8bb019",
+      "url": "https://files.pythonhosted.org/packages/c7/30/efaabf2d135d11f32cbd4752f3b7df0d592894ee3ca252bbba013a7d5891/pyyaml-6.0.4-cp312-cp312-macosx_11_0_arm64.whl"
     },
     "rawpy": {
       "sha256": "8722fcd00b242e404ab8297d1f7bdd7d0bbe2a30c41a70815cbec74eb4583bed",
@@ -63,18 +63,18 @@
     "pip-tools": "7.6.1"
   },
   "core_pins": {
-    "charset-normalizer": "3.5.2",
+    "charset-normalizer": "3.5.3",
     "imagecodecs": "2026.3.6",
     "numpy": "2.4.6",
     "opencv-python": "4.14.0.94",
     "pillow": "13.0.0",
-    "pyyaml": "6.0.3",
+    "pyyaml": "6.0.4",
     "scipy": "1.17.1",
     "tifffile": "2026.3.3",
     "tqdm": "4.70.1"
   },
   "input_sha256": "8fd92b51faf9e52e52a3bf283647557f93f9ec9e5188bac955abdc99df1030de",
-  "lock_sha256": "95ba4c05ab7ef133b460596944bc26ac749f3385a7fbc31019379b01beeacfff",
+  "lock_sha256": "7e2ff550009afffa0ee28ddd0f9de20a0e2cae39cddc9987969e1204794ed73d",
   "schema": "tp.editorial.runtime.v1",
   "target": "darwin-arm64-py312"
 }

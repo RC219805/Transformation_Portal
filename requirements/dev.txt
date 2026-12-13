@@ -4,15 +4,15 @@
 #
 #    pip-compile --constraint=all.txt --output-file=dev.txt dev.in
 #
-anyio==4.15.1
+anyio==4.16.0
     # via
     #   -c all.txt
     #   httpx
-ast-serialize==0.12.1
+ast-serialize==0.13.1
     # via
     #   -c all.txt
     #   mypy
-astroid==4.3.4
+astroid==4.4.1
     # via
     #   -c all.txt
     #   pylint
@@ -29,17 +29,17 @@ black==26.10.1
     # via
     #   -c all.txt
     #   -r dev.in
-boto3==1.43.127
+boto3==1.44.23
     # via
     #   -c all.txt
     #   moto
-botocore==1.43.127
+botocore==1.44.23
     # via
     #   -c all.txt
     #   boto3
     #   moto
     #   s3transfer
-certifi==2026.10.19
+certifi==2026.11.20
     # via
     #   -c all.txt
     #   httpcore
@@ -53,11 +53,11 @@ cfgv==3.5.0
     # via
     #   -c all.txt
     #   pre-commit
-chardet==7.6.0
+chardet==7.7.0
     # via
     #   -c all.txt
     #   diff-cover
-charset-normalizer==3.5.2
+charset-normalizer==3.5.3
     # via
     #   -c all.txt
     #   requests
@@ -65,7 +65,7 @@ click==8.4.2
     # via
     #   -c all.txt
     #   black
-coverage[toml]==7.16.2
+coverage[toml]==7.18.0
     # via
     #   -c all.txt
     #   pytest-cov
@@ -82,7 +82,7 @@ dill==0.4.1
     # via
     #   -c all.txt
     #   pylint
-distlib==0.4.3
+distlib==0.4.5
     # via
     #   -c all.txt
     #   virtualenv
@@ -90,12 +90,12 @@ execnet==2.1.2
     # via
     #   -c all.txt
     #   pytest-xdist
-filelock==4.3.3
+filelock==4.5.2
     # via
     #   -c all.txt
     #   python-discovery
     #   virtualenv
-flake8==7.4.1
+flake8==7.5.0
     # via
     #   -c all.txt
     #   -r dev.in
@@ -107,11 +107,11 @@ httpcore==1.0.9
     # via
     #   -c all.txt
     #   httpx
-httpx==0.28.1
+httpx==0.29.0
     # via
     #   -c all.txt
     #   -r dev.in
-hypothesis==6.170.28
+hypothesis==6.173.2
     # via
     #   -c all.txt
     #   -r dev.in
@@ -119,7 +119,7 @@ identify==2.6.20
     # via
     #   -c all.txt
     #   pre-commit
-idna==3.20
+idna==3.22
     # via
     #   -c all.txt
     #   anyio
@@ -155,7 +155,7 @@ libcst==1.9.0
     # via
     #   -c all.txt
     #   -r dev.in
-librt==0.16.0
+librt==0.17.0
     # via
     #   -c all.txt
     #   mypy
@@ -177,16 +177,17 @@ mypy==2.4.1
     # via
     #   -c all.txt
     #   -r dev.in
-mypy-extensions==1.1.0
+mypy-extensions==1.2.0
     # via
     #   -c all.txt
     #   black
+    #   librt
     #   mypy
-nodeenv==1.11.0
+nodeenv==1.12.0
     # via
     #   -c all.txt
     #   pre-commit
-packaging==26.3
+packaging==26.4
     # via
     #   -c all.txt
     #   black
@@ -198,19 +199,20 @@ pathspec==1.1.1
     #   -c all.txt
     #   black
     #   mypy
-platformdirs==4.13.0
+platformdirs==4.14.10
     # via
     #   -c all.txt
     #   black
     #   pylint
     #   virtualenv
-pluggy==1.6.0
+pluggy==1.7.0
     # via
     #   -c all.txt
     #   diff-cover
     #   pytest
     #   pytest-cov
-pre-commit==4.6.2
+    #   pytest-xdist
+pre-commit==4.7.0
     # via
     #   -c all.txt
     #   -r dev.in
@@ -223,11 +225,11 @@ pycodestyle==2.15.0
     #   -c all.txt
     #   autopep8
     #   flake8
-pycparser==3.11
+pycparser==3.12
     # via
     #   -c all.txt
     #   cffi
-pyflakes==4.0.3
+pyflakes==4.1.0
     # via
     #   -c all.txt
     #   flake8
@@ -236,11 +238,11 @@ pygments==2.21.0
     #   -c all.txt
     #   diff-cover
     #   pytest
-pylint==4.1.3
+pylint==4.2.0
     # via
     #   -c all.txt
     #   -r dev.in
-pytest==9.1.1
+pytest==9.2.0
     # via
     #   -c all.txt
     #   -r dev.in
@@ -250,7 +252,7 @@ pytest==9.1.1
     #   pytest-metadata
     #   pytest-rerunfailures
     #   pytest-xdist
-pytest-asyncio==1.4.0
+pytest-asyncio==1.5.0
     # via
     #   -c all.txt
     #   -r dev.in
@@ -270,7 +272,7 @@ pytest-rerunfailures==16.7
     # via
     #   -c all.txt
     #   -r dev.in
-pytest-xdist==3.8.0
+pytest-xdist==3.9.0
     # via
     #   -c all.txt
     #   -r dev.in
@@ -278,7 +280,7 @@ python-dateutil==2.9.0.post0
     # via
     #   -c all.txt
     #   botocore
-python-discovery==1.9.10
+python-discovery==1.9.12
     # via
     #   -c all.txt
     #   virtualenv
@@ -286,7 +288,7 @@ pytokens==0.4.1
     # via
     #   -c all.txt
     #   black
-pyyaml==6.0.3
+pyyaml==6.0.4
     # via
     #   -c all.txt
     #   libcst
@@ -324,11 +326,11 @@ sortedcontainers==2.4.0
     # via
     #   -c all.txt
     #   hypothesis
-tomlkit==0.15.1
+tomlkit==0.15.3
     # via
     #   -c all.txt
     #   pylint
-types-pyyaml==6.0.12.20260906
+types-pyyaml==6.0.12.20261206
     # via
     #   -c all.txt
     #   -r dev.in
@@ -345,7 +347,7 @@ urllib3==2.8.0
     #   botocore
     #   requests
     #   responses
-virtualenv==21.14.13
+virtualenv==21.17.5
     # via
     #   -c all.txt
     #   -r dev.in
@@ -355,7 +357,7 @@ werkzeug==3.1.9
     #   -c all.txt
     #   -r dev.in
     #   moto
-xmltodict==1.0.4
+xmltodict==1.1.1
     # via
     #   -c all.txt
     #   moto
