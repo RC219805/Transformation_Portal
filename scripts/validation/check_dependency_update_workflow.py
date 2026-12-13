@@ -14,8 +14,8 @@ Contracts enforced:
 4. The Create Pull Request body must mention the required lockfile / ML
    contract references and must not mention superseded, retired, or frozen-lane
    updates as installable manifests.
-5. All six dependency-update audit reports must be validated before PR creation,
-   written outside the git checkout, and uploaded from that temp location only.
+5. All six reports must match their applicable lock inventories before PR creation,
+   be written and uploaded outside the checkout, and support a publication-free audit.
 6. Repository-owned dependency targets must be validated before lock generation.
 7. The update transaction must bypass pip's Simple API cache so pip 26.2 does
    not hide newly published releases from scheduled resolution.
@@ -55,7 +55,15 @@ TRUSTED_PYTHON = '"${{ steps.setup-python.outputs.python-path }}" -I'
 TRUSTED_PREFLIGHT_SHELL = "/usr/bin/env -u BASH_ENV -u ENV /bin/bash --noprofile --norc -p -e -o pipefail {0}"
 EXPECTED_TRIGGER_CONFIG = {
     "schedule": [{"cron": "0 9 * * 1"}],
-    "workflow_dispatch": None,
+    "workflow_dispatch": {
+        "inputs": {
+            "audit_only": {
+                "description": "Generate and audit locks without creating or updating a pull request",
+                "type": "boolean",
+                "default": False,
+            }
+        }
+    },
 }
 
 REQUIRED_AUDIT_TARGETS = (
@@ -171,13 +179,22 @@ REQUIRED_AUDIT_COMMANDS = (
     "audit_targets=(",
     *REQUIRED_AUDIT_TARGETS,
     ")",
+    "audit_checksums=()",
     'for requirement_file in "${audit_targets[@]}"; do',
     'report_path="${audit_reports_dir}/$(basename "${requirement_file%.txt}").json"',
     'echo "Auditing ${requirement_file} -> ${report_path}"',
     "audit_exit=0",
-    f'{TRUSTED_PYTHON} -m pip_audit -r "${{requirement_file}}" --format json --output "${{report_path}}"' " || audit_exit=$?",
-    f'{TRUSTED_PYTHON} scripts/ci/check_pip_audit_report.py "${{report_path}}" "${{audit_exit}}"',
+    f'{TRUSTED_PYTHON} -m pip_audit --strict --no-deps --disable-pip -r "${{requirement_file}}" '
+    '--format json --output "${report_path}" || audit_exit=$?',
+    f'{TRUSTED_PYTHON} scripts/ci/check_pip_audit_report.py "${{report_path}}" "${{audit_exit}}" '
+    '--lockfile "${requirement_file}"',
+    'audit_checksums+=("$(shasum -a 256 "${requirement_file}" "${report_path}")")',
     "done",
+    'reports=("${audit_reports_dir}"/*)',
+    '[[ ${#reports[@]} -eq ${#audit_targets[@]} ]] || { echo "unexpected audit report set" >&2; exit 1; }',
+    """printf '%s\\n' "${audit_checksums[@]}" | shasum -a 256 -c -""",
+    'mkdir "${audit_reports_dir}/locks"',
+    'cp "${audit_targets[@]}" "${audit_reports_dir}/locks/"',
 )
 
 EXPECTED_STEP_IDENTITIES = (
@@ -564,7 +581,8 @@ def validate_dependency_update_workflow(text: str) -> list[str]:
         )
         if (
             create_pr_index != 10
-            or set(create_pr_step) != {"name", "uses", "with"}
+            or set(create_pr_step) != {"name", "if", "uses", "with"}
+            or create_pr_step.get("if") != "${{ success() && !inputs.audit_only }}"
             or create_pr_step.get("uses") != TRUSTED_CREATE_PR_ACTION
             or not isinstance(create_pr_with, dict)
             or set(create_pr_with) != {*expected_pr_inputs, "body"}
