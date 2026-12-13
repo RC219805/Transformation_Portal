@@ -20,6 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "security-unified.yml"
 AUDIT_STEP_NAME = "Run pip-audit (BLOCKING on any advisory)"
 FASTVLM_AUDIT_STEP_NAME = "Audit the pinned FastVLM runtime"
+EDITORIAL_AUDIT_STEP_NAME = "Audit the hashed editorial lock"
 NPM_SETUP_STEP_NAME = "Set up patched Node 22 for npm audit"
 NPM_ACTIVATION_STEP_NAME = "Activate governed npm for audits"
 NPM_AUDIT_STEP_NAME = "Audit committed npm locks"
@@ -66,6 +67,7 @@ def test_required_dependency_security_check_is_read_only_and_bounded() -> None:
         "Check unsafe torch.load() usage (CVE-2025-32434)",
         "Check Accelerate checkpoint loader reachability",
         FASTVLM_AUDIT_STEP_NAME,
+        EDITORIAL_AUDIT_STEP_NAME,
         NPM_SETUP_STEP_NAME,
         NPM_ACTIVATION_STEP_NAME,
         NPM_AUDIT_STEP_NAME,
@@ -91,6 +93,92 @@ def test_fastvlm_audit_scans_exact_pins_without_resolving_or_installing_packages
     assert requirement in _load_workflow()["on"]["push"]["paths"]
     step_names = [step.get("name") for step in _load_workflow()["jobs"]["dependency-scan"]["steps"]]
     assert step_names.index("Install security tools") < step_names.index(FASTVLM_AUDIT_STEP_NAME)
+
+
+def test_editorial_audit_publishes_separate_evidence_after_scanning() -> None:
+    names = [step.get("name") for step in _load_workflow()["jobs"]["dependency-scan"]["steps"]]
+    assert (
+        names.index("Install security tools") < names.index(EDITORIAL_AUDIT_STEP_NAME) < names.index("Upload Security Reports")
+    )
+    upload = _workflow_step("Upload Security Reports")
+    assert upload["if"] == "always()"
+    assert upload["with"]["path"].splitlines() == ["audit-report.json", "editorial-audit-report.json"]
+
+
+@pytest.mark.parametrize(
+    ("case", "scanner_exit", "diagnostic"),
+    [
+        ("clean", 0, "advisories=0"),
+        ("omission", 0, "missing rawpy=="),
+        ("wrong-version", 0, "expected rawpy=="),
+        ("skipped", 0, "skipped package rawpy"),
+        ("duplicate", 0, "duplicate package rawpy"),
+        ("advisory", 1, "advisories=1"),
+        ("advisory", 0, "scanner exit 0 disagrees"),
+        ("clean", 2, "scanner exit 2 disagrees"),
+        ("missing-report", 0, "Invalid editorial audit evidence"),
+        ("stale", 0, "Invalid editorial audit evidence"),
+    ],
+)
+def test_editorial_step_requires_every_pin_and_blocks_advisories(
+    tmp_path: Path, case: str, scanner_exit: int, diagnostic: str
+) -> None:
+    from scripts.setup.editorial_runtime import LOCK_PATH, parse_lock
+
+    pins = parse_lock(LOCK_PATH.read_bytes())
+    records = [{"name": name, "version": version, "vulns": []} for name, (version, _) in pins.items()]
+    rawpy = next(record for record in records if record["name"] == "rawpy")
+    if case == "omission":
+        records.remove(rawpy)
+    elif case == "wrong-version":
+        rawpy["version"] = "0.0.1"
+    elif case == "skipped":
+        rawpy["skip_reason"] = "unavailable"
+    elif case == "duplicate":
+        records.append(dict(rawpy, name="RawPy"))
+    elif case == "advisory":
+        rawpy["vulns"] = [{"id": "PYSEC-TEST"}]
+
+    fixture = "" if case == "missing-report" else json.dumps({"dependencies": records})
+    report = tmp_path / "editorial-audit-report.json"
+    if case == "stale":
+        report.write_text(fixture, encoding="utf-8")
+    (tmp_path / "fixture.json").write_text(fixture, encoding="utf-8")
+    scanner = tmp_path / "pip-audit"
+    scanner.write_text(
+        '#!/usr/bin/env bash\nprintf "%s\\n" "$@" > args.txt\ncat fixture.json\nexit "$SCAN_EXIT"\n',
+        encoding="utf-8",
+    )
+    scanner.chmod(0o700)
+    env = os.environ.copy()
+    env.update(
+        PATH=f"{tmp_path}:{Path(sys.executable).parent}:{env['PATH']}",
+        PYTHONPATH=str(REPO_ROOT),
+        SCAN_EXIT=str(scanner_exit),
+    )
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", _workflow_step(EDITORIAL_AUDIT_STEP_NAME)["run"]],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == int(case != "clean" or scanner_exit != 0), result.stderr
+    assert diagnostic in result.stdout + result.stderr
+    assert report.read_text() == fixture
+    if case == "stale":
+        assert not (tmp_path / "args.txt").exists()
+        return
+    assert (tmp_path / "args.txt").read_text().splitlines() == [
+        "--strict",
+        "--disable-pip",
+        "--require-hashes",
+        "--requirement",
+        str(LOCK_PATH),
+        "--format",
+        "json",
+    ]
 
 
 def test_npm_audits_use_the_frontdoor_ci_toolchain_without_package_manager_caching() -> None:
