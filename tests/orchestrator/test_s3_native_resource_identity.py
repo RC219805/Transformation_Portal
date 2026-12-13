@@ -24,18 +24,25 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.fixture(name="client")
-def fixture_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+def fixture_client(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[Any]:
     """Create an actual client using fake explicit credentials; never send I/O."""
     boto3 = pytest.importorskip("boto3")
+    botocore_config = pytest.importorskip("botocore.config")
     for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
         monkeypatch.delenv(name, raising=False)
+    for name in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_RETRY_MODE", "AWS_MAX_ATTEMPTS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_CONFIG_FILE", os.devnull)
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", os.devnull)
     monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
-    instance = boto3.client(
+    retries = getattr(request, "param", None)
+    instance = boto3.session.Session().client(
         "s3",
         endpoint_url="http://127.0.0.1:9",
         region_name="us-east-1",
         aws_access_key_id="private-test-access-key",
         aws_secret_access_key="private-test-secret-key",
+        config=None if retries is None else botocore_config.Config(retries=retries),
     )
     yield instance
     instance.close()
@@ -57,7 +64,9 @@ def test_initialized_default_client_has_detached_secret_free_identity(tmp_path: 
     assert identity is not None
     assert identity["root"] == str(tmp_path.resolve())
     assert identity["client"]["client_id"] == id(client)
-    assert identity["client"]["total_max_attempts"] == 5
+    sdk_retry_mode = client.meta.config.retries["mode"]
+    assert identity["client"]["retry_mode"] == sdk_retry_mode
+    assert identity["client"]["total_max_attempts"] == {"legacy": 5, "standard": 3}[sdk_retry_mode]
     assert identity["client"]["max_pool_connections"] == 10
     assert store.native_publication_root == tmp_path.resolve()
     assert store.native_resource_identity() == identity
@@ -66,6 +75,24 @@ def test_initialized_default_client_has_detached_secret_free_identity(tmp_path: 
     assert "private-test-secret-key" not in serialized
     identity["client"]["max_pool_connections"] = 999
     assert store.native_resource_identity()["client"]["max_pool_connections"] == 10
+
+
+@pytest.mark.parametrize(
+    ("client", "mode", "attempts"),
+    [
+        pytest.param({"mode": "legacy"}, "legacy", 5, id="legacy"),
+        pytest.param({"mode": "standard"}, "standard", 3, id="standard"),
+        pytest.param({"mode": "standard", "total_max_attempts": 7}, "standard", 7, id="explicit-limit"),
+    ],
+    indirect=["client"],
+)
+def test_initialized_client_identity_reports_explicit_retry_config(
+    tmp_path: Path, client: Any, mode: str, attempts: int
+) -> None:
+    identity = _store(tmp_path, client).native_resource_identity()
+    assert identity is not None
+    assert identity["client"]["retry_mode"] == mode
+    assert identity["client"]["total_max_attempts"] == attempts
 
 
 def test_uninitialized_or_unmapped_store_never_creates_client_or_directory(
