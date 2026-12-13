@@ -8405,7 +8405,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "cec59a8a43d0647bf0d8b9a0d1151b3e3fe440e1",
+      "source_commit": "77d88259e7769783cf959d3f1b04395bac629237",
       "content_sha256": "f7e286fa6395b436809a786e34ada38a085c660d646df0abd2f1336160c1f0fb",
       "source_references": [
         "tools/ad_editorial_post_pipeline.py",
@@ -8425,8 +8425,8 @@
         "scripts/setup/editorial_runtime.py": "159f6be6c8e2e90e0239f8936c4908ae73391ae85b3876c9097c688b7664316b",
         "scripts/validation/check_editorial_runtime.py": "ee2b068abc24dc8aa9fb94ef4feefd4cbcdea1fc2f113fc75367673e9340aa6b",
         "requirements/editorial.in": "8fd92b51faf9e52e52a3bf283647557f93f9ec9e5188bac955abdc99df1030de",
-        "requirements/locks/editorial-darwin-arm64-py312.txt": "95ba4c05ab7ef133b460596944bc26ac749f3385a7fbc31019379b01beeacfff",
-        "requirements/locks/editorial-darwin-arm64-py312.json": "ce8b3babc8ac3a72ac8dad72543bf227b2770954ce2cd7155564ca9a9d5ecdd6",
+        "requirements/locks/editorial-darwin-arm64-py312.txt": "7e2ff550009afffa0ee28ddd0f9de20a0e2cae39cddc9987969e1204794ed73d",
+        "requirements/locks/editorial-darwin-arm64-py312.json": "6dbb2edf51c16d34d099858cf85e3e2e04481e1e10c231036d69a6f64a655f22",
         "src/transformation_portal/core/photographic_export.py": "5f5133187c14e0b94397ff475671a2b490199af29d02383c1ca368ab793c851f"
       },
       "validation_commands": [
@@ -9316,7 +9316,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "9e5201d03394905b13033f2821ec06479427cd68",
+      "source_commit": "77d88259e7769783cf959d3f1b04395bac629237",
       "content_sha256": "2a6f2bea011393d405ada181fd9b4274ddb807d8b73a8fcd72330c596c982490",
       "source_references": [
         "Makefile",
@@ -9325,8 +9325,8 @@
       ],
       "source_sha256": {
         "Makefile": "7f0c0e53d388c07bfcc660a97d4ead295e5ee84529c542d4b1452568acff8ddc",
-        "requirements/base.txt": "d46650e796e6968396c6e2cf90977d776e87da3ea40c7cdd5d178a8b526a3621",
-        "requirements/dev.txt": "08541f12ca03d727ee85fdafe1325c2fd93e356d3aa1193734573425b4fedbed"
+        "requirements/base.txt": "a45a66e72d0fbbd4b984ddd46955fb7c984cfe3b95dd710ed24e648363a2e3dd",
+        "requirements/dev.txt": "bacc47ea971c4d7587378a8121313ebc7b6bc50094f5c20d8f365579e6abdb97"
       },
       "validation_commands": [
         "make check-documentation-catalog"
@@ -9762,7 +9762,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "9e5201d03394905b13033f2821ec06479427cd68",
+      "source_commit": "77d88259e7769783cf959d3f1b04395bac629237",
       "content_sha256": "e06f97c74909e60c951910a60cce133f4908fcff07b7d98b0830a916361a2217",
       "source_references": [
         "Makefile",
@@ -9771,8 +9771,8 @@
       ],
       "source_sha256": {
         "Makefile": "7f0c0e53d388c07bfcc660a97d4ead295e5ee84529c542d4b1452568acff8ddc",
-        "requirements/base.txt": "d46650e796e6968396c6e2cf90977d776e87da3ea40c7cdd5d178a8b526a3621",
-        "requirements/dev.txt": "08541f12ca03d727ee85fdafe1325c2fd93e356d3aa1193734573425b4fedbed"
+        "requirements/base.txt": "a45a66e72d0fbbd4b984ddd46955fb7c984cfe3b95dd710ed24e648363a2e3dd",
+        "requirements/dev.txt": "bacc47ea971c4d7587378a8121313ebc7b6bc50094f5c20d8f365579e6abdb97"
       },
       "validation_commands": [
         "make check-documentation-catalog"
@@ -15408,7 +15408,7 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "e3f6b9a2440d9398fba873cfab988f9484fbce5f",
+      "source_commit": "77d88259e7769783cf959d3f1b04395bac629237",
       "content_sha256": "955a8ef147ecdf80c7c81b21f9a236ae1a10b63c1a8584b7c1e40147cfe98d03",
       "source_sha256": {
         "app.py": "cb19f061259f621044b07740c855a01ceca39263051511aadecef40c4c7b2a30",
@@ -15520,7 +15520,7 @@
         "src/transformation_portal/core/execution_plan_v4.py": "064d36541de3e76412a315042d4598b00330609655e309846a73791aee8ab84e",
         "src/transformation_portal/core/execution_plan_v5.py": "b207122ede0dfd4f41eb820dc0f6360600a9e6cdeaa201fe02773e935cc73aec",
         "src/transformation_portal/orchestrator/lux_depth_adapter.py": "1076e05cc26fa3c1bd283a5e4792fc06974e8750ccd10d0a878053670a533a3d",
-        "tests/orchestrator/test_s3_native_resource_identity.py": "366872fa419fd9bb993d7308ca3b20e134d821db60e7f521f430bc3831bc1353",
+        "tests/orchestrator/test_s3_native_resource_identity.py": "78ad9e150c647a13c0c8b69dabd630ea38c2ae2e8d4a130d8edeca01bcbe555c",
         "tests/test_managed_materials_canonical_qualification.py": "99f08bcdd3bd0996aad0786a424240847fa50b0f2b0904de2ae76a35e1decd5f",
         "tests/test_managed_materials_canonical_qualification_services.py": "a2ddd96dd1df63e6ca2f5df8c1ceda4c529d6eb2c44e33fd09665e675ba8a9ba",
         "tests/test_native_resource_package_payloads.py": "6214f2d47baf17d2a64ca52bfee7665aa1a6c5c3e60d7e761b0a937203f9d434",
@@ -17791,7 +17791,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "9e5201d03394905b13033f2821ec06479427cd68",
+      "source_commit": "77d88259e7769783cf959d3f1b04395bac629237",
       "content_sha256": "6400336af945b65b28557d619aa2c452c490d6228dc090f8ae461b4245fed7d8",
       "source_references": [
         "requirements/Makefile",
@@ -17806,8 +17806,8 @@
         "Makefile": "7f0c0e53d388c07bfcc660a97d4ead295e5ee84529c542d4b1452568acff8ddc",
         "scripts/setup/editorial_runtime.py": "159f6be6c8e2e90e0239f8936c4908ae73391ae85b3876c9097c688b7664316b",
         "requirements/editorial.in": "8fd92b51faf9e52e52a3bf283647557f93f9ec9e5188bac955abdc99df1030de",
-        "requirements/locks/editorial-darwin-arm64-py312.txt": "95ba4c05ab7ef133b460596944bc26ac749f3385a7fbc31019379b01beeacfff",
-        "requirements/locks/editorial-darwin-arm64-py312.json": "ce8b3babc8ac3a72ac8dad72543bf227b2770954ce2cd7155564ca9a9d5ecdd6"
+        "requirements/locks/editorial-darwin-arm64-py312.txt": "7e2ff550009afffa0ee28ddd0f9de20a0e2cae39cddc9987969e1204794ed73d",
+        "requirements/locks/editorial-darwin-arm64-py312.json": "6dbb2edf51c16d34d099858cf85e3e2e04481e1e10c231036d69a6f64a655f22"
       },
       "validation_commands": [
         "make check-documentation-catalog"
@@ -17823,7 +17823,7 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "5e1941e94a52cf37c6590805c4a148403b66c7cb",
+      "source_commit": "77d88259e7769783cf959d3f1b04395bac629237",
       "content_sha256": "e83f7fdfa293acc13e14ae6d94c40dc1e83aa3c3831fca77801937915cdf590d",
       "source_references": [
         "scripts/setup/editorial_runtime.py",
@@ -17838,8 +17838,8 @@
         "scripts/validation/check_editorial_runtime.py": "ee2b068abc24dc8aa9fb94ef4feefd4cbcdea1fc2f113fc75367673e9340aa6b",
         "tests/test_editorial_runtime.py": "875494d294657b87e096baf8564cb574528ca885290b704ec8d4d50dceb652b8",
         "requirements/editorial.in": "8fd92b51faf9e52e52a3bf283647557f93f9ec9e5188bac955abdc99df1030de",
-        "requirements/locks/editorial-darwin-arm64-py312.txt": "95ba4c05ab7ef133b460596944bc26ac749f3385a7fbc31019379b01beeacfff",
-        "requirements/locks/editorial-darwin-arm64-py312.json": "ce8b3babc8ac3a72ac8dad72543bf227b2770954ce2cd7155564ca9a9d5ecdd6"
+        "requirements/locks/editorial-darwin-arm64-py312.txt": "7e2ff550009afffa0ee28ddd0f9de20a0e2cae39cddc9987969e1204794ed73d",
+        "requirements/locks/editorial-darwin-arm64-py312.json": "6dbb2edf51c16d34d099858cf85e3e2e04481e1e10c231036d69a6f64a655f22"
       },
       "validation_commands": [
         "make check-documentation-catalog",
