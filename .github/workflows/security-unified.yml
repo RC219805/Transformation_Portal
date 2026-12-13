@@ -195,6 +195,9 @@ jobs:
       - name: Audit the pinned FastVLM runtime
         run: pip-audit --strict --no-deps --disable-pip --requirement config/fastvlm_runtime_requirements.txt
 
+      - name: Audit the hashed editorial lock
+        run: python -m scripts.ci.audit_editorial_lock
+
       - name: Set up patched Node 22 for npm audit
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
@@ -233,6 +236,7 @@ jobs:
           name: security-reports-${{ github.sha }}
           path: |
             audit-report.json
+            editorial-audit-report.json
           if-no-files-found: ignore
           retention-days: 30
 
@@ -242,7 +246,7 @@ jobs:
           echo "## 🔒 Security Scan Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           if [ -f audit-report.json ]; then
-            echo "### pip-audit Results" >> $GITHUB_STEP_SUMMARY
+            echo "### pip-audit Results (CI environment)" >> $GITHUB_STEP_SUMMARY
             VULN_COUNT=$(jq '[.dependencies[] | .vulns[]?] | length' audit-report.json)
             echo "- Total vulnerabilities: $VULN_COUNT" >> $GITHUB_STEP_SUMMARY
           fi
