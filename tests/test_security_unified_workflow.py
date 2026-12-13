@@ -8,10 +8,12 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import pytest
 import yaml
 from packaging.requirements import Requirement
+from packaging.utils import parse_wheel_filename
 from packaging.version import Version
 
 pytestmark = [pytest.mark.unit, pytest.mark.security]
@@ -123,10 +125,14 @@ def test_editorial_audit_publishes_separate_evidence_after_scanning() -> None:
 def test_editorial_step_requires_every_pin_and_blocks_advisories(
     tmp_path: Path, case: str, scanner_exit: int, diagnostic: str
 ) -> None:
-    from scripts.setup.editorial_runtime import LOCK_PATH, parse_lock
-
-    pins = parse_lock(LOCK_PATH.read_bytes())
-    records = [{"name": name, "version": version, "vulns": []} for name, (version, _) in pins.items()]
+    # Build the scanner fixture independently of the lock parser under test.
+    lock = REPO_ROOT / "requirements/locks/editorial-darwin-arm64-py312.txt"
+    artifacts = json.loads(lock.with_suffix(".json").read_bytes())["artifacts"]
+    records = []
+    for artifact in artifacts.values():
+        filename = Path(unquote(urlsplit(artifact["url"]).path)).name
+        name, version, _, _ = parse_wheel_filename(filename)
+        records.append({"name": name, "version": str(version), "vulns": []})
     rawpy = next(record for record in records if record["name"] == "rawpy")
     if case == "omission":
         records.remove(rawpy)
@@ -175,7 +181,7 @@ def test_editorial_step_requires_every_pin_and_blocks_advisories(
         "--disable-pip",
         "--require-hashes",
         "--requirement",
-        str(LOCK_PATH),
+        str(lock),
         "--format",
         "json",
     ]
