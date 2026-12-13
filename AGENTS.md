@@ -296,11 +296,25 @@ actionable; use the linked docs and `Makefile` for exhaustive inventories.
   Issue summarizer fallback diagnostics carrying
   `<!-- ai-summarizer-diagnostic -->` stay log-only; only marker-free
   successful summaries should post PR comments.
+- Scan staged tests with `bash scripts/check_ml_test_isolation.sh`. The post-CI
+  firewall uses `--tracked` for all tracked Python tests and requires
+  `./.venv/bin/python -m pytest tests/ -m "not ml" --collect-only -q` to collect
+  at least one test in the locked core environment without optional ML. Guard
+  `torch` or `transformers` patch decorators with `pytest.importorskip` at
+  collection or an import-backed `pytest.mark.skipif`. A skip inside the test
+  body runs too late.
 - Package publishing:
   pushing a `v*` tag may publish to production through OIDC Trusted
   Publishing. Manual `submit-pypi.yml` dispatches never publish to production,
   including from a tag ref; use `test_pypi=true` for Test PyPI or false for a
-  build-only run. Local checks do not prove publisher or environment approval.
+  build-only run. For any `v*` tag ref, including a manual build, use exactly
+  `v<version>` with the normalized `pyproject.toml` version. The build checks
+  one manylinux wheel and one source archive, verifies their metadata and
+  smoke-tests the installed wheel. Publishing retries verify existing files
+  by SHA-256 and upload only missing files.
+  Validate workflow changes with
+  `./.venv/bin/pytest tests/test_release_workflow.py -q`. Local checks do not
+  prove publisher or environment approval.
 - Generic requirement locks:
   use `make -C requirements compile` or `make -C requirements update`; every
   public writer stages, validates, and serializes publication of the complete
@@ -308,6 +322,12 @@ actionable; use the linked docs and `Makefile` for exhaustive inventories.
   `make check-requirements-lock-contract`; do not hand-edit compiled locks.
   Scheduled and manual dependency updates share one non-cancelling serialized
   publication transaction; do not bypass it with competing branch writers.
+  Dispatch `dependency-update.yml` with `audit_only=true` to generate and audit
+  all six locks and upload them with their reports in `pip-audit-report`
+  without creating or updating a PR. Each `--strict --no-deps --disable-pip`
+  report must match every applicable pin exactly once. Expect scanner exit 0
+  for no findings or 1 for reported advisories. Validate workflow changes with
+  `./.venv/bin/pytest tests/test_check_dependency_update_workflow.py -q`.
 - Secure-install hash pilot:
   `make -C requirements compile-hash-pilot LOCK_PYTHON_VERSION=3.11` then
   `make -C requirements check-hash-pilot LOCK_PYTHON_VERSION=3.11`; use
@@ -472,9 +492,15 @@ actionable; use the linked docs and `Makefile` for exhaustive inventories.
 - Governed editorial runtime:
   `make install-editorial-runtime`, `make check-editorial-runtime`, and
   `make test-editorial-contract` cover the separate native Darwin arm64 / Python
-  3.12 editorial lane. Keep it out of the generic and ML lock transactions;
-  contract checks do not replace native TIFF/JPEG/PDF or representative RAW
-  acceptance.
+  3.12 editorial lane. Keep it out of the generic and ML lock transactions.
+  Dependency Security runs `python -m scripts.ci.audit_editorial_lock` from
+  the repo root with `pip-audit` from `requirements/security.txt` on `PATH`.
+  Start with no `editorial-audit-report.json` in that directory. The audit
+  checks every hashed pin without installing native wheels and blocks stale
+  or incomplete reports and any advisory. Inspect the report in the
+  `security-reports-*` artifact. Run
+  `./.venv/bin/pytest tests/test_security_unified_workflow.py -q` for workflow
+  changes. Native TIFF/JPEG/PDF and representative RAW checks remain separate.
 
 ## Workflow Scripts Worth Knowing
 
