@@ -70,7 +70,9 @@ def processing_identity(*, depth_maps: bool = False) -> dict[str, Any]:
 
 
 def _processing_modules(depth_maps: bool) -> tuple[str, ...]:
-    return _MODULES + (("transformation_portal.lux_depth_v6.depth_maps",) if depth_maps else ())
+    if not depth_maps:
+        return _MODULES
+    return _MODULES + ("transformation_portal.lux_depth_v6.depth_maps", "transformation_portal.lux_depth_v5.regional_exposure")
 
 
 def depth_recipe(payload: dict[str, Any]) -> DepthMapRecipe | None:

@@ -151,10 +151,12 @@ only on `finish` and preserves the older V1 photographic artifact set.
 For a detail comparison, run `infer` once each with `--target-size 518` and
 `--target-size 1008`, holding the original bytes, device, FP32 precision,
 color handling and edit settings fixed. From each retained parent, run
-`finish` into separate new directories with `--depth-refinement bilinear`,
-`--depth-refinement guided_bilinear_v4` and an experimental detail recipe.
-Use `guided_bilinear_v5` for the original detail response or
-`guided_bilinear_v6` for the same geometry with noise-aware exposure.
+`finish` into separate new directories, selecting `--depth-refinement`
+with `guided_bilinear_v4` for the default, `guided_bilinear_v5` for the
+original detail response and `guided_bilinear_v6` for the same geometry
+with noise-aware exposure. The optional `guided_bilinear_v7` experiment
+checks competing RGB transitions and uses a separate regional exposure guide.
+Either it or a `bilinear` control adds one finish per parent.
 Verify each finish against its own plan digest and parent. The
 [detail recipes](LUX_DEPTH_V6.md#experimental-detail-preservation) are
 available only for retained-source finishing. `process` and managed requests

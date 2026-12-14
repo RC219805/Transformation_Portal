@@ -345,7 +345,8 @@ In Python, set `depth_maps=DepthMapRecipe()` on `LuxDepthV6Request`; import
 `DepthMapRecipe` from `transformation_portal.lux_depth_v6`. The optional
 `--depth-refinement` selector requires `--depth-maps` and accepts `bilinear`,
 `guided_bilinear_v3`, the default `guided_bilinear_v4`, and the standalone
-experimental recipes `guided_bilinear_v5` and `guided_bilinear_v6`.
+experimental recipes `guided_bilinear_v5`, `guided_bilinear_v6` and
+`guided_bilinear_v7`.
 
 V4 requires each selectable native sample to belong to a connected same-depth
 surface in its complete 4-by-4 native neighborhood. This prevents disconnected
@@ -390,7 +391,7 @@ PYTHONPATH=src ./.venv/bin/python -m transformation_portal.lux_depth finish \
 
 For guided V5 the V2 grade plan binds `tp.lux.depth_maps.v2` with fixed surface and
 exposure parameters. Earlier recipes retain their V1 depth-map payloads.
-Both experimental recipes restore valid native samples before applying a bounded
+All three experimental recipes restore valid native samples before applying a bounded
 relative curve. They retain V4's connected support rule. Values outside
 the usable 1st–99th percentiles approach the limits smoothly, so small
 foreground and background objects can stay distinct. The relative scale
@@ -421,8 +422,28 @@ For mixed scenes the fraction of variance explained by differences between
 quadrant means can preserve a broad response. In that case only the exposure
 guide is averaged over eligible pixels. Depth products keep guided V5
 geometry. Broad correlated noise can resemble a real surface, and smoothing
-can soften the photographic response near edges. Both recipes require
-photographic qualification.
+can soften the photographic response near edges.
+
+For the regional experiment use `--depth-refinement guided_bilinear_v7`.
+Its V2 grade plan binds `tp.lux.depth_maps.v4` and the processing source
+for the regional guide. The v5 reconstruction receipt records the support
+and structure measurements when evaluated. RGB can move a supported edge
+between native pixel centers. If a proposed sequence reverses direction
+or the native corners disagree about its direction, both relative and
+calibrated depth retain validity-weighted interpolation for that footprint.
+
+V7 derives signed exposure offsets separately from exported depth. It
+requires a four-connected component covering a strict majority of usable
+samples after excluding locations without a valid 2×2 neighborhood. It
+caps the outermost three values at each end for this exposure calculation
+only. A fitted plane, stable steps or coherent jumps can support a response.
+Overlapping native windows compare local variation to second differences
+and smooth the exposure guide where noise dominates. Other components
+receive zero depth gain. Explicit clarity and grading keep their own rules.
+
+These checks can abstain on fragmented or irregular surfaces and can mistake
+structured noise for a real gradient. Keep V5, V6 and V7 experimental until
+representative photographic qualification.
 
 ## Color controls
 

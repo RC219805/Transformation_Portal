@@ -77,8 +77,15 @@ def _parser() -> argparse.ArgumentParser:
     finish.add_argument("--depth-maps", action=argparse.BooleanOptionalAction, default=True)
     finish.add_argument(
         "--depth-refinement",
-        choices=("bilinear", "guided_bilinear_v3", "guided_bilinear_v4", "guided_bilinear_v5", "guided_bilinear_v6"),
-        help="Defaults to guided_bilinear_v4. Experimental v5 preserves detail and v6 adds noise-aware exposure.",
+        choices=(
+            "bilinear",
+            "guided_bilinear_v3",
+            "guided_bilinear_v4",
+            "guided_bilinear_v5",
+            "guided_bilinear_v6",
+            "guided_bilinear_v7",
+        ),
+        help="Defaults to guided_bilinear_v4. Experimental v7 guards RGB transitions and regional exposure.",
     )
     research = commands.add_parser("depth-pro", help="Explicit non-commercial native Depth Pro research")
     _paths(research)

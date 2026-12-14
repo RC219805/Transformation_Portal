@@ -47,8 +47,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--depth-maps", action="store_true", help="Export verified native and master-grid depth products")
     parser.add_argument(
         "--depth-refinement",
-        choices=("bilinear", "guided_bilinear_v3", "guided_bilinear_v4", "guided_bilinear_v5", "guided_bilinear_v6"),
-        help="Requires --depth-maps. Default guided_bilinear_v4. Experimental v6 adds noise-aware exposure to v5.",
+        choices=(
+            "bilinear",
+            "guided_bilinear_v3",
+            "guided_bilinear_v4",
+            "guided_bilinear_v5",
+            "guided_bilinear_v6",
+            "guided_bilinear_v7",
+        ),
+        help="Requires --depth-maps. Default guided_bilinear_v4. Experimental v7 guards RGB transitions and regional exposure.",
     )
     parser.add_argument("--max-input-bytes", type=int, default=64 * 1024**3)
     parser.add_argument("--max-output-bytes", type=int, default=64 * 1024**3)

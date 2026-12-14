@@ -10,7 +10,7 @@ missing geometry.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Iterator, Mapping
 
 import numpy as np
 
@@ -40,7 +40,8 @@ _NATIVE_CLUSTER_TOLERANCE = 0.20
 _MAX_CHUNK_PIXELS = 65536
 DETAIL_REFINEMENT = "guided_bilinear_v5"
 NOISE_AWARE_REFINEMENT = "guided_bilinear_v6"
-DETAIL_REFINEMENTS = frozenset({DETAIL_REFINEMENT, NOISE_AWARE_REFINEMENT})
+REGIONAL_REFINEMENT = "guided_bilinear_v7"
+DETAIL_REFINEMENTS = frozenset({DETAIL_REFINEMENT, NOISE_AWARE_REFINEMENT, REGIONAL_REFINEMENT})
 _DETAIL_PERCENTILES = (1, 99)
 _NOISE_FRACTION = 0.001
 _FULL_RESPONSE_FRACTION = 0.05
@@ -61,7 +62,7 @@ _FULL_BETWEEN_FRACTION = 1 / 3
 _EXPOSURE_RADIUS_DIVISOR = 64
 
 
-def detail_policy(*, noise_aware: bool = False) -> dict[str, Any]:
+def detail_policy(*, noise_aware: bool = False, regional: bool = False) -> dict[str, Any]:
     """Frozen experimental parameters for retained-source V6 plans and replay."""
     policy: dict[str, Any] = {
         "surface": {
@@ -77,7 +78,12 @@ def detail_policy(*, noise_aware: bool = False) -> dict[str, Any]:
             "full_response_fraction": _FULL_RESPONSE_FRACTION,
         },
     }
-    if noise_aware:
+    if regional:
+        from .regional_exposure import regional_policy
+
+        policy["surface"]["transition_guard"] = "monotone_native_footprint_v1"
+        policy["regional_guard"] = regional_policy()
+    elif noise_aware:
         policy["spatial_guard"] = {
             "method": "max_directional_median_second_difference_v1",
             "lag_divisor": _LAG_DIVISOR,
@@ -151,7 +157,10 @@ class _DetailRange:
 
     @classmethod
     def fit(cls, evidence: DepthEvidence) -> _DetailRange:
-        samples = evidence.native_depth[evidence.valid_mask]
+        return cls.from_samples(evidence.native_depth[evidence.valid_mask])
+
+    @classmethod
+    def from_samples(cls, samples: np.ndarray) -> _DetailRange:
         low, high = np.percentile(samples.astype(np.float64), _DETAIL_PERCENTILES)
         return cls(float(samples.min()), float(low), float(high), float(samples.max()))
 
@@ -248,6 +257,25 @@ class _DetailRange:
         }
 
 
+def _regional_response(evidence: DepthEvidence) -> tuple[dict[str, Any], np.ndarray | None]:
+    """Fit the exposure scale without using geometric extrema or invalid islands."""
+    from .regional_exposure import regional_offsets, supported_samples
+
+    selected = supported_samples(evidence)
+    if selected is None:
+        return {"weight": 0.0, "reason": "insufficient_connected_support"}, None
+    support, samples = selected
+    detail = _DetailRange.from_samples(samples)
+    signal = detail.response()
+    signal["connected_samples"] = int(support.sum())
+    if not signal["weight"]:
+        return signal, None
+    field = np.zeros(support.shape, np.float32)
+    field[support] = (samples.astype(np.float64) - detail.low) / detail.interpolation_unit
+    detail.bound_surface(field, support)
+    return regional_offsets(evidence, field, support, signal)
+
+
 @dataclass(frozen=True)
 class AlignedDepth:
     """Immutable master-grid derivatives; support score is not error probability."""
@@ -261,6 +289,7 @@ class AlignedDepth:
     master_content_hash: str
     metric_map_m: np.ndarray | None = None
     metadata: Mapping[str, Any] = field(default_factory=dict)
+    exposure_offset: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         for digest in (self.source_sha256, self.evidence_content_hash, self.master_content_hash):
@@ -295,6 +324,18 @@ class AlignedDepth:
             object.__setattr__(self, "metric_map_m", immutable_array(metric, np.float32))
         if not isinstance(self.metadata, Mapping):
             raise ValueError("Aligned metadata must be a mapping")
+        if self.exposure_offset is not None:
+            offset = np.asarray(self.exposure_offset)
+            if (
+                self.metadata.get("refinement") != REGIONAL_REFINEMENT
+                or offset.dtype != np.float32
+                or offset.shape != relative.shape
+                or not np.isfinite(offset).all()
+                or np.any(np.abs(offset) > 1)
+                or np.any(offset[~self.valid_mask] != 0)
+            ):
+                raise ValueError("Regional exposure requires bounded offsets on usable surfaces")
+            object.__setattr__(self, "exposure_offset", immutable_array(offset, np.float32))
         object.__setattr__(self, "metadata", freeze_metadata(self.metadata))
 
     @property
@@ -325,6 +366,7 @@ class AlignedDepth:
                 "support_mask": self.support_mask,
                 "support_confidence": self.support_confidence,
                 "metric_map_m": self.metric_map_m,
+                **({"exposure_offset": self.exposure_offset} if self.exposure_offset is not None else {}),
             },
         )
 
@@ -435,6 +477,63 @@ def _connected_native_discontinuity_support(evidence: DepthEvidence, y0: np.ndar
     return supported
 
 
+def _guidance_ranges(size: int, limit: int, native_size: int | None) -> Iterator[tuple[int, int]]:
+    """Keep competing assignments in the same tile when guarding transitions."""
+    if native_size is None:
+        for start in range(0, size, limit):
+            yield start, min(start + limit, size)
+        return
+    # Cut at the first master center on or after a native center. An edge
+    # footprint that cannot fit the scratch budget must stay bilinear.
+    step = limit * native_size // size
+    if not step:
+        return
+    start = 0
+    for center in range(0, native_size, step):
+        stop = ((2 * center + 1) * size + native_size - 1) // (2 * native_size)
+        if stop > start:
+            yield start, stop
+        start = stop
+    if start < size:
+        yield start, size
+
+
+def _guard_surface_transitions(
+    accepted: np.ndarray,
+    selected: np.ndarray,
+    bilinear: np.ndarray,
+    lower: np.ndarray,
+    y0: np.ndarray,
+    x0: np.ndarray,
+) -> None:
+    """Veto a footprint if the proposed depth reverses either native edge.
+
+    RGB may move a supported transition within the interval between native
+    centers. It cannot add another one. Include ambiguous bilinear pixels in
+    the check and reject the whole footprint so the fallback stays monotone.
+    """
+    proposed = np.where(accepted, selected, bilinear)
+    conflict = np.zeros_like(accepted)
+    for axis, corners, index in ((1, (0, 1, 2, 3), x0), (0, (0, 2, 1, 3), y0)):
+        a, b, c, d = corners
+        rising = (lower[a] & ~lower[b]) | (lower[c] & ~lower[d])
+        falling = (~lower[a] & lower[b]) | (~lower[c] & lower[d])
+        # Four individually supported corners can still form a saddle.
+        conflict |= rising & falling
+        delta = np.diff(proposed, axis=axis)
+        same = np.diff(index, axis=axis) == 0
+        left = np.s_[:, :-1] if axis == 1 else np.s_[:-1, :]
+        conflict[left] |= same & (((delta > 0) & ~rising[left]) | ((delta < 0) & ~falling[left]))
+    if conflict.any():
+        # Cache the veto only on the tile's native grid, shared by both
+        # calibrated and relative output selections.
+        rows, cols = y0 - y0[0, 0], x0 - x0[0, 0]
+        veto = np.zeros((rows[-1, 0] + 1, cols[0, -1] + 1), bool)
+        y, x = np.nonzero(conflict)
+        veto[rows[y, 0], cols[0, x]] = True
+        accepted &= ~veto[rows, cols]
+
+
 def _guided_selection(
     evidence: DepthEvidence,
     master: ImageMaster,
@@ -446,6 +545,7 @@ def _guided_selection(
     native: np.ndarray,
     require_persistent_groups: bool = False,
     require_connected_groups: bool = False,
+    guard_transitions: bool = False,
     detail: _DetailRange | None = None,
 ) -> dict[str, Any]:
     """Select existing surface samples only at supported two-cluster boundaries.
@@ -467,13 +567,13 @@ def _guided_selection(
     refined = candidates = ambiguous = 0
     tile_width = min(width, _MAX_CHUNK_PIXELS)
     tile_height = max(1, _MAX_CHUNK_PIXELS // tile_width)
-    for top in range(0, height, tile_height):
-        bottom = min(height, top + tile_height)
+    if guard_transitions:
+        tile_width = tile_height = int(np.sqrt(_MAX_CHUNK_PIXELS))
+    for top, bottom in _guidance_ranges(height, tile_height, small_height if guard_transitions else None):
         ys = np.clip((np.arange(top, bottom) + 0.5) * small_height / height - 0.5, 0, small_height - 1)
         y0 = np.floor(ys).astype(np.intp)[:, None]
         y1 = np.minimum(y0 + 1, small_height - 1)
-        for left in range(0, width, tile_width):
-            right = min(width, left + tile_width)
+        for left, right in _guidance_ranges(width, tile_width, small_width if guard_transitions else None):
             xs = np.clip((np.arange(left, right) + 0.5) * small_width / width - 0.5, 0, small_width - 1)
             x0 = np.floor(xs).astype(np.intp)[None, :]
             x1 = np.minimum(x0 + 1, small_width - 1)
@@ -522,6 +622,8 @@ def _guided_selection(
             )
             selected = np.take_along_axis(samples, chosen[None], axis=0)[0]
             destination = relative[top:bottom, left:right]
+            if guard_transitions and accepted.any():
+                _guard_surface_transitions(accepted, selected, destination, lower, y0, x0)
             refined += int(np.count_nonzero(accepted & (destination != selected)))
             ambiguous += int(np.count_nonzero(edge & ~accepted))
             np.copyto(destination, selected, where=accepted)
@@ -575,6 +677,7 @@ def align_depth(
     successor derivative reinterprets existing plans. Opt-in v5 selects on
     unclipped native values and bounds the result only on the master grid.
     V6 uses the same geometry with a separate spatial exposure safeguard.
+    V7 checks proposed transitions and derives an independent exposure guide.
     """
     if not isinstance(evidence, DepthEvidence) or not isinstance(master, ImageMaster) or not isinstance(proxy, ImageProxy):
         raise ValueError("Alignment requires typed depth, master, and proxy evidence")
@@ -619,18 +722,24 @@ def align_depth(
             native=native,
             require_persistent_groups=refinement != "guided_bilinear",
             require_connected_groups=refinement == "guided_bilinear_v4" or preserve_detail,
+            guard_transitions=refinement == REGIONAL_REFINEMENT,
             detail=detail,
         )
     else:
         recipe = {"candidate_pixels": 0, "refined_pixels": 0, "ambiguous_pixels": 0}
+    exposure_offset = None
     if preserve_detail:
         noise_aware = refinement == NOISE_AWARE_REFINEMENT
+        regional = refinement == REGIONAL_REFINEMENT
         if detail is not None:
             detail.bound_surface(relative, valid)
-            recipe["native_signal"] = detail.noise_aware_response(evidence) if noise_aware else detail.response()
+            if regional:
+                recipe["native_signal"], exposure_offset = _regional_response(evidence)
+            else:
+                recipe["native_signal"] = detail.noise_aware_response(evidence) if noise_aware else detail.response()
         else:
             recipe["native_signal"] = {"weight": 0.0, "reason": "no_usable_surface"}
-        recipe["policy"] = detail_policy(noise_aware=noise_aware)
+        recipe["policy"] = detail_policy(noise_aware=noise_aware, regional=regional)
     return AlignedDepth(
         relative_depth=relative,
         valid_mask=valid,
@@ -640,6 +749,7 @@ def align_depth(
         evidence_content_hash=evidence.content_hash(),
         master_content_hash=master_hash,
         metric_map_m=metric,
+        exposure_offset=exposure_offset,
         metadata={
             "recipe": {
                 "guided_bilinear": "bounded_two_surface_rgb_selection_v2",
@@ -647,6 +757,7 @@ def align_depth(
                 "guided_bilinear_v4": "bounded_two_surface_rgb_selection_v4",
                 DETAIL_REFINEMENT: "bounded_two_surface_rgb_selection_v5",
                 NOISE_AWARE_REFINEMENT: "bounded_two_surface_rgb_selection_v5",
+                REGIONAL_REFINEMENT: "bounded_two_surface_rgb_selection_v6",
                 "bilinear": "valid_bilinear_v1",
             }[refinement],
             "refinement": refinement,
@@ -724,7 +835,13 @@ def enhance_master_v5(
         guide = aligned.relative_depth
         if smoothing:
             guide = _exposure_guide(guide, allowed, smoothing)
-        if strength and np.ptp(guide[allowed]) > 1e-6:
+        if strength and aligned.metadata.get("refinement") == REGIONAL_REFINEMENT:
+            if aligned.exposure_offset is None:
+                raise ValueError("Missing regional exposure offsets")
+            exposure = aligned.exposure_offset * float(strength) * aligned.support_confidence
+            pixels *= np.where(allowed, np.exp2(exposure), 1.0)[..., None]
+            depth_applied = bool(exposure[allowed].any())
+        elif strength and np.ptp(guide[allowed]) > 1e-6:
             center = float(np.percentile(guide[allowed], 75))
             exposure = np.clip(center - guide, -1, 1) * float(strength) * aligned.support_confidence
             gain = np.where(allowed, np.exp2(exposure), 1.0)

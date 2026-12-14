@@ -135,13 +135,17 @@ def test_masked_outliers_and_protected_pixels_are_excluded():
         enhance_master_v5(scene[0], replace(aligned, metadata={**aligned.metadata, "native_signal": None}))
 
 
-def test_noise_aware_finish_binds_distinct_plan_to_verified_native_parent(request_case, tmp_path):
+@pytest.mark.parametrize("recipe", [_CANDIDATE, DepthMapRecipe("guided_bilinear_v7")], ids=["v6", "v7"])
+def test_noise_aware_finish_binds_distinct_plan_to_verified_native_parent(request_case, tmp_path, recipe):
     cold = execute(request_case)
     warm = execute(replace(request_case, output_dir=tmp_path / "warm"))
     assert cold.depth_cache_misses == warm.depth_cache_hits == SessionFixture.calls == 1
     previous = run(prepare(LuxDepthV6Request(warm.output_root, tmp_path / "old", depth_maps=_REFERENCE)))
-    candidate = run(prepare(LuxDepthV6Request(warm.output_root, tmp_path / "new", depth_maps=_CANDIDATE)))
+    candidate = run(prepare(LuxDepthV6Request(warm.output_root, tmp_path / "new", depth_maps=recipe)))
     assert previous.plan_sha256 != candidate.plan_sha256
+    if recipe != _CANDIDATE:
+        legacy = prepare(LuxDepthV6Request(warm.output_root, tmp_path / "reference", depth_maps=_CANDIDATE))
+        assert candidate.plan_sha256 != legacy.plan.sha256
     assert SessionFixture.calls == 1
     verify_execution_evidence(candidate.output_root, source_root=warm.output_root, expected_plan_sha256=candidate.plan_sha256)
     with pytest.raises(ValueError):

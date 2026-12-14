@@ -22,6 +22,7 @@ from transformation_portal.ingest.canonical_json import canonicalize_json
 from transformation_portal.lux_depth_v5.photography import (
     DETAIL_REFINEMENTS,
     NOISE_AWARE_REFINEMENT,
+    REGIONAL_REFINEMENT,
     AlignedDepth,
     align_depth,
     detail_policy,
@@ -47,10 +48,12 @@ class DepthMapRecipe:
     def to_payload(self) -> dict[str, Any]:
         if self.refinement in DETAIL_REFINEMENTS:
             noise_aware = self.refinement == NOISE_AWARE_REFINEMENT
+            regional = self.refinement == REGIONAL_REFINEMENT
+            schema = "tp.lux.depth_maps.v3" if noise_aware else "tp.lux.depth_maps.v2"
             return {
-                "schema": "tp.lux.depth_maps.v3" if noise_aware else "tp.lux.depth_maps.v2",
+                "schema": "tp.lux.depth_maps.v4" if regional else schema,
                 "refinement": self.refinement,
-                **detail_policy(noise_aware=noise_aware),
+                **detail_policy(noise_aware=noise_aware, regional=regional),
             }
         return {"schema": DEPTH_MAP_SCHEMA, "refinement": self.refinement}
 

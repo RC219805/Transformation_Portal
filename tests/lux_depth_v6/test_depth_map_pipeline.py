@@ -152,7 +152,11 @@ def test_cli_depth_plan_execution_verify_and_recipe_guard(parent, tmp_path, caps
 
 @pytest.mark.parametrize(
     "refinement,schema",
-    [("guided_bilinear_v5", "tp.lux.depth_maps.v2"), ("guided_bilinear_v6", "tp.lux.depth_maps.v3")],
+    [
+        ("guided_bilinear_v5", "tp.lux.depth_maps.v2"),
+        ("guided_bilinear_v6", "tp.lux.depth_maps.v3"),
+        ("guided_bilinear_v7", "tp.lux.depth_maps.v4"),
+    ],
 )
 def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp_path, capsys, refinement, schema):
     target = tmp_path / "detail"
@@ -184,6 +188,16 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
                 GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
     else:
         assert "spatial_guard" not in recipe
+    if refinement == "guided_bilinear_v7":
+        assert recipe["surface"]["transition_guard"] == "monotone_native_footprint_v1"
+        assert "transformation_portal.lux_depth_v5.regional_exposure" in plan["processing"]["modules"]
+        guard = recipe["regional_guard"]
+        for change in ({"minimum_samples": 1}, {"window_radius_divisor": 64.0}, {"extra": True}):
+            altered = {**recipe, "regional_guard": {**guard, **change}}
+            with pytest.raises(ValueError):
+                GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
+    else:
+        assert "regional_guard" not in recipe
     assert not target.exists()
     assert main([*arguments, *options]) == 0
     assert json.loads(capsys.readouterr().out)["plan_sha256"] == digest(raw)
