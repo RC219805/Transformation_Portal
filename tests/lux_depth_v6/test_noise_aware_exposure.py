@@ -135,7 +135,9 @@ def test_masked_outliers_and_protected_pixels_are_excluded():
         enhance_master_v5(scene[0], replace(aligned, metadata={**aligned.metadata, "native_signal": None}))
 
 
-@pytest.mark.parametrize("recipe", [_CANDIDATE, DepthMapRecipe("guided_bilinear_v7")], ids=["v6", "v7"])
+@pytest.mark.parametrize(
+    "recipe", [_CANDIDATE, DepthMapRecipe("guided_bilinear_v7"), DepthMapRecipe("guided_bilinear_v8")], ids=["v6", "v7", "v8"]
+)
 def test_noise_aware_finish_binds_distinct_plan_to_verified_native_parent(request_case, tmp_path, recipe):
     cold = execute(request_case)
     warm = execute(replace(request_case, output_dir=tmp_path / "warm"))

@@ -53,7 +53,7 @@ def run(prepared: PreparedLuxExecutionV6, *, cancellation: Callable[[], bool] | 
     check()
     if payload["source"] != source_binding(prepared.source, depth_maps=depth_maps is not None) or payload[
         "processing"
-    ] != processing_identity(depth_maps=depth_maps is not None):
+    ] != processing_identity(depth_maps=depth_maps):
         raise ValueError("Prepared V6 source or processing identity changed")
     validate_source(prepared.source, cancellation=source_cancelled)
     check()

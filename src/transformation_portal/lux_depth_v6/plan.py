@@ -21,7 +21,7 @@ from transformation_portal.lux_depth_v4.color_runtime import (
     validate_color_runtime_identity,
 )
 from transformation_portal.lux_depth_v4.io import directory_path
-from transformation_portal.lux_depth_v5.photography import REGIONAL_REFINEMENT
+from transformation_portal.lux_depth_v5.photography import REGIONAL_REFINEMENT, STABLE_REFINEMENT
 from transformation_portal.lux_depth_v5.preview import MAX_PREVIEW_BYTES
 
 from .color import GradeRecipe, RenderRecipe
@@ -30,6 +30,12 @@ from .source import MAX_GRADE_IMAGE_PIXELS, SourceLimits, VerifiedV5Source, prep
 
 PLAN_SCHEMA = "tp.lux.grade.plan.v1"
 DEPTH_PLAN_SCHEMA = "tp.lux.grade.plan.v2"
+_STABLE_MODULES = (
+    "transformation_portal.lux_depth_v5.stable_exposure",
+    "transformation_portal.lux_depth_v5.surface_continuity",
+)
+# The pre-CMS depth plan at 0528cbbc predates every detail recipe.
+_PRE_CMS_REFINEMENTS = frozenset({"bilinear", "guided_bilinear_v3", "guided_bilinear_v4"})
 _REGIONAL_MODULE = "transformation_portal.lux_depth_v5.regional_exposure"
 MAX_PLAN_BYTES = 16 * 1024 * 1024
 _MODULES = (
@@ -55,7 +61,7 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def processing_identity(*, depth_maps: bool = False) -> dict[str, Any]:
+def processing_identity(*, depth_maps: bool | DepthMapRecipe | None = False) -> dict[str, Any]:
     """Bind the implementation and numeric/encoding dependencies used by replay."""
     modules = {}
     for name in _processing_modules(depth_maps):
@@ -71,10 +77,13 @@ def processing_identity(*, depth_maps: bool = False) -> dict[str, Any]:
     }
 
 
-def _processing_modules(depth_maps: bool) -> tuple[str, ...]:
+def _processing_modules(depth_maps: bool | DepthMapRecipe | None) -> tuple[str, ...]:
     if not depth_maps:
         return _MODULES
-    return _MODULES + ("transformation_portal.lux_depth_v6.depth_maps", _REGIONAL_MODULE)
+    modules = _MODULES + ("transformation_portal.lux_depth_v6.depth_maps", _REGIONAL_MODULE)
+    if isinstance(depth_maps, DepthMapRecipe) and depth_maps.refinement == STABLE_REFINEMENT:
+        return modules + _STABLE_MODULES
+    return modules
 
 
 def depth_recipe(payload: dict[str, Any]) -> DepthMapRecipe | None:
@@ -176,18 +185,18 @@ class GradePlan:
             {"modules", "dependencies", "color_preparation"},
         ):
             raise ValueError("Invalid V6 processing identity")
-        expected_modules = set(_processing_modules(has_depth))
+        expected_modules = set(_processing_modules(recipe))
+        # Enumerate only inventories emitted by each generation. Runtime
+        # authorization still compares every digest with the current identity.
         if "color_preparation" in processing:
             validate_color_runtime_identity(processing["color_preparation"])
-        elif recipe is not None and recipe.refinement == REGIONAL_REFINEMENT:
-            raise ValueError("V6 processing source inventory differs")
+            inventories = [expected_modules]
+            if recipe is not None and recipe.refinement not in (REGIONAL_REFINEMENT, STABLE_REFINEMENT):
+                inventories.append(expected_modules - {_REGIONAL_MODULE})
         else:
-            expected_modules -= COLOR_PROCESSING_MODULES
-        # Parsing preserves the two historical depth inventories (with and
-        # without CMS). Execution and replay still compare the full identity.
-        inventories = [expected_modules]
-        if recipe is not None and recipe.refinement != REGIONAL_REFINEMENT:
-            inventories.append(expected_modules - {_REGIONAL_MODULE})
+            if recipe is not None and recipe.refinement not in _PRE_CMS_REFINEMENTS:
+                raise ValueError("V6 processing source inventory differs")
+            inventories = [expected_modules - COLOR_PROCESSING_MODULES - {_REGIONAL_MODULE}]
         if not isinstance(processing["modules"], dict) or set(processing["modules"]) not in inventories:
             raise ValueError("V6 processing source inventory differs")
         for value in processing["modules"].values():
@@ -235,6 +244,10 @@ def validate_resources(payload: dict[str, Any]) -> None:
             raise ValueError("V6 image exceeds its admitted per-image pixel budget")
         native_pixels = image["native_shape"][0] * image["native_shape"][1] if has_depth else 0
         memory = pixels * (320 if has_depth else 256) + native_pixels * 128 + 256 * 1024**2
+        if has_depth and payload["depth_maps"]["refinement"] == STABLE_REFINEMENT:
+            # Account for a temporary calibrated surface, spatial support
+            # and held-out regression scratch, even for a tiny master.
+            memory += native_pixels * 256 + pixels * 16
         if memory > limits["memory_mib"] * 1024**2:
             raise ValueError("V6 image exceeds conservative reconstruction/replay memory admission")
         reserve += pixels * 48 + MAX_PREVIEW_BYTES + 2 * 1024**2
@@ -314,7 +327,7 @@ def prepare(request: LuxDepthV6Request, *, cancellation: Callable[[], bool] | No
         "grade": request.grade.to_payload(),
         "render": request.render.to_payload(),
         "limits": request.output_limits.to_payload(),
-        "processing": processing_identity(depth_maps=request.depth_maps is not None),
+        "processing": processing_identity(depth_maps=request.depth_maps),
         "production_acceptance": "not_established",
     }
     if request.depth_maps is not None:

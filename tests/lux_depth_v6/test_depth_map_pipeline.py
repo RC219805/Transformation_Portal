@@ -55,6 +55,16 @@ def test_historical_depth_inventory_is_readable_but_cannot_authorize_work(parent
         del processing["color_preparation"]
         for module in COLOR_PROCESSING_MODULES:
             del modules[module]
+        if refinement in ("guided_bilinear_v5", "guided_bilinear_v6"):
+            # These recipes were introduced after CMS. Their early parsers
+            # allowed this shape, but no legitimate writer produced it.
+            with pytest.raises(ValueError, match="inventory differs"):
+                GradePlan(canonicalize_json(payload))
+            return
+        modules[_REGIONAL] = "a" * 64
+        with pytest.raises(ValueError, match="inventory differs"):
+            GradePlan(canonicalize_json(payload))
+        del modules[_REGIONAL]
     raw = canonicalize_json(payload)
     historical = GradePlan(raw)
     assert historical.canonical_bytes == raw
@@ -76,8 +86,9 @@ def test_historical_depth_inventory_is_readable_but_cannot_authorize_work(parent
 
 
 @pytest.mark.parametrize("mutation", ["missing", "extra", "malformed", "missing_cms", "partial_cms"])
-def test_regional_plan_requires_complete_current_inventory(parent, tmp_path, mutation):
-    recipe = DepthMapRecipe("guided_bilinear_v7")
+@pytest.mark.parametrize("refinement", ["guided_bilinear_v7", "guided_bilinear_v8"])
+def test_regional_plan_requires_complete_current_inventory(parent, tmp_path, mutation, refinement):
+    recipe = DepthMapRecipe(refinement)
     payload = prepare(LuxDepthV6Request(parent, tmp_path / "regional", depth_maps=recipe)).plan.to_payload()
     processing = payload["processing"]
     modules = processing["modules"]
@@ -216,6 +227,7 @@ def test_cli_depth_plan_execution_verify_and_recipe_guard(parent, tmp_path, caps
         ("guided_bilinear_v5", "tp.lux.depth_maps.v2"),
         ("guided_bilinear_v6", "tp.lux.depth_maps.v3"),
         ("guided_bilinear_v7", "tp.lux.depth_maps.v4"),
+        ("guided_bilinear_v8", "tp.lux.depth_maps.v5"),
     ],
 )
 def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp_path, capsys, refinement, schema):
@@ -248,7 +260,14 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
                 GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
     else:
         assert "spatial_guard" not in recipe
-    if refinement == "guided_bilinear_v7":
+    if refinement == "guided_bilinear_v8":
+        guard = recipe["regional_guard"]
+        for key in ("regional_guard", "surface"):
+            altered = {**recipe, key: {**recipe[key], "extra": True}}
+            with pytest.raises(ValueError, match="recipe"):
+                GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
+        assert guard["minimum_trend_fraction"] > 0
+    elif refinement == "guided_bilinear_v7":
         assert recipe["surface"]["transition_guard"] == "monotone_native_footprint_v1"
         assert "transformation_portal.lux_depth_v5.regional_exposure" in plan["processing"]["modules"]
         guard = recipe["regional_guard"]
@@ -269,9 +288,70 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
     assert json.loads(capsys.readouterr().out)["verified"] is True
 
 
-def test_depth_execution_is_byte_identical(parent, tmp_path):
-    one = run(prepare(request(parent, tmp_path / "one")))
-    two = run(prepare(request(parent, tmp_path / "two")))
+def test_stable_processing_and_receipts_cannot_cross_recipe_boundaries(parent, tmp_path):
+    v7, v8 = [
+        prepare(LuxDepthV6Request(parent, tmp_path / label, depth_maps=DepthMapRecipe("guided_bilinear_" + label)))
+        for label in ("v7", "v8")
+    ]
+    older, stable = v7.plan.to_payload(), v8.plan.to_payload()
+    assert older["source"] == stable["source"]
+    assert v7.plan.sha256 != v8.plan.sha256
+    added = {
+        "transformation_portal.lux_depth_v5.stable_exposure",
+        "transformation_portal.lux_depth_v5.surface_continuity",
+    }
+    assert set(stable["processing"]["modules"]) - set(older["processing"]["modules"]) == added
+    for left, right in ((older, stable), (stable, older)):
+        with pytest.raises(ValueError, match="inventory differs"):
+            GradePlan(canonicalize_json({**left, "processing": right["processing"]}))
+    for name in added:
+        altered = v8.plan.to_payload()
+        altered["processing"]["modules"][name] = "0" * 64
+        with pytest.raises(ValueError, match="identity changed"):
+            run(replace(v8, plan=GradePlan(canonicalize_json(altered))))
+        assert not v8.output_root.exists()
+        del altered["processing"]["modules"][name]
+        with pytest.raises(ValueError, match="inventory differs"):
+            GradePlan(canonicalize_json(altered))
+    for key in ("minimum_trend_fraction", "center_percentile_interval"):
+        altered = v8.plan.to_payload()
+        altered["depth_maps"]["regional_guard"][key] = 0
+        with pytest.raises(ValueError, match="recipe"):
+            GradePlan(canonicalize_json(altered))
+    results = [run(v7), run(v8)]
+    descriptor = "input-0000/photograph.json"
+    photos = [(result.output_root / descriptor).read_bytes() for result in results]
+    assert [json.loads(raw)["reconstruction"]["schema"] for raw in photos] == [
+        "tp.lux.depth_reconstruction.v5",
+        "tp.lux.depth_reconstruction.v6",
+    ]
+    for result, swapped in zip(results, reversed(photos)):
+        (result.output_root / descriptor).write_bytes(swapped)
+        completion = json.loads(result.evidence_path.read_bytes())
+        record = next(a for a in completion["artifacts"] if a["path"] == descriptor)
+        record.update(size_bytes=len(swapped), sha256=digest(swapped))
+        result.evidence_path.write_bytes(canonicalize_json(completion))
+        with pytest.raises(ValueError, match="semantic replay"):
+            verify_execution_evidence(result.output_root, source_root=parent)
+
+
+def test_stable_native_scratch_is_reserved_only_for_the_opt_in_recipe(parent, tmp_path):
+    for label in ("v7", "v8"):
+        recipe = DepthMapRecipe("guided_bilinear_" + label)
+        payload = prepare(LuxDepthV6Request(parent, tmp_path / label, depth_maps=recipe)).plan.to_payload()
+        payload["source"]["images"][0]["native_shape"] = [1008, 1008]
+        payload["source"]["limits"]["memory_mib"] = 512
+        if label == "v8":
+            with pytest.raises(ValueError, match="memory admission"):
+                GradePlan(canonicalize_json(payload))
+        else:
+            assert GradePlan(canonicalize_json(payload)).to_payload() == payload
+
+
+@pytest.mark.parametrize("recipe", [DepthMapRecipe(), DepthMapRecipe("guided_bilinear_v8")])
+def test_depth_execution_is_byte_identical(parent, tmp_path, recipe):
+    one = run(prepare(LuxDepthV6Request(parent, tmp_path / "one", depth_maps=recipe)))
+    two = run(prepare(LuxDepthV6Request(parent, tmp_path / "two", depth_maps=recipe)))
     for path in one.output_root.rglob("*"):
         if path.is_file():
             assert path.read_bytes() == (two.output_root / path.relative_to(one.output_root)).read_bytes()

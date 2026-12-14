@@ -17,6 +17,7 @@ from transformation_portal.lux_depth_v5.photography import (
     DETAIL_REFINEMENTS,
     NOISE_AWARE_REFINEMENT,
     REGIONAL_REFINEMENT,
+    STABLE_REFINEMENT,
     AlignedDepth,
     align_depth,
     enhance_master_v5,
@@ -70,6 +71,9 @@ def reconstruct_depth_baseline(
     elif recipe.refinement == REGIONAL_REFINEMENT:
         receipt["schema"] = "tp.lux.depth_reconstruction.v5"
         receipt["recipe"] = "regional_detail_reconstruction_v1"
+    elif recipe.refinement == STABLE_REFINEMENT:
+        receipt["schema"] = "tp.lux.depth_reconstruction.v6"
+        receipt["recipe"] = "stable_detail_reconstruction_v1"
     return baseline, receipt, aligned, depth_receipt
 
 

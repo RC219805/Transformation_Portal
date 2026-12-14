@@ -54,8 +54,9 @@ def main(argv: list[str] | None = None) -> int:
             "guided_bilinear_v5",
             "guided_bilinear_v6",
             "guided_bilinear_v7",
+            "guided_bilinear_v8",
         ),
-        help="Requires --depth-maps. Default guided_bilinear_v4. Experimental v7 guards RGB transitions and regional exposure.",
+        help="Requires --depth-maps. Default guided_bilinear_v4. Experimental v8 protects rail continuity and stabilizes exposure.",
     )
     parser.add_argument("--max-input-bytes", type=int, default=64 * 1024**3)
     parser.add_argument("--max-output-bytes", type=int, default=64 * 1024**3)

@@ -84,8 +84,9 @@ def _parser() -> argparse.ArgumentParser:
             "guided_bilinear_v5",
             "guided_bilinear_v6",
             "guided_bilinear_v7",
+            "guided_bilinear_v8",
         ),
-        help="Defaults to guided_bilinear_v4. Experimental v7 guards RGB transitions and regional exposure.",
+        help="Defaults to guided_bilinear_v4. Experimental v8 protects rail continuity and stabilizes exposure.",
     )
     research = commands.add_parser("depth-pro", help="Explicit non-commercial native Depth Pro research")
     _paths(research)

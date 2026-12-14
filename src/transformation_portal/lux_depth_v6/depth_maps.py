@@ -23,6 +23,7 @@ from transformation_portal.lux_depth_v5.photography import (
     DETAIL_REFINEMENTS,
     NOISE_AWARE_REFINEMENT,
     REGIONAL_REFINEMENT,
+    STABLE_REFINEMENT,
     AlignedDepth,
     align_depth,
     detail_policy,
@@ -49,11 +50,16 @@ class DepthMapRecipe:
         if self.refinement in DETAIL_REFINEMENTS:
             noise_aware = self.refinement == NOISE_AWARE_REFINEMENT
             regional = self.refinement == REGIONAL_REFINEMENT
-            schema = "tp.lux.depth_maps.v3" if noise_aware else "tp.lux.depth_maps.v2"
+            stable = self.refinement == STABLE_REFINEMENT
+            schemas = {
+                STABLE_REFINEMENT: "tp.lux.depth_maps.v5",
+                REGIONAL_REFINEMENT: "tp.lux.depth_maps.v4",
+                NOISE_AWARE_REFINEMENT: "tp.lux.depth_maps.v3",
+            }
             return {
-                "schema": "tp.lux.depth_maps.v4" if regional else schema,
+                "schema": schemas.get(self.refinement, "tp.lux.depth_maps.v2"),
                 "refinement": self.refinement,
-                **detail_policy(noise_aware=noise_aware, regional=regional),
+                **detail_policy(noise_aware=noise_aware, regional=regional, stable=stable),
             }
         return {"schema": DEPTH_MAP_SCHEMA, "refinement": self.refinement}
 
@@ -163,6 +169,7 @@ def _validate_bindings(evidence: DepthEvidence, aligned: AlignedDepth, receipt: 
         or (aligned.metric_map_m is None) != (evidence.metric_map_m is None)
         or receipt["quality_acceptance"] != "unestablished"
         or type(receipt["alpha_abstention"]) is not bool
+        or receipt["alpha_abstention"] != (aligned.metadata.get("recipe") == "alpha_abstention_v1")
     ):
         raise ValueError("Depth products differ from their bound source or reconstruction")
     if receipt["alpha_abstention"]:
@@ -170,6 +177,13 @@ def _validate_bindings(evidence: DepthEvidence, aligned: AlignedDepth, receipt: 
             raise ValueError("Alpha abstention must prohibit all reconstructed surface use")
     elif receipt["reason"] is not None:
         raise ValueError("Unexpected depth reconstruction abstention reason")
+    elif recipe.refinement in DETAIL_REFINEMENTS:
+        # A caller-supplied digest alone cannot bind a relabeled alignment
+        # to a successor recipe. Require the complete frozen policy as well.
+        expected = {k: v for k, v in recipe.to_payload().items() if k not in {"schema", "refinement"}}
+        policy = aligned.metadata.get("policy")
+        if not isinstance(policy, Mapping) or canonicalize_json(metadata_payload(policy)) != canonicalize_json(expected):
+            raise ValueError("Aligned depth policy differs from the recorded recipe")
     if evidence.sky_mask is None and aligned.valid_mask.any():
         raise ValueError("Unknown native sky cannot authorize reconstructed surfaces")
 
