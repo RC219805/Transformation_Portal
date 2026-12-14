@@ -11,9 +11,10 @@ import tifffile
 
 from tests.lux_depth_v5.test_pipeline import execute
 from transformation_portal.ingest.canonical_json import canonicalize_json
+from transformation_portal.lux_depth_v4.color_runtime import COLOR_PROCESSING_MODULES
 from transformation_portal.lux_depth_v6.__main__ import main
 from transformation_portal.lux_depth_v6.depth_maps import DepthMapRecipe
-from transformation_portal.lux_depth_v6.evidence import verify_execution_evidence
+from transformation_portal.lux_depth_v6.evidence import verify_artifacts, verify_execution_evidence
 from transformation_portal.lux_depth_v6.pipeline import run
 from transformation_portal.lux_depth_v6.plan import (
     DEPTH_PLAN_SCHEMA,
@@ -35,6 +36,65 @@ def fixture_parent(request_case):
 
 def request(parent, output, **kwargs):
     return LuxDepthV6Request(parent, output, depth_maps=DepthMapRecipe(), **kwargs)
+
+
+_REGIONAL = "transformation_portal.lux_depth_v5.regional_exposure"
+
+
+@pytest.mark.parametrize("cms", [False, True])
+@pytest.mark.parametrize(
+    "refinement", ["bilinear", "guided_bilinear_v3", "guided_bilinear_v4", "guided_bilinear_v5", "guided_bilinear_v6"]
+)
+def test_historical_depth_inventory_is_readable_but_cannot_authorize_work(parent, tmp_path, refinement, cms):
+    prepared = prepare(LuxDepthV6Request(parent, tmp_path / "old", depth_maps=DepthMapRecipe(refinement)))
+    payload = prepared.plan.to_payload()
+    processing = payload["processing"]
+    modules = processing["modules"]
+    del modules[_REGIONAL]
+    if not cms:
+        del processing["color_preparation"]
+        for module in COLOR_PROCESSING_MODULES:
+            del modules[module]
+    raw = canonicalize_json(payload)
+    historical = GradePlan(raw)
+    assert historical.canonical_bytes == raw
+    assert historical.sha256 == digest(raw)
+    assert historical.to_payload() == payload
+    with pytest.raises(ValueError, match="processing identity"):
+        run(replace(prepared, plan=historical))
+    with pytest.raises(ValueError, match="processing identity"):
+        verify_artifacts(prepared.output_root, historical, prepared.source, [], checkpoint=lambda: None, completed=True)
+    assert not prepared.output_root.exists()
+    for name in list(modules):
+        saved = modules.pop(name)
+        with pytest.raises(ValueError, match="inventory differs"):
+            GradePlan(canonicalize_json(payload))
+        modules[name] = saved
+    modules["extra"] = "a" * 64
+    with pytest.raises(ValueError, match="inventory differs"):
+        GradePlan(canonicalize_json(payload))
+
+
+@pytest.mark.parametrize("mutation", ["missing", "extra", "malformed", "missing_cms", "partial_cms"])
+def test_regional_plan_requires_complete_current_inventory(parent, tmp_path, mutation):
+    recipe = DepthMapRecipe("guided_bilinear_v7")
+    payload = prepare(LuxDepthV6Request(parent, tmp_path / "regional", depth_maps=recipe)).plan.to_payload()
+    processing = payload["processing"]
+    modules = processing["modules"]
+    if mutation == "missing":
+        del modules[_REGIONAL]
+    elif mutation == "extra":
+        modules["extra"] = "a" * 64
+    elif mutation == "malformed":
+        modules[_REGIONAL] = "x" * 64
+    elif mutation == "missing_cms":
+        del processing["color_preparation"]
+        for name in COLOR_PROCESSING_MODULES:
+            del modules[name]
+    else:
+        del modules[sorted(COLOR_PROCESSING_MODULES)[0]]
+    with pytest.raises(ValueError, match="inventory differs|SHA256"):
+        GradePlan(canonicalize_json(payload))
 
 
 def test_depth_plan_products_and_shared_photographic_alignment(parent, tmp_path):

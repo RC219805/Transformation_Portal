@@ -21,6 +21,7 @@ from transformation_portal.lux_depth_v4.color_runtime import (
     validate_color_runtime_identity,
 )
 from transformation_portal.lux_depth_v4.io import directory_path
+from transformation_portal.lux_depth_v5.photography import REGIONAL_REFINEMENT
 from transformation_portal.lux_depth_v5.preview import MAX_PREVIEW_BYTES
 
 from .color import GradeRecipe, RenderRecipe
@@ -29,6 +30,7 @@ from .source import MAX_GRADE_IMAGE_PIXELS, SourceLimits, VerifiedV5Source, prep
 
 PLAN_SCHEMA = "tp.lux.grade.plan.v1"
 DEPTH_PLAN_SCHEMA = "tp.lux.grade.plan.v2"
+_REGIONAL_MODULE = "transformation_portal.lux_depth_v5.regional_exposure"
 MAX_PLAN_BYTES = 16 * 1024 * 1024
 _MODULES = (
     "transformation_portal.lux_depth_v6.color",
@@ -72,7 +74,7 @@ def processing_identity(*, depth_maps: bool = False) -> dict[str, Any]:
 def _processing_modules(depth_maps: bool) -> tuple[str, ...]:
     if not depth_maps:
         return _MODULES
-    return _MODULES + ("transformation_portal.lux_depth_v6.depth_maps", "transformation_portal.lux_depth_v5.regional_exposure")
+    return _MODULES + ("transformation_portal.lux_depth_v6.depth_maps", _REGIONAL_MODULE)
 
 
 def depth_recipe(payload: dict[str, Any]) -> DepthMapRecipe | None:
@@ -113,8 +115,7 @@ class GradePlan:
             or payload["pipeline"] != "lux_depth_v6"
         ):
             raise ValueError("Invalid closed V6 grade plan")
-        if has_depth:
-            DepthMapRecipe.from_payload(payload["depth_maps"])
+        recipe = depth_recipe(payload)
         if canonicalize_json(payload) != self.canonical_bytes or payload["production_acceptance"] != "not_established":
             raise ValueError("Grade plan must be canonical and cannot authorize production acceptance")
         GradeRecipe.from_payload(payload["grade"])
@@ -178,9 +179,16 @@ class GradePlan:
         expected_modules = set(_processing_modules(has_depth))
         if "color_preparation" in processing:
             validate_color_runtime_identity(processing["color_preparation"])
+        elif recipe is not None and recipe.refinement == REGIONAL_REFINEMENT:
+            raise ValueError("V6 processing source inventory differs")
         else:
             expected_modules -= COLOR_PROCESSING_MODULES
-        if not isinstance(processing["modules"], dict) or set(processing["modules"]) != expected_modules:
+        # Parsing preserves the two historical depth inventories (with and
+        # without CMS). Execution and replay still compare the full identity.
+        inventories = [expected_modules]
+        if recipe is not None and recipe.refinement != REGIONAL_REFINEMENT:
+            inventories.append(expected_modules - {_REGIONAL_MODULE})
+        if not isinstance(processing["modules"], dict) or set(processing["modules"]) not in inventories:
             raise ValueError("V6 processing source inventory differs")
         for value in processing["modules"].values():
             _require_digest(value)
