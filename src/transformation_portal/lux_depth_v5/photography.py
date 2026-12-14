@@ -39,15 +39,31 @@ _MIN_COLOR_MARGIN = 0.03
 _NATIVE_CLUSTER_TOLERANCE = 0.20
 _MAX_CHUNK_PIXELS = 65536
 DETAIL_REFINEMENT = "guided_bilinear_v5"
+NOISE_AWARE_REFINEMENT = "guided_bilinear_v6"
+DETAIL_REFINEMENTS = frozenset({DETAIL_REFINEMENT, NOISE_AWARE_REFINEMENT})
 _DETAIL_PERCENTILES = (1, 99)
 _NOISE_FRACTION = 0.001
 _FULL_RESPONSE_FRACTION = 0.05
 _NOISE_ULPS = 8
+# At a seventh of the axis a centered step crosses at most 2/5 of triplets.
+_LAG_DIVISOR = 7
+_MIN_SPATIAL_SAMPLES = 16
+_MIN_SIDE_SAMPLES = 4
+_SIDE_FRACTION = 0.25
+# Gaussian p01-p99 span divided by median |X - 2Y + Z| for independent samples.
+# 2 * Phi^-1(.99) / (sqrt(6) * Phi^-1(.75)).
+_NOISE_SPAN_FACTOR = 2.816136323273464
+_FULL_BELOW_RATIO = 0.5
+_ABSTAIN_ABOVE_RATIO = 0.8
+_MIN_BETWEEN_FRACTION = 0.2
+_FULL_BETWEEN_FRACTION = 1 / 3
+# Keep the mixed-signal averaging window local (about 3% of the short edge).
+_EXPOSURE_RADIUS_DIVISOR = 64
 
 
-def detail_policy() -> dict[str, Any]:
+def detail_policy(*, noise_aware: bool = False) -> dict[str, Any]:
     """Frozen experimental parameters for retained-source V6 plans and replay."""
-    return {
+    policy: dict[str, Any] = {
         "surface": {
             "method": "valid_native_bilinear_connected_soft_tails_v1",
             "percentiles": list(_DETAIL_PERCENTILES),
@@ -61,6 +77,67 @@ def detail_policy() -> dict[str, Any]:
             "full_response_fraction": _FULL_RESPONSE_FRACTION,
         },
     }
+    if noise_aware:
+        policy["spatial_guard"] = {
+            "method": "max_directional_median_second_difference_v1",
+            "lag_divisor": _LAG_DIVISOR,
+            "minimum_spatial_samples": _MIN_SPATIAL_SAMPLES,
+            "minimum_side_samples": _MIN_SIDE_SAMPLES,
+            "side_fraction": _SIDE_FRACTION,
+            "noise_span_factor": _NOISE_SPAN_FACTOR,
+            "full_below_ratio": _FULL_BELOW_RATIO,
+            "abstain_above_ratio": _ABSTAIN_ABOVE_RATIO,
+            "minimum_quadrant_variance_fraction": _MIN_BETWEEN_FRACTION,
+            "full_quadrant_variance_fraction": _FULL_BETWEEN_FRACTION,
+            "exposure_radius_divisor": _EXPOSURE_RADIUS_DIVISOR,
+        }
+    return policy
+
+
+def _native_noise_span(evidence: DepthEvidence) -> float | None:
+    """Estimate stochastic spread without smoothing the surface used for depth.
+
+    Symmetric second differences cancel planar slopes. Sparse boundaries
+    contribute little to the median. A longer lag also samples correlated
+    noise that appears smooth at one pixel. Never use padding or invalid data.
+    """
+    h, w = evidence.transform.resized_shape
+    field = evidence.native_depth[:h, :w]
+    valid = evidence.valid_mask[:h, :w]
+    estimates = []
+    for values, mask in ((field, valid), (field.T, valid.T)):
+        long_lag = max(1, values.shape[0] // _LAG_DIVISOR)
+        for lag in ((1, long_lag) if long_lag > 1 else (1,)):
+            supported = mask[: -2 * lag] & mask[lag:-lag] & mask[2 * lag :]
+            if np.count_nonzero(supported) < _MIN_SPATIAL_SAMPLES:
+                continue
+            # Widen before subtracting, even for isolated float32 extremes.
+            delta = values[: -2 * lag][supported].astype(np.float64)
+            delta -= 2.0 * values[lag:-lag][supported].astype(np.float64)
+            delta += values[2 * lag :][supported]
+            estimates.append(float(np.median(np.abs(delta), overwrite_input=True)))
+    return max(estimates) * _NOISE_SPAN_FACTOR if estimates else None
+
+
+def _quadrant_variance_fraction(evidence: DepthEvidence, low: float, high: float) -> float:
+    """Fraction of variance explained by broad spatial differences, even in noisy scenes."""
+    h, w = evidence.transform.resized_shape
+    field = evidence.native_depth[:h, :w]
+    valid = evidence.valid_mask[:h, :w]
+    # Limit outlier leverage for this statistic only. Compute in float64 so
+    # the variance stays finite even for extreme native depth magnitudes.
+    values = np.clip(field.astype(np.float64), low, high)
+    center = values[valid].mean()
+    total = np.square(values[valid] - center).sum()
+    if not total:
+        return 0.0
+    between = 0.0
+    for rows in (slice(None, h // 2), slice(h // 2, None)):
+        for cols in (slice(None, w // 2), slice(w // 2, None)):
+            group = values[rows, cols][valid[rows, cols]]
+            if group.size >= _MIN_SPATIAL_SAMPLES:
+                between += group.size * (float(group.mean()) - center) ** 2
+    return min(1.0, float(between / total))
 
 
 @dataclass(frozen=True)
@@ -133,6 +210,41 @@ class _DetailRange:
             "full_response_span": full,
             "weight": weight,
             "reason": "insufficient_native_spread" if not weight else None,
+        }
+
+    def noise_aware_response(self, evidence: DepthEvidence) -> dict[str, Any]:
+        """Attenuate only exposure, keeping the existing native-spread ceiling."""
+        signal = self.response()
+        signal.update(spread_weight=signal["weight"], noise_span=None, spatial_weight=0.0, smoothing_weight=0.0)
+        if not signal["weight"]:
+            return signal
+        span = self.high - self.low
+        samples = evidence.native_depth[evidence.valid_mask].astype(np.float64)
+        low_count = np.count_nonzero(samples <= self.low + _SIDE_FRACTION * span)
+        high_count = np.count_nonzero(samples >= self.high - _SIDE_FRACTION * span)
+        if min(low_count, high_count) < _MIN_SIDE_SAMPLES:
+            return {**signal, "weight": 0.0, "reason": "insufficient_surface_support"}
+        noise = _native_noise_span(evidence)
+        if noise is None:
+            return {**signal, "weight": 0.0, "reason": "insufficient_spatial_support"}
+        ratio = noise / span
+        ramp = (_ABSTAIN_ABOVE_RATIO - ratio) / (_ABSTAIN_ABOVE_RATIO - _FULL_BELOW_RATIO)
+        detail = min(1.0, max(0.0, ramp))
+        # A low local signal-to-noise ratio can coexist with a real slope
+        # or transition. Retain only a smoothed exposure guide in that case.
+        spatial = detail
+        if detail < 1.0:
+            fraction = _quadrant_variance_fraction(evidence, self.low, self.high)
+            signal["quadrant_variance_fraction"] = fraction
+            broad = (fraction - _MIN_BETWEEN_FRACTION) / (_FULL_BETWEEN_FRACTION - _MIN_BETWEEN_FRACTION)
+            spatial = max(detail, min(1.0, broad))
+        return {
+            **signal,
+            "noise_span": noise,
+            "smoothing_weight": 1.0 - detail if spatial else 0.0,
+            "spatial_weight": spatial,
+            "weight": signal["weight"] * spatial,
+            "reason": "noise_dominated" if not spatial else None,
         }
 
 
@@ -462,10 +574,11 @@ def align_depth(
     requires connected support for every selectable native sample. Neither
     successor derivative reinterprets existing plans. Opt-in v5 selects on
     unclipped native values and bounds the result only on the master grid.
+    V6 uses the same geometry with a separate spatial exposure safeguard.
     """
     if not isinstance(evidence, DepthEvidence) or not isinstance(master, ImageMaster) or not isinstance(proxy, ImageProxy):
         raise ValueError("Alignment requires typed depth, master, and proxy evidence")
-    if refinement not in {"guided_bilinear", "guided_bilinear_v3", "guided_bilinear_v4", DETAIL_REFINEMENT, "bilinear"}:
+    if refinement not in {"guided_bilinear", "guided_bilinear_v3", "guided_bilinear_v4", *DETAIL_REFINEMENTS, "bilinear"}:
         raise ValueError("Unsupported depth refinement recipe")
     master_hash = master.content_hash()
     if (
@@ -481,7 +594,7 @@ def align_depth(
         )
     ):
         raise ValueError("Depth alignment inputs do not bind the same source, master, and geometry")
-    preserve_detail = refinement == DETAIL_REFINEMENT
+    preserve_detail = refinement in DETAIL_REFINEMENTS
     detail = _DetailRange.fit(evidence) if preserve_detail and evidence.valid_mask.any() else None
     native = detail.surface(evidence) if detail is not None else evidence.relative_depth()
     relative, valid = restore_depth_with_validity(native, evidence.valid_mask, proxy.transform)
@@ -505,16 +618,19 @@ def align_depth(
             metric,
             native=native,
             require_persistent_groups=refinement != "guided_bilinear",
-            require_connected_groups=refinement in {"guided_bilinear_v4", DETAIL_REFINEMENT},
+            require_connected_groups=refinement == "guided_bilinear_v4" or preserve_detail,
             detail=detail,
         )
     else:
         recipe = {"candidate_pixels": 0, "refined_pixels": 0, "ambiguous_pixels": 0}
     if preserve_detail:
+        noise_aware = refinement == NOISE_AWARE_REFINEMENT
         if detail is not None:
             detail.bound_surface(relative, valid)
-        recipe["policy"] = detail_policy()
-        recipe["native_signal"] = detail.response() if detail else {"weight": 0.0, "reason": "no_usable_surface"}
+            recipe["native_signal"] = detail.noise_aware_response(evidence) if noise_aware else detail.response()
+        else:
+            recipe["native_signal"] = {"weight": 0.0, "reason": "no_usable_surface"}
+        recipe["policy"] = detail_policy(noise_aware=noise_aware)
     return AlignedDepth(
         relative_depth=relative,
         valid_mask=valid,
@@ -530,6 +646,7 @@ def align_depth(
                 "guided_bilinear_v3": "bounded_two_surface_rgb_selection_v3",
                 "guided_bilinear_v4": "bounded_two_surface_rgb_selection_v4",
                 DETAIL_REFINEMENT: "bounded_two_surface_rgb_selection_v5",
+                NOISE_AWARE_REFINEMENT: "bounded_two_surface_rgb_selection_v5",
                 "bilinear": "valid_bilinear_v1",
             }[refinement],
             "refinement": refinement,
@@ -538,6 +655,18 @@ def align_depth(
             **recipe,
         },
     )
+
+
+def _exposure_guide(guide: np.ndarray, allowed: np.ndarray, blend: float) -> np.ndarray:
+    """Smooth the photographic guide only, excluding unauthorized contributors."""
+    from scipy.ndimage import uniform_filter
+
+    radius = max(1, min(guide.shape) // _EXPOSURE_RADIUS_DIVISOR)
+    size = 2 * radius + 1
+    support = uniform_filter(allowed.astype(np.float32), size=size, mode="constant")
+    smoothed = uniform_filter(np.where(allowed, guide, 0), size=size, mode="constant")
+    np.divide(smoothed, support, out=smoothed, where=allowed & (support > 0))
+    return guide + blend * (smoothed - guide)
 
 
 def enhance_master_v5(
@@ -578,16 +707,23 @@ def enhance_master_v5(
         allowed &= ~protected
     if master.alpha is not None:
         allowed &= master.alpha == 1
-    if aligned.metadata.get("refinement") == DETAIL_REFINEMENT:
+    smoothing = 0.0
+    if aligned.metadata.get("refinement") in DETAIL_REFINEMENTS:
         signal = aligned.metadata.get("native_signal")
         signal_weight = signal.get("weight") if isinstance(signal, Mapping) else None
         if type(signal_weight) is not float or not 0 <= signal_weight <= 1:
             raise ValueError("Detail refinement requires a bounded native signal weight")
         strength *= signal_weight
+        if aligned.metadata["refinement"] == NOISE_AWARE_REFINEMENT and strength:
+            smoothing = signal.get("smoothing_weight")
+            if type(smoothing) is not float or not 0 <= smoothing <= 1:
+                raise ValueError("Noise-aware exposure requires a bounded smoothing weight")
     pixels = master.pixels.copy()
     depth_applied = clarity_applied = False
     if allowed.any():
         guide = aligned.relative_depth
+        if smoothing:
+            guide = _exposure_guide(guide, allowed, smoothing)
         if strength and np.ptp(guide[allowed]) > 1e-6:
             center = float(np.percentile(guide[allowed], 75))
             exposure = np.clip(center - guide, -1, 1) * float(strength) * aligned.support_confidence

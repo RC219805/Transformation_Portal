@@ -13,7 +13,13 @@ import numpy as np
 
 from transformation_portal.core.depth_evidence import DepthEvidence
 from transformation_portal.core.image_artifact import ImageMaster, ImageProxy, artifact_content_hash, metadata_payload
-from transformation_portal.lux_depth_v5.photography import DETAIL_REFINEMENT, AlignedDepth, align_depth, enhance_master_v5
+from transformation_portal.lux_depth_v5.photography import (
+    DETAIL_REFINEMENTS,
+    NOISE_AWARE_REFINEMENT,
+    AlignedDepth,
+    align_depth,
+    enhance_master_v5,
+)
 
 from .depth_maps import DepthMapRecipe, reconstruct_depth
 
@@ -40,7 +46,7 @@ def reconstruct_depth_baseline(
     strength = _response_setting(configuration.get("strength"))
     clarity = _response_setting(configuration.get("clarity"))
     aligned, depth_receipt = reconstruct_depth(original, evidence, proxy, recipe)
-    preserve_detail = recipe.refinement == DETAIL_REFINEMENT
+    preserve_detail = recipe.refinement in DETAIL_REFINEMENTS
     baseline, response = original, None
     if not depth_receipt["alpha_abstention"]:
         baseline, response = enhance_master_v5(original, aligned, strength=strength, clarity=clarity)
@@ -57,6 +63,9 @@ def reconstruct_depth_baseline(
     }
     if preserve_detail:
         receipt["native_signal"] = metadata_payload(aligned.metadata.get("native_signal"))
+    if recipe.refinement == NOISE_AWARE_REFINEMENT:
+        receipt["schema"] = "tp.lux.depth_reconstruction.v4"
+        receipt["recipe"] = "noise_aware_detail_reconstruction_v1"
     return baseline, receipt, aligned, depth_receipt
 
 

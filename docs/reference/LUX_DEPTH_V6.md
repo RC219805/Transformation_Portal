@@ -344,8 +344,8 @@ PYTHONPATH=src ./.venv/bin/python -m transformation_portal.lux_depth_v6 \
 In Python, set `depth_maps=DepthMapRecipe()` on `LuxDepthV6Request`; import
 `DepthMapRecipe` from `transformation_portal.lux_depth_v6`. The optional
 `--depth-refinement` selector requires `--depth-maps` and accepts `bilinear`,
-`guided_bilinear_v3`, the default `guided_bilinear_v4`, or the standalone
-experimental `guided_bilinear_v5`.
+`guided_bilinear_v3`, the default `guided_bilinear_v4`, and the standalone
+experimental recipes `guided_bilinear_v5` and `guided_bilinear_v6`.
 
 V4 requires each selectable native sample to belong to a connected same-depth
 surface in its complete 4-by-4 native neighborhood. This prevents disconnected
@@ -388,10 +388,10 @@ PYTHONPATH=src ./.venv/bin/python -m transformation_portal.lux_depth finish \
   --depth-refinement guided_bilinear_v5
 ```
 
-The V2 grade plan binds `tp.lux.depth_maps.v2` with fixed surface and
+For guided V5 the V2 grade plan binds `tp.lux.depth_maps.v2` with fixed surface and
 exposure parameters. Earlier recipes retain their V1 depth-map payloads.
-The new recipe restores valid native samples before applying a bounded
-relative curve. It retains V4's connected support rule. Values outside
+Both experimental recipes restore valid native samples before applying a bounded
+relative curve. They retain V4's connected support rule. Values outside
 the usable 1st–99th percentiles approach the limits smoothly, so small
 foreground and background objects can stay distinct. The relative scale
 can change across the entire frame. Compare master-grid pixels using
@@ -407,6 +407,22 @@ Clarity and explicit grading remain independent. Inspect `photograph.json`
 under `reconstruction.native_signal` for the weight and abstention reason
 and `reconstruction.depth_response.strength` for the effective exposure
 setting. Nonopaque inputs retain the separate alpha abstention.
+
+For noise-aware exposure, use `--depth-refinement guided_bilinear_v6` in a
+fresh output directory. The V2 grade plan freezes `tp.lux.depth_maps.v3`
+and its spatial parameters. The v4 reconstruction receipt records the
+original spread weight, spatial weight and smoothing weight when evaluated.
+Median second differences at one pixel and about one seventh of each
+native axis estimate noise while cancelling planar slopes. The spatial
+weight ramps down as estimated noise reaches 50–80% of the percentile span.
+Sparse or unsupported samples can trigger abstention.
+
+For mixed scenes the fraction of variance explained by differences between
+quadrant means can preserve a broad response. In that case only the exposure
+guide is averaged over eligible pixels. Depth products keep guided V5
+geometry. Broad correlated noise can resemble a real surface, and smoothing
+can soften the photographic response near edges. Both recipes require
+photographic qualification.
 
 ## Color controls
 
@@ -506,6 +522,15 @@ not an attestation of every installed wheel byte, native library, operating
 system component, or numerical kernel. Matching version strings alone do not
 prove equivalence across different binary builds or hosts; independently verify
 the products in the intended environment before claiming equivalence.
+
+Keep each frozen plan with its matching source, dependencies and retained
+inputs. A processing change can invalidate historical replay even when
+the same recipe produces identical pixels. Verify the old plan in its
+original environment or prepare a separate new generation. Never rewrite
+the old digest. Within a matching environment, downstream finishing can
+reuse a verified parent. The [native cache identity](EXECUTION_PLAN_V4.md#native-inference-identity)
+still binds the source and runtime closure. Changes to either can cause
+a cold miss even when the model and input bytes match.
 
 For retained-V5 finishing, keep the complete V5 parent alongside the V6 result;
 the result does not replace its upstream provenance bundle. An `ImageMaster` returned by

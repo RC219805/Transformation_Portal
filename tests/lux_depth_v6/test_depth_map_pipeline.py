@@ -150,27 +150,40 @@ def test_cli_depth_plan_execution_verify_and_recipe_guard(parent, tmp_path, caps
     assert "recorded depth recipe" in capsys.readouterr().err
 
 
-def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp_path, capsys):
+@pytest.mark.parametrize(
+    "refinement,schema",
+    [("guided_bilinear_v5", "tp.lux.depth_maps.v2"), ("guided_bilinear_v6", "tp.lux.depth_maps.v3")],
+)
+def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp_path, capsys, refinement, schema):
     target = tmp_path / "detail"
     arguments = ["--input-dir", str(parent), "--output-dir", str(target)]
-    options = ["--depth-maps", "--depth-refinement", "guided_bilinear_v5"]
+    options = ["--depth-maps", "--depth-refinement", refinement]
     assert main([*arguments, *options, "--plan"]) == 0
     raw = capsys.readouterr().out.strip().encode()
     plan = GradePlan(raw).to_payload()
     recipe = plan["depth_maps"]
-    assert recipe["schema"] == "tp.lux.depth_maps.v2"
-    assert recipe == DepthMapRecipe("guided_bilinear_v5").to_payload()
+    assert recipe["schema"] == schema
+    assert recipe == DepthMapRecipe(refinement).to_payload()
     assert recipe["surface"]["minimum_edge_fraction"] == 0.1
     assert recipe["exposure"]["noise_ulps"] == 8
     assert type(recipe["exposure"]["noise_ulps"]) is int
     for invalid in (
-        {"schema": "tp.lux.depth_maps.v1", "refinement": "guided_bilinear_v5"},
+        {"schema": "tp.lux.depth_maps.v1", "refinement": refinement},
         {**recipe, "refinement": "guided_bilinear_v4"},
         {**recipe, "surface": {**recipe["surface"], "minimum_edge_fraction": 0.05}},
         {**recipe, "exposure": {**recipe["exposure"], "noise_ulps": 8.0}},
     ):
         with pytest.raises(ValueError):
             GradePlan(canonicalize_json({**plan, "depth_maps": invalid}))
+    if refinement == "guided_bilinear_v6":
+        guard = recipe["spatial_guard"]
+        assert guard["lag_divisor"] == 7
+        for change in ({"abstain_above_ratio": 1.0}, {"lag_divisor": 7.0}, {"extra": True}):
+            altered = {**recipe, "spatial_guard": {**guard, **change}}
+            with pytest.raises(ValueError):
+                GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
+    else:
+        assert "spatial_guard" not in recipe
     assert not target.exists()
     assert main([*arguments, *options]) == 0
     assert json.loads(capsys.readouterr().out)["plan_sha256"] == digest(raw)

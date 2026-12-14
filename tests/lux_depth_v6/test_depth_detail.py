@@ -89,7 +89,10 @@ def test_one_percent_step_drives_less_exposure_than_a_strong_step(level):
     assert 1 < gain(1.01) < gain(2) <= np.exp2(0.25) + 1e-6
 
 
-@pytest.mark.parametrize("level", [np.finfo(np.float32).smallest_subnormal, 1.1, np.finfo(np.float32).max])
+@pytest.mark.parametrize(
+    "level",
+    [np.nextafter(np.float32(0), np.float32(1)), 1.1, np.nextafter(np.float32(np.inf), np.float32(0))],
+)
 def test_flat_depth_at_sky_boundary_is_stable_across_float32_range(level):
     master, original, proxy = step_scene(shape=(81, 150))
     sky = original.sky_mask.copy()

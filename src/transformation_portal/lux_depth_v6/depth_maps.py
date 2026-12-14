@@ -19,12 +19,18 @@ from PIL import Image
 from transformation_portal.core.depth_evidence import DepthEvidence
 from transformation_portal.core.image_artifact import ImageMaster, ImageProxy, artifact_content_hash, metadata_payload
 from transformation_portal.ingest.canonical_json import canonicalize_json
-from transformation_portal.lux_depth_v5.photography import DETAIL_REFINEMENT, AlignedDepth, align_depth, detail_policy
+from transformation_portal.lux_depth_v5.photography import (
+    DETAIL_REFINEMENTS,
+    NOISE_AWARE_REFINEMENT,
+    AlignedDepth,
+    align_depth,
+    detail_policy,
+)
 
 DEPTH_MAP_SCHEMA = "tp.lux.depth_maps.v1"
 MAX_PREVIEW_EDGE = 1600
 MAX_PREVIEW_BYTES = 8 * 1024**2
-_REFINEMENTS = frozenset({"bilinear", "guided_bilinear_v3", "guided_bilinear_v4", DETAIL_REFINEMENT})
+_REFINEMENTS = frozenset({"bilinear", "guided_bilinear_v3", "guided_bilinear_v4", *DETAIL_REFINEMENTS})
 _RECEIPT_SCHEMA = "tp.lux.depth_map_reconstruction.v1"
 
 
@@ -39,8 +45,13 @@ class DepthMapRecipe:
             raise ValueError("Unsupported V6 depth map refinement")
 
     def to_payload(self) -> dict[str, Any]:
-        if self.refinement == DETAIL_REFINEMENT:
-            return {"schema": "tp.lux.depth_maps.v2", "refinement": self.refinement, **detail_policy()}
+        if self.refinement in DETAIL_REFINEMENTS:
+            noise_aware = self.refinement == NOISE_AWARE_REFINEMENT
+            return {
+                "schema": "tp.lux.depth_maps.v3" if noise_aware else "tp.lux.depth_maps.v2",
+                "refinement": self.refinement,
+                **detail_policy(noise_aware=noise_aware),
+            }
         return {"schema": DEPTH_MAP_SCHEMA, "refinement": self.refinement}
 
     @classmethod

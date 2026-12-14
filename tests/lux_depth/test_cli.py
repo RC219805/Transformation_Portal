@@ -189,6 +189,7 @@ def test_infer_materials_plan_run_and_rehashed_verification(request_case, capsys
         ([], "guided_bilinear_v4"),
         (["--no-depth-maps"], None),
         (["--depth-refinement", "guided_bilinear_v5"], "guided_bilinear_v5"),
+        (["--depth-refinement", "guided_bilinear_v6"], "guided_bilinear_v6"),
     ],
 )
 def test_finish_plans_executes_and_replays_retained_generation(request_case, tmp_path, capsys, options, refinement):
@@ -304,6 +305,8 @@ def test_signal_cancellation_restores_handlers_and_refuses_completion(request_ca
     [
         ("process", ["--materials-manifest", "unused.json"]),
         ("process", ["--depth-refinement", "guided_bilinear_v5"]),
+        ("process", ["--depth-refinement", "guided_bilinear_v6"]),
+        ("infer", ["--refinement", "guided_bilinear_v6"]),
         ("infer", ["--exposure-stops", "1"]),
         ("infer", ["--refinement", "guided_bilinear_v4"]),
         ("finish", ["--precision", "fp16"]),
