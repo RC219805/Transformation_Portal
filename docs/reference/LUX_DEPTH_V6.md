@@ -345,8 +345,8 @@ In Python, set `depth_maps=DepthMapRecipe()` on `LuxDepthV6Request`; import
 `DepthMapRecipe` from `transformation_portal.lux_depth_v6`. The optional
 `--depth-refinement` selector requires `--depth-maps` and accepts `bilinear`,
 `guided_bilinear_v3`, the default `guided_bilinear_v4`, and the standalone
-experimental recipes `guided_bilinear_v5`, `guided_bilinear_v6` and
-`guided_bilinear_v7`.
+experimental recipes `guided_bilinear_v5`, `guided_bilinear_v6`,
+`guided_bilinear_v7` and `guided_bilinear_v8`.
 
 V4 requires each selectable native sample to belong to a connected same-depth
 surface in its complete 4-by-4 native neighborhood. This prevents disconnected
@@ -391,7 +391,7 @@ PYTHONPATH=src ./.venv/bin/python -m transformation_portal.lux_depth finish \
 
 For guided V5 the V2 grade plan binds `tp.lux.depth_maps.v2` with fixed surface and
 exposure parameters. Earlier recipes retain their V1 depth-map payloads.
-All three experimental recipes restore valid native samples before applying a bounded
+The experimental recipes reconstruct from valid samples before applying a bounded
 relative curve. They retain V4's connected support rule. Values outside
 the usable 1st–99th percentiles approach the limits smoothly, so small
 foreground and background objects can stay distinct. The relative scale
@@ -441,9 +441,66 @@ Overlapping native windows compare local variation to second differences
 and smooth the exposure guide where noise dominates. Other components
 receive zero depth gain. Explicit clarity and grading keep their own rules.
 
-These checks can abstain on fragmented or irregular surfaces and can mistake
-structured noise for a real gradient. Keep V5, V6 and V7 experimental until
-representative photographic qualification.
+V7 can misinterpret structured noise as a gradient. Its single percentile
+reference can also change abruptly when one surface occupies 75% of a scene.
+
+### Experimental V8 continuity and exposure
+
+Use `--depth-refinement guided_bilinear_v8` on unified `finish` or with
+`--depth-maps` on the standalone retained-parent command. For example,
+
+```bash
+PYTHONPATH=src ./.venv/bin/python -m transformation_portal.lux_depth_v6 \
+  --input-dir "$TP_V6_PARENT" --output-dir "$TP_V6_OUTPUT" \
+  --depth-maps --depth-refinement guided_bilinear_v8 --plan
+```
+
+Remove `--plan` to execute into a new directory. V3 remains the production
+baseline. The default 518 inference, V4 depth maps and managed choices are
+unchanged. All detail experiments remain on hold for photographic qualification.
+
+V8 checks each row and column between native centers. It checks the adjacent
+master sample across a shared center, including at tile seams. Conflicting
+directions or an unsupported loss of the surface trigger local validity-weighted
+interpolation for both relative and calibrated depth. This can soften individual
+edge pixels. It cannot recover a rail missing from the native samples.
+
+A separate geometric check treats a lone extreme as a possible impulse only
+with a complete identical eight-neighbor ring, uniform proxy color and two
+distinct valid 2×2 plateaus. A value on the minimum plateau must reach at least
+twice the higher level, or a value on the maximum plateau must fall to half
+the lower level or below. The interpolation copy then uses the surrounding
+level and its corresponding calibrated value. The retained evidence stays
+unchanged. A real, color-indistinguishable singleton meeting those conditions
+could also be suppressed. Inspect the native map alongside both derivatives.
+
+The exposure calculation starts from the original valid support. It estimates
+tail levels from contiguous paths with a margin for local scatter. A stable
+step needs in-frame flanks on both sides. Comparing variation across the
+flanks helps distinguish a sharp noise perimeter from a surface boundary.
+For gradients, four spatial folds compare predicted depths with the training
+mean. Ordered change or evidence of shorter-scale residual variation must
+also support the fit. Irregular masks, curved surfaces and partly visible
+noisy slopes can cause abstention. Broad coherent errors can still look real.
+The response weight is an editing decision, never a geometric accuracy score.
+
+V8 averages the empirical quantile function between 70% and 80%, including
+fractional endpoint weights. A change of the common exposure reference can
+change absolute gain and the linear gain difference even if a clean step's
+brightness ratio is preserved. Compare neutral walls, highlights and water
+in matched 1:1 crops before drawing photographic conclusions.
+
+The V2 grade plan binds `tp.lux.depth_maps.v5`, the continuity and exposure
+modules and their frozen policies. The photographic reconstruction receipt is
+`tp.lux.depth_reconstruction.v6`. Active offsets are included in the alignment
+hash. Only V8 adds the two new modules. Old plans remain readable with the
+specific module inventories their writers emitted, including pre-color
+bilinear, guided V3 and V4. Parsing preserves canonical bytes and never
+authorizes work. Execution and replay compare the entire processing identity.
+Changed shared code can force a cache miss or require a historical environment.
+Keep complete original parents, sources and dependencies. A compatible
+verified native parent may supply a newly prepared finish. Derived artifacts
+and receipts cannot be exchanged between recipes.
 
 ## Color controls
 
@@ -566,8 +623,8 @@ an immutable master and a measured receipt.
 Retained-V5 standalone defaults are 64 GiB retained input, 64 GiB output, 100 million pixels per image,
 16 GiB admitted memory, and 3600 seconds execution time. The conservative V6
 memory admission is `pixels * 256 + 256 MiB` per image without depth products,
-or `pixels * 320 + native_pixels * 128 + 256 MiB` with depth products; the
-upstream verification also accounts for its proxy and ICC storage. Output
+with the depth-enabled bounds below applying when maps are requested.
+Upstream verification also accounts for proxy and ICC storage. Output
 admission reserves every float product, TIFF, bounded PNG, metadata, plan, and completion before writing.
 These ceilings are frozen and rechecked by plan parsing and source admission.
 The 100-million-pixel per-image ceiling is fixed for retained-V5 grading:
@@ -581,7 +638,9 @@ These checks are cooperative: they do not preempt an individual NumPy/SciPy or
 encoding operation in progress, and are not a hard process-isolation deadline.
 
 Depth-enabled plans also bind the verified native dimensions. Their per-image
-memory admission is `master_pixels * 320 + native_pixels * 128 + 256 MiB`.
+memory admission is `master_pixels * 320 + native_pixels * 128 + 256 MiB`
+through V7. V8 reserves `master_pixels * 336 + native_pixels * 384 + 256 MiB`
+for temporary calibrated reconstruction, native support and spatial fitting.
 Additional output admission reserves `native_pixels * 7 + master_pixels * 18 +
 12 MiB`, including an enforced 8 MiB combined depth-preview ceiling, headers,
 and metadata. Products are streamed before grade/display masters are allocated.

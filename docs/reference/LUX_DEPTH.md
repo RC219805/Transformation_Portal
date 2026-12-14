@@ -152,11 +152,19 @@ For a detail comparison, run `infer` once each with `--target-size 518` and
 `--target-size 1008`, holding the original bytes, device, FP32 precision,
 color handling and edit settings fixed. From each retained parent, run
 `finish` into separate new directories, selecting `--depth-refinement`
-with `guided_bilinear_v4` for the default, `guided_bilinear_v5` for the
-original detail response and `guided_bilinear_v6` for the same geometry
-with noise-aware exposure. The optional `guided_bilinear_v7` experiment
-checks competing RGB transitions and uses a separate regional exposure guide.
-Either it or a `bilinear` control adds one finish per parent.
+with `guided_bilinear_v4` for the default, `guided_bilinear_v7` for
+the original regional exposure guide and `guided_bilinear_v8` for the
+experimental continuity and exposure safeguards. V8 checks neighboring
+native intervals and averages ranks 70% through 80% for its exposure
+reference. Inspect absolute brightness and local contrast separately.
+A smooth or partly visible surface can receive no depth adjustment.
+
+The proposed qualification uses 20 held-out photographs across at least
+five independent properties, 40 FP32 inferences and 120 V4/V7/V8 finishes.
+Reserve development photographs separately. Each diagnostic arm adds one
+finish per parent. Historical controls include `bilinear`, `guided_bilinear_v5`
+for the original detail response and `guided_bilinear_v6` for the same
+geometry with noise-aware exposure.
 Verify each finish against its own plan digest and parent. The
 [detail recipes](LUX_DEPTH_V6.md#experimental-detail-preservation) are
 available only for retained-source finishing. `process` and managed requests

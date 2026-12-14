@@ -123,6 +123,14 @@ restoration helpers also accept a differently sized model array; their initial
 model-to-proxy resize is not permission to bypass the stricter typed depth
 contract.
 
+The [opt-in V8 detail recipe](LUX_DEPTH_V6.md#experimental-v8-continuity-and-exposure)
+checks the two sides of shared native centers before accepting an RGB edge.
+A narrowly defined isolated extreme may be replaced on the interpolation
+copy only. Compare raw samples, relative and calibrated profiles, validity
+and photographic gain separately. Inspect the full rail across tile seams
+and count both splits and completely missing rows. A gain change alone
+does not establish a change in surface geometry.
+
 ## Fail-closed boundaries and legacy blockers
 
 Canonical V5 alignment rejects a different source, native shape, transform,
