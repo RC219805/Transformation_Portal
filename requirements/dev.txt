@@ -90,7 +90,7 @@ execnet==2.1.2
     # via
     #   -c all.txt
     #   pytest-xdist
-filelock==4.5.2
+filelock==4.5.3
     # via
     #   -c all.txt
     #   python-discovery
@@ -111,7 +111,7 @@ httpx==0.29.0
     # via
     #   -c all.txt
     #   -r dev.in
-hypothesis==6.173.2
+hypothesis==6.173.3
     # via
     #   -c all.txt
     #   -r dev.in

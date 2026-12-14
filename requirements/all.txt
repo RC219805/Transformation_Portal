@@ -92,7 +92,7 @@ execnet==2.1.2
     # via pytest-xdist
 fastapi==0.163.2
     # via -r base.in
-filelock==4.5.2
+filelock==4.5.3
     # via
     #   -r all.in
     #   python-discovery
@@ -110,7 +110,7 @@ httpcore==1.0.9
     # via httpx
 httpx==0.29.0
     # via -r dev.in
-hypothesis==6.173.2
+hypothesis==6.173.3
     # via -r dev.in
 id==1.6.1
     # via twine
@@ -377,7 +377,7 @@ tomli-w==1.2.0
     # via tox
 tomlkit==0.15.3
     # via pylint
-tox==4.68.3
+tox==4.68.4
     # via -r ci.in
 tqdm==4.70.1
     # via -r base.in
