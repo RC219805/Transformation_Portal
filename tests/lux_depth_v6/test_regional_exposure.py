@@ -51,6 +51,18 @@ def test_local_random_variation_on_a_plane_is_not_geometry_for_exposure(region, 
     assert scene[1].content_hash() == before
 
 
+@pytest.mark.parametrize("seed", [31, 271, 1287])
+def test_smooth_noise_with_a_sharp_perimeter_does_not_establish_a_plateau(seed):
+    y, x = np.indices((392, 518))
+    disk = np.square(y - 173) + np.square(x - 265) < 83**2
+    noise = gaussian_filter(np.random.default_rng(seed).standard_normal(x.shape), 10)
+    scene = _scene(10 + np.where(disk, 0.1 * noise / noise.std(), 0))
+    gain, receipt, aligned = _gain(scene, _V7)
+    assert receipt["native_signal"]["reason"] == "insufficient_coherent_structure"
+    assert not gain.any()
+    assert np.ptp(aligned.relative_depth[disk]) > 0
+
+
 @pytest.mark.parametrize("stride", [2, 3, 4])
 def test_disconnected_lag_samples_never_authorize_edits(stride):
     values = np.zeros((_N, _N), np.float32)

@@ -34,6 +34,7 @@ def regional_policy() -> dict[str, Any]:
         "minimum_samples": _MIN_SAMPLES,
         "minimum_coherence": _MIN_COHERENCE,
         "minimum_radius": _MIN_RADIUS,
+        "step_flank": "full_window_each_side",
         "minimum_trend_fraction": _MIN_TREND,
         "minimum_step_energy": _MIN_STEP_ENERGY,
         "maximum_flank_fraction": _MAX_FLANK_FRACTION,
@@ -80,6 +81,10 @@ def _plane_fraction(field: np.ndarray, support: np.ndarray) -> tuple[float, floa
     return float(np.clip(fitted / total, 0, 1)), float(np.sqrt(total / z.size))
 
 
+def _window_radius(shape: tuple[int, int]) -> int:
+    return max(_MIN_RADIUS, min(shape) // _WINDOW_DIVISOR)
+
+
 def _transition_support(field: np.ndarray, support: np.ndarray, sd: float) -> tuple[float, float]:
     """Test local plateaus and coherent jumps across longer noisy boundaries.
 
@@ -88,14 +93,20 @@ def _transition_support(field: np.ndarray, support: np.ndarray, sd: float) -> tu
     signed jump must persist across adjacent pairs with consistent direction.
     """
     energy = stable = edge = 0.0
+    width = 4 * _window_radius(field.shape) + 1
     for values, valid in ((field, support), (field.T, support.T)):
         pairs = valid[1:] & valid[:-1]
         delta = np.diff(values, axis=0)
         square = np.square(delta)
         energy += float(square.sum(where=pairs))
-        flanks = np.maximum(np.abs(delta[:-2]), np.abs(delta[2:]))
-        supported = pairs[:-2] & pairs[1:-1] & pairs[2:] & (flanks <= _MAX_FLANK_FRACTION * np.abs(delta[1:-1]))
-        stable += float(square[1:-1].sum(where=supported))
+        # A sharp boundary around a smooth noise patch can look like a step
+        # over one sample. Verify low total variation on both flanks over
+        # the same spatial scale as the regional noise estimate.
+        magnitude = np.abs(delta)
+        variation = ndimage.uniform_filter1d(magnitude, width, axis=0, mode="constant") * width
+        contiguous = ndimage.minimum_filter1d(pairs, width, axis=0, mode="nearest")
+        stable_step = contiguous & (variation <= (1 + _MAX_FLANK_FRACTION) * magnitude)
+        stable += float(square[1:-1].sum(where=stable_step[1:-1]))
         counts = pairs.sum(axis=1)
         jumps = np.sum(delta, where=pairs, axis=1)
         # At least half the pair energy must agree with the mean jump.
@@ -115,7 +126,7 @@ def _regional_guide(field: np.ndarray, support: np.ndarray) -> tuple[np.ndarray,
     so a sparse transition in a corner cannot dominate the entire window.
     Only complete native footprints are eligible for smoothing.
     """
-    radius = max(_MIN_RADIUS, min(field.shape) // _WINDOW_DIVISOR)
+    radius = _window_radius(field.shape)
     size = 2 * radius + 1
     complete = ndimage.minimum_filter(support, size=size + 2, mode="nearest")
     mean = ndimage.uniform_filter(field, size=size, mode="nearest")
