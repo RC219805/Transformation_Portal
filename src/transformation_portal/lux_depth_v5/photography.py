@@ -38,6 +38,102 @@ _MAX_COLOR_DISTANCE = 0.12
 _MIN_COLOR_MARGIN = 0.03
 _NATIVE_CLUSTER_TOLERANCE = 0.20
 _MAX_CHUNK_PIXELS = 65536
+DETAIL_REFINEMENT = "guided_bilinear_v5"
+_DETAIL_PERCENTILES = (1, 99)
+_NOISE_FRACTION = 0.001
+_FULL_RESPONSE_FRACTION = 0.05
+_NOISE_ULPS = 8
+
+
+def detail_policy() -> dict[str, Any]:
+    """Frozen experimental parameters for retained-source V6 plans and replay."""
+    return {
+        "surface": {
+            "method": "valid_native_bilinear_connected_soft_tails_v1",
+            "percentiles": list(_DETAIL_PERCENTILES),
+            "minimum_span_fraction": _FULL_RESPONSE_FRACTION,
+            "minimum_edge_fraction": _MIN_DEPTH_SPAN,
+        },
+        "exposure": {
+            "method": "native_spread_linear_ramp_v1",
+            "noise_fraction": _NOISE_FRACTION,
+            "noise_ulps": _NOISE_ULPS,
+            "full_response_fraction": _FULL_RESPONSE_FRACTION,
+        },
+    }
+
+
+@dataclass(frozen=True)
+class _DetailRange:
+    """Fit only positive, in-frame, known non-sky native samples."""
+
+    minimum: float
+    low: float
+    high: float
+    maximum: float
+
+    @classmethod
+    def fit(cls, evidence: DepthEvidence) -> _DetailRange:
+        samples = evidence.native_depth[evidence.valid_mask]
+        low, high = np.percentile(samples.astype(np.float64), _DETAIL_PERCENTILES)
+        return cls(float(samples.min()), float(low), float(high), float(samples.max()))
+
+    @property
+    def scale(self) -> float:
+        return max(self.high - self.low, self.high * _FULL_RESPONSE_FRACTION)
+
+    @property
+    def interpolation_unit(self) -> float:
+        # Leave headroom for float32 weighted interpolation even with a
+        # subnormal main surface and an isolated float32-maximum sample.
+        return max(self.scale, 2.0 * self.maximum / float(np.finfo(np.float32).max))
+
+    def surface(self, evidence: DepthEvidence) -> np.ndarray:
+        # An affine change of units commutes with valid-weighted bilinear
+        # interpolation. Centering also keeps a flat plane exactly flat at holes.
+        valid = evidence.valid_mask
+        result = np.zeros(evidence.shape, dtype=np.float32)
+        samples = evidence.native_depth[valid].astype(np.float64)
+        result[valid] = (samples - self.low) / self.interpolation_unit
+        return result
+
+    def _compress(self, values: np.ndarray) -> np.ndarray:
+        # Keep the central range linear. Each tail approaches one extra span
+        # continuously so a single extreme cannot flatten the main surfaces.
+        center = np.clip(values, 0.0, self.high - self.low)
+        tail = values - center
+        return center + tail / (1.0 + np.abs(tail) / self.scale)
+
+    def bound_surface(self, surface: np.ndarray, valid: np.ndarray) -> None:
+        """Bound only after restoration and selection. Keep invalid zeros exact."""
+        start, end = self._compress(np.array([self.minimum - self.low, self.maximum - self.low]))
+        width = max(end - start, self.scale)
+        # Float64 prevents overflow across the positive float32 domain. Limit
+        # intermediate arrays to one tile even for full-resolution masters.
+        flat, mask = surface.reshape(-1), valid.reshape(-1)
+        for offset in range(0, flat.size, _MAX_CHUNK_PIXELS):
+            tile = flat[offset : offset + _MAX_CHUNK_PIXELS]
+            usable = mask[offset : offset + _MAX_CHUNK_PIXELS]
+            values = self._compress(tile[usable].astype(np.float64) * self.interpolation_unit)
+            tile[usable] = np.clip((values - start) / width, 0.0, 1.0)
+
+    def response(self) -> dict[str, Any]:
+        # Use spacing toward zero to stay finite even at float32 maximum.
+        with np.errstate(under="ignore"):
+            magnitude = np.float32(self.high)
+            spacing = float(magnitude - np.nextafter(magnitude, np.float32(0)))
+        floor = max(_NOISE_ULPS * spacing, _NOISE_FRACTION * self.high)
+        span = self.high - self.low
+        full = max(_FULL_RESPONSE_FRACTION * self.high, 2 * floor)
+        weight = min(1.0, max(0.0, (span - floor) / (full - floor)))
+        return {
+            "p01": self.low,
+            "p99": self.high,
+            "noise_floor": floor,
+            "full_response_span": full,
+            "weight": weight,
+            "reason": "insufficient_native_spread" if not weight else None,
+        }
 
 
 @dataclass(frozen=True)
@@ -235,8 +331,10 @@ def _guided_selection(
     valid: np.ndarray,
     metric: np.ndarray | None,
     *,
+    native: np.ndarray,
     require_persistent_groups: bool = False,
     require_connected_groups: bool = False,
+    detail: _DetailRange | None = None,
 ) -> dict[str, Any]:
     """Select existing surface samples only at supported two-cluster boundaries.
 
@@ -244,7 +342,10 @@ def _guided_selection(
     master dimensions. The output and photographic master are the only full-grid
     carriers owned by this operation.
     """
-    native = evidence.relative_depth()
+    minimum_span = _MIN_DEPTH_SPAN
+    if detail is not None:
+        native = native.astype(np.float64)
+        minimum_span *= detail.scale / detail.interpolation_unit
     source_valid = evidence.valid_mask
     height, width = master.shape
     small_height, small_width = proxy.transform.resized_shape
@@ -271,7 +372,7 @@ def _guided_selection(
             span = high - low
             lower = samples <= low + span * 0.20
             upper = samples >= high - span * 0.20
-            edge = available & valid[top:bottom, left:right] & (span >= _MIN_DEPTH_SPAN) & (lower | upper).all(axis=0)
+            edge = available & valid[top:bottom, left:right] & (span >= minimum_span) & (lower | upper).all(axis=0)
             if edge.any():
                 if native_topology is None:
                     edge &= _native_discontinuity_support(
@@ -340,6 +441,9 @@ def _guided_selection(
         receipt["native_connectivity"] = "four_connected_per_central_sample"
         receipt["minimum_native_samples_per_component"] = 4
         receipt["minimum_outer_samples_per_component"] = 2
+    if detail is not None:
+        del receipt["min_native_relative_span"]
+        receipt["min_native_depth_span"] = _MIN_DEPTH_SPAN * detail.scale
     return receipt
 
 
@@ -356,11 +460,12 @@ def align_depth(
     ``guided_bilinear_v3`` derivative requires persistent native groups and is
     available to successor consumers. ``guided_bilinear_v4`` additionally
     requires connected support for every selectable native sample. Neither
-    successor derivative reinterprets existing plans.
+    successor derivative reinterprets existing plans. Opt-in v5 selects on
+    unclipped native values and bounds the result only on the master grid.
     """
     if not isinstance(evidence, DepthEvidence) or not isinstance(master, ImageMaster) or not isinstance(proxy, ImageProxy):
         raise ValueError("Alignment requires typed depth, master, and proxy evidence")
-    if refinement not in {"guided_bilinear", "guided_bilinear_v3", "guided_bilinear_v4", "bilinear"}:
+    if refinement not in {"guided_bilinear", "guided_bilinear_v3", "guided_bilinear_v4", DETAIL_REFINEMENT, "bilinear"}:
         raise ValueError("Unsupported depth refinement recipe")
     master_hash = master.content_hash()
     if (
@@ -376,7 +481,10 @@ def align_depth(
         )
     ):
         raise ValueError("Depth alignment inputs do not bind the same source, master, and geometry")
-    relative, valid = restore_depth_with_validity(evidence.relative_depth(), evidence.valid_mask, proxy.transform)
+    preserve_detail = refinement == DETAIL_REFINEMENT
+    detail = _DetailRange.fit(evidence) if preserve_detail and evidence.valid_mask.any() else None
+    native = detail.surface(evidence) if detail is not None else evidence.relative_depth()
+    relative, valid = restore_depth_with_validity(native, evidence.valid_mask, proxy.transform)
     # Pillow-backed bilinear output can be a read-only NumPy view.
     relative = relative.copy()
     support_score = restore_depth(evidence.valid_mask.astype(np.float32), proxy.transform)
@@ -387,7 +495,7 @@ def align_depth(
         metric = metric.copy()
         if not np.array_equal(metric_valid, valid):
             raise ValueError("Metric and relative alignment support disagree")
-    if refinement in {"guided_bilinear", "guided_bilinear_v3", "guided_bilinear_v4"} and valid.any():
+    if refinement != "bilinear" and valid.any():
         recipe = _guided_selection(
             evidence,
             master,
@@ -395,11 +503,18 @@ def align_depth(
             relative,
             valid,
             metric,
-            require_persistent_groups=refinement in {"guided_bilinear_v3", "guided_bilinear_v4"},
-            require_connected_groups=refinement == "guided_bilinear_v4",
+            native=native,
+            require_persistent_groups=refinement != "guided_bilinear",
+            require_connected_groups=refinement in {"guided_bilinear_v4", DETAIL_REFINEMENT},
+            detail=detail,
         )
     else:
         recipe = {"candidate_pixels": 0, "refined_pixels": 0, "ambiguous_pixels": 0}
+    if preserve_detail:
+        if detail is not None:
+            detail.bound_surface(relative, valid)
+        recipe["policy"] = detail_policy()
+        recipe["native_signal"] = detail.response() if detail else {"weight": 0.0, "reason": "no_usable_surface"}
     return AlignedDepth(
         relative_depth=relative,
         valid_mask=valid,
@@ -414,6 +529,7 @@ def align_depth(
                 "guided_bilinear": "bounded_two_surface_rgb_selection_v2",
                 "guided_bilinear_v3": "bounded_two_surface_rgb_selection_v3",
                 "guided_bilinear_v4": "bounded_two_surface_rgb_selection_v4",
+                DETAIL_REFINEMENT: "bounded_two_surface_rgb_selection_v5",
                 "bilinear": "valid_bilinear_v1",
             }[refinement],
             "refinement": refinement,
@@ -462,6 +578,12 @@ def enhance_master_v5(
         allowed &= ~protected
     if master.alpha is not None:
         allowed &= master.alpha == 1
+    if aligned.metadata.get("refinement") == DETAIL_REFINEMENT:
+        signal = aligned.metadata.get("native_signal")
+        signal_weight = signal.get("weight") if isinstance(signal, Mapping) else None
+        if type(signal_weight) is not float or not 0 <= signal_weight <= 1:
+            raise ValueError("Detail refinement requires a bounded native signal weight")
+        strength *= signal_weight
     pixels = master.pixels.copy()
     depth_applied = clarity_applied = False
     if allowed.any():

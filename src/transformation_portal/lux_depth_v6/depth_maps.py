@@ -19,12 +19,12 @@ from PIL import Image
 from transformation_portal.core.depth_evidence import DepthEvidence
 from transformation_portal.core.image_artifact import ImageMaster, ImageProxy, artifact_content_hash, metadata_payload
 from transformation_portal.ingest.canonical_json import canonicalize_json
-from transformation_portal.lux_depth_v5.photography import AlignedDepth, align_depth
+from transformation_portal.lux_depth_v5.photography import DETAIL_REFINEMENT, AlignedDepth, align_depth, detail_policy
 
 DEPTH_MAP_SCHEMA = "tp.lux.depth_maps.v1"
 MAX_PREVIEW_EDGE = 1600
 MAX_PREVIEW_BYTES = 8 * 1024**2
-_REFINEMENTS = frozenset({"bilinear", "guided_bilinear_v3", "guided_bilinear_v4"})
+_REFINEMENTS = frozenset({"bilinear", "guided_bilinear_v3", "guided_bilinear_v4", DETAIL_REFINEMENT})
 _RECEIPT_SCHEMA = "tp.lux.depth_map_reconstruction.v1"
 
 
@@ -38,18 +38,21 @@ class DepthMapRecipe:
         if type(self.refinement) is not str or self.refinement not in _REFINEMENTS:
             raise ValueError("Unsupported V6 depth map refinement")
 
-    def to_payload(self) -> dict[str, str]:
+    def to_payload(self) -> dict[str, Any]:
+        if self.refinement == DETAIL_REFINEMENT:
+            return {"schema": "tp.lux.depth_maps.v2", "refinement": self.refinement, **detail_policy()}
         return {"schema": DEPTH_MAP_SCHEMA, "refinement": self.refinement}
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> DepthMapRecipe:
-        if (
-            not isinstance(payload, Mapping)
-            or set(payload) != {"schema", "refinement"}
-            or payload["schema"] != DEPTH_MAP_SCHEMA
-        ):
+        if not isinstance(payload, Mapping) or "refinement" not in payload:
             raise ValueError("Unsupported closed V6 depth map recipe")
-        return cls(payload["refinement"])
+        recipe = cls(payload["refinement"])
+        # Nested parameters are fixed by the recipe, never caller overrides.
+        expected = recipe.to_payload()
+        if payload != expected or canonicalize_json(payload) != canonicalize_json(expected):
+            raise ValueError("Unsupported closed V6 depth map recipe")
+        return recipe
 
 
 def reconstruct_depth(

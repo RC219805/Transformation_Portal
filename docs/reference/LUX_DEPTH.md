@@ -148,6 +148,16 @@ use a separate V5 generation without Materials if any response was applied.
 Retained finishing requires no neural runtime. `--no-depth-maps` is available
 only on `finish` and preserves the older V1 photographic artifact set.
 
+For a detail comparison, run `infer` once each with `--target-size 518` and
+`--target-size 1008`, holding the original bytes, device, FP32 precision,
+color handling and edit settings fixed. From each retained parent, run
+`finish` into separate new directories with `--depth-refinement bilinear`,
+`--depth-refinement guided_bilinear_v4` and the experimental
+`--depth-refinement guided_bilinear_v5`. Verify each finish against its own
+plan digest and parent. The [detail recipe](LUX_DEPTH_V6.md#experimental-detail-preservation)
+is available only for retained-source finishing. `process` and managed
+requests keep their existing choices.
+
 Depth Pro keeps its separate research acknowledgments and never uses DA3 cache
 identity or automatically performs unsupported depth-driven photographic edits:
 

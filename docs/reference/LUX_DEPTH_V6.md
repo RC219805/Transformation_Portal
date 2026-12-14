@@ -344,7 +344,8 @@ PYTHONPATH=src ./.venv/bin/python -m transformation_portal.lux_depth_v6 \
 In Python, set `depth_maps=DepthMapRecipe()` on `LuxDepthV6Request`; import
 `DepthMapRecipe` from `transformation_portal.lux_depth_v6`. The optional
 `--depth-refinement` selector requires `--depth-maps` and accepts `bilinear`,
-`guided_bilinear_v3`, or the default `guided_bilinear_v4`.
+`guided_bilinear_v3`, the default `guided_bilinear_v4`, or the standalone
+experimental `guided_bilinear_v5`.
 
 V4 requires each selectable native sample to belong to a connected same-depth
 surface in its complete 4-by-4 native neighborhood. This prevents disconnected
@@ -366,7 +367,7 @@ The additional products are:
 | `depth.json` | Geometry, source hashes, recipe, calibration, validity semantics, and product hashes |
 
 Consult the validity mask: zero may mean either a valid near sample or an invalid
-location. Relative-depth normalization uses float64 arithmetic for a positive
+location. Legacy relative-depth normalization uses float64 arithmetic for a positive
 percentile span that would round to zero in float32; stored depth remains
 float32 and ordinary-depth arithmetic is unchanged. The preview has no photographic gamma/ICC transform. Original-size
 reconstruction increases the sampling grid, not the model's inference resolution
@@ -375,6 +376,37 @@ managed V6 or V5 inference to obtain a denser native grid; retained-only V6
 finishing cannot recover absent detail.
 See the [dated forensic evaluation](../analysis/LUX_DEPTH_V6_DEPTH_MAP_FORENSICS_2026-09-23.md)
 for synthetic regression results and the remaining photographic acceptance work.
+
+### Experimental detail preservation
+
+Use a verified retained V5 parent and a new output directory. The unified
+CLI enables depth maps by default for `finish`.
+
+```bash
+PYTHONPATH=src ./.venv/bin/python -m transformation_portal.lux_depth finish \
+  --input-dir "$TP_V6_PARENT" --output-dir "$TP_V6_OUTPUT" \
+  --depth-refinement guided_bilinear_v5
+```
+
+The V2 grade plan binds `tp.lux.depth_maps.v2` with fixed surface and
+exposure parameters. Earlier recipes retain their V1 depth-map payloads.
+The new recipe restores valid native samples before applying a bounded
+relative curve. It retains V4's connected support rule. Values outside
+the usable 1st–99th percentiles approach the limits smoothly, so small
+foreground and background objects can stay distinct. The relative scale
+can change across the entire frame. Compare master-grid pixels using
+`depth-valid.npy`. Only calibrated outputs carry meter estimates.
+
+The experimental exposure guard uses valid, in-frame, non-sky native
+samples. It suppresses depth gain when the percentile span is at most
+the larger of 0.1% of the 99th percentile and eight float32 steps toward
+zero at that value. Gain strength ramps linearly to the requested amount
+at the larger of 5% of the 99th percentile and twice the noise floor.
+These are trial thresholds pending measurements on repeated real scenes.
+Clarity and explicit grading remain independent. Inspect `photograph.json`
+under `reconstruction.native_signal` for the weight and abstention reason
+and `reconstruction.depth_response.strength` for the effective exposure
+setting. Nonopaque inputs retain the separate alpha abstention.
 
 ## Color controls
 

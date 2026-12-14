@@ -136,7 +136,10 @@ def test_cli_depth_plan_execution_verify_and_recipe_guard(parent, tmp_path, caps
     arguments = ["--input-dir", str(parent), "--output-dir", str(tmp_path / "cli")]
     assert main([*arguments, "--depth-maps", "--plan"]) == 0
     raw = capsys.readouterr().out.strip().encode()
-    assert GradePlan(raw).to_payload()["depth_maps"]["refinement"] == "guided_bilinear_v4"
+    assert GradePlan(raw).to_payload()["depth_maps"] == {
+        "schema": "tp.lux.depth_maps.v1",
+        "refinement": "guided_bilinear_v4",
+    }
     assert main([*arguments, "--depth-maps"]) == 0
     capsys.readouterr()
     assert main([*arguments, "--verify", "--expected-plan-sha256", digest(raw)]) == 0
@@ -145,6 +148,38 @@ def test_cli_depth_plan_execution_verify_and_recipe_guard(parent, tmp_path, caps
     assert "requires --depth-maps" in capsys.readouterr().err
     assert main([*arguments, "--verify", "--depth-maps"]) == 1
     assert "recorded depth recipe" in capsys.readouterr().err
+
+
+def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp_path, capsys):
+    target = tmp_path / "detail"
+    arguments = ["--input-dir", str(parent), "--output-dir", str(target)]
+    options = ["--depth-maps", "--depth-refinement", "guided_bilinear_v5"]
+    assert main([*arguments, *options, "--plan"]) == 0
+    raw = capsys.readouterr().out.strip().encode()
+    plan = GradePlan(raw).to_payload()
+    recipe = plan["depth_maps"]
+    assert recipe["schema"] == "tp.lux.depth_maps.v2"
+    assert recipe == DepthMapRecipe("guided_bilinear_v5").to_payload()
+    assert recipe["surface"]["minimum_edge_fraction"] == 0.1
+    assert recipe["exposure"]["noise_ulps"] == 8
+    assert type(recipe["exposure"]["noise_ulps"]) is int
+    for invalid in (
+        {"schema": "tp.lux.depth_maps.v1", "refinement": "guided_bilinear_v5"},
+        {**recipe, "refinement": "guided_bilinear_v4"},
+        {**recipe, "surface": {**recipe["surface"], "minimum_edge_fraction": 0.05}},
+        {**recipe, "exposure": {**recipe["exposure"], "noise_ulps": 8.0}},
+    ):
+        with pytest.raises(ValueError):
+            GradePlan(canonicalize_json({**plan, "depth_maps": invalid}))
+    assert not target.exists()
+    assert main([*arguments, *options]) == 0
+    assert json.loads(capsys.readouterr().out)["plan_sha256"] == digest(raw)
+    root = target / "input-0000"
+    assert json.loads((root / "depth.json").read_bytes())["reconstruction"]["recipe"] == recipe
+    assert json.loads((root / "photograph.json").read_bytes())["depth_maps"]["recipe"] == recipe
+    assert (root / "native-depth.npy").read_bytes() == (parent / "input-0000/native-depth.npy").read_bytes()
+    assert main([*arguments, "--verify", "--expected-plan-sha256", digest(raw)]) == 0
+    assert json.loads(capsys.readouterr().out)["verified"] is True
 
 
 def test_depth_execution_is_byte_identical(parent, tmp_path):
