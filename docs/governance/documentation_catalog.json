@@ -14805,7 +14805,9 @@
         "src/transformation_portal/orchestrator/storage/operational.py",
         "portal.html",
         "web/secure-landing/portal-src/internal/photography-unified.js",
-        "web/secure-landing/portal-src/portal.template.js"
+        "web/secure-landing/portal-src/portal.template.js",
+        "src/transformation_portal/lux_depth_v5/stable_exposure.py",
+        "src/transformation_portal/lux_depth_v5/surface_continuity.py"
       ],
       "validation_commands": [
         "make test-lux-depth-contract",
@@ -14821,8 +14823,8 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "a63ea9848a728e42894a0091ddd7b88aefd68a6e",
-      "content_sha256": "77670e71bd8178c8e10a29b03d89bfee6837e97811b66af9596a484604d5f5a7",
+      "source_commit": "433096d46bda3275b6b0d0ecc4af8ff5b9ca52ee",
+      "content_sha256": "ae7d52a200555bc9a79c048fdae79e2f7caa401f067662834fdc5a1a84c9589b",
       "source_sha256": {
         "src/transformation_portal/lux_depth/__init__.py": "1dad2547e83cf7eb4d2f4c83e19ff3e144ed07f276f5376db39bca825d3966f3",
         "src/transformation_portal/lux_depth/__main__.py": "a13afd07ffe5aade22e4c6adf9cc9de83d61a8123eb6eac29e4542bb9851cb08",
@@ -14841,7 +14843,9 @@
         "src/transformation_portal/orchestrator/storage/operational.py": "2a9aad07e21410ca77ebd53f71dd74d9613342d7258288f5f2dd587ef0a91be6",
         "portal.html": "590eaad15e2956ac07ad102a13923b67b90ec352dc3d3fd388c6c80653fdf42d",
         "web/secure-landing/portal-src/internal/photography-unified.js": "1623ae318be12ce309312d4b429255720f966fe86357c42e138a16af7da21ca7",
-        "web/secure-landing/portal-src/portal.template.js": "bc536456feb670ad9c156a453f1aa1ebaeaebffb86d6bc8862d55076a2794806"
+        "web/secure-landing/portal-src/portal.template.js": "bc536456feb670ad9c156a453f1aa1ebaeaebffb86d6bc8862d55076a2794806",
+        "src/transformation_portal/lux_depth_v5/stable_exposure.py": "1f924bc95b0859088fa22ad295de57e8c04dd65affe77eb5a479f9c72e7b2766",
+        "src/transformation_portal/lux_depth_v5/surface_continuity.py": "45f41c48d0ff847921b1691534322b3c46d747b7b930b101b40988957083c53b"
       }
     },
     {
@@ -15002,7 +15006,9 @@
         "src/transformation_portal/core/execution_plan_v2.py",
         "tests/lux_depth_v6/test_publication_integrity.py",
         "src/transformation_portal/core/depth_evidence.py",
-        "tests/core/test_depth_evidence.py"
+        "tests/core/test_depth_evidence.py",
+        "src/transformation_portal/lux_depth_v5/stable_exposure.py",
+        "src/transformation_portal/lux_depth_v5/surface_continuity.py"
       ],
       "validation_commands": [
         "make test-lux-depth-v6-contract",
@@ -15015,8 +15021,8 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "a63ea9848a728e42894a0091ddd7b88aefd68a6e",
-      "content_sha256": "1da9a5f2a2dd36ce9eb35c83c56ae7bcf334497697d7ce334d368334e77f706f",
+      "source_commit": "433096d46bda3275b6b0d0ecc4af8ff5b9ca52ee",
+      "content_sha256": "c2d862d39cfec7a4b86758554a8c66d1ce40aec629808c3c17940db662b5a233",
       "source_sha256": {
         "Makefile": "7f0c0e53d388c07bfcc660a97d4ead295e5ee84529c542d4b1452568acff8ddc",
         "pyproject.toml": "7bb09612f6372fc212af22d3f93aab1ee8bb427f8a3779141edf9bf1f56b1ca1",
@@ -15031,13 +15037,13 @@
         "src/transformation_portal/lux_depth_v6/source.py": "100d27e4b934efb5ea6f9d1bc8a38bf55244e1b83225e16353fd707be27f00bc",
         "src/transformation_portal/lux_depth_v6/reconstruction.py": "13bbb3aad63e83c06e3d077c92ad978d405c301b0eb4690e7d7142918e0e82b5",
         "src/transformation_portal/lux_depth_v6/color.py": "14fd34c34e93255c8dd665fa83447e6ec5d130910e2112012995bce60d8f04ce",
-        "src/transformation_portal/lux_depth_v6/plan.py": "645d9fa3d404a8e1b4271e92c232d24cc6cb57feb1ce1b4f6dec514d51405e9d",
+        "src/transformation_portal/lux_depth_v6/plan.py": "f1d3e0dd5cf33354daf7e66a11fcc5801e17985174378eb6524193d12e809a8a",
         "src/transformation_portal/lux_depth_v6/pipeline.py": "922c5746366f5e6563dc613acef444f04ba75ac5500a884c48511a9d12a7c258",
         "src/transformation_portal/lux_depth_v6/products.py": "e5ccd279a318cf171d9db816b62870fe338ac8b3fa4dafcafcd43906119b618d",
         "src/transformation_portal/lux_depth_v6/evidence.py": "aa01e38ccf4e0403ea29a7b4c7d1fda896abe56344f43a1080ebd514da3d4330",
         "src/transformation_portal/lux_depth_v6/evaluation.py": "574ace11cc55fe978ef8052d802d3afeb5c048bfa80b51f2b31f855b2aff3498",
         "src/transformation_portal/lux_depth_v4/photography.py": "d410d62a395fc6915ea6fe525fdfdb5de6719d30208a71f52bd44e1e3cabb203",
-        "src/transformation_portal/lux_depth_v5/photography.py": "8ed4a7a64da6c7e2a54896d1966599f6bee9b8610c0b1e7426ac217fe8dc8fca",
+        "src/transformation_portal/lux_depth_v5/photography.py": "7b7a6e0ae84bc465ba1210a1cbf775503ee05af7658f1e3c308c403657f29187",
         "tests/lux_depth_v6/conftest.py": "04c5ca592eb837b2a7e8cc93d0f54c49ac65064d8c4eef1f926a4eb1d4953c85",
         "tests/lux_depth_v6/test_source.py": "f8a743a2d2f0fdf8271975b75d1137f73012e46e6d783f0d0c5e98954c1af7ea",
         "tests/lux_depth_v6/test_reconstruction.py": "b358416833993e5cd9518e857a9f787b5c63c5a1e18e60a3dd1cac71c0458f3f",
@@ -15045,9 +15051,9 @@
         "tests/lux_depth_v6/test_plan.py": "d6f9231862542850c15e04f04dc05c87fb638e83a5db65ffad714d4515f6324a",
         "tests/lux_depth_v6/test_pipeline.py": "e47cc4faa590064d5ca84ccd61b091bd4949f6ebef8c12c92678ad458f9c5ba8",
         "tests/lux_depth_v6/test_evaluation.py": "3ae1aac08a769ed69633671de6372ecbea56fb472c89e0945f1eadc6440e9a6e",
-        "src/transformation_portal/lux_depth_v6/depth_maps.py": "feb58beb05d8a8bcfd54a43dabefd5e569b0b6fd9fbf23792bfe53f1c2af24c1",
-        "tests/lux_depth_v6/test_depth_maps.py": "9f393047574c5a1a495eb0eaab8bfa26ce33a45e7b73a2eefe52559b5f9570f5",
-        "tests/lux_depth_v6/test_depth_map_pipeline.py": "f028bb236bfb68bf15d67b3db921c6ce738eac81ac54622d7ee8ec6f28c07a26",
+        "src/transformation_portal/lux_depth_v6/depth_maps.py": "299de3db5fac0745c7a4faa7c1fbcefeec92e9c893545a878cc97fd24e7bcba5",
+        "tests/lux_depth_v6/test_depth_maps.py": "0537e6a57c5fe0c96a1af72656c3685ce8cf72a7a6532728aebf1f900a65623b",
+        "tests/lux_depth_v6/test_depth_map_pipeline.py": "aff295a1a65e27f3e67c217ee096d528ada807c78b853626eb12a55caf23c7ce",
         "tests/lux_depth_v6/test_depth_reconstruction_quality.py": "47e5de5ad8908129fd4b30ebc3c5ee7d274a7f98e544d4ff4e3b673874f25a15",
         "scripts/analysis/audit_lux_depth_v6_reconstruction.py": "952d5338ba613c224faf600c2bb068cab0daf55005d7659471920f56e9d1d961",
         "tests/test_audit_lux_depth_v6_reconstruction.py": "d4014120ca8a2f1c793e58bf848d48e3f067c3ce17fcf4f785fe402e8796e919",
@@ -15075,7 +15081,9 @@
         "src/transformation_portal/core/execution_plan_v2.py": "1ccaa8f96f999ccc5970841ccf6ea9563ba43e0b6663b07e739f10d4898cfc9d",
         "tests/lux_depth_v6/test_publication_integrity.py": "45328cb3aea5d986ace117c1d585816c6cb609818c16c4c684d21caaa06df0a7",
         "src/transformation_portal/core/depth_evidence.py": "0580fdfb65069c2112fcb8ad52666cedb2ba6a25f39ccdd3b11487d64e34fe9f",
-        "tests/core/test_depth_evidence.py": "c381835aab5940b6b2664c5878c4324a95f56f5c0e205db37ef00f9a1cf66123"
+        "tests/core/test_depth_evidence.py": "c381835aab5940b6b2664c5878c4324a95f56f5c0e205db37ef00f9a1cf66123",
+        "src/transformation_portal/lux_depth_v5/stable_exposure.py": "1f924bc95b0859088fa22ad295de57e8c04dd65affe77eb5a479f9c72e7b2766",
+        "src/transformation_portal/lux_depth_v5/surface_continuity.py": "45f41c48d0ff847921b1691534322b3c46d747b7b930b101b40988957083c53b"
       }
     },
     {
@@ -15134,8 +15142,8 @@
       "successors": [],
       "review_status": "source-reviewed",
       "evidence_tier": "source-contract",
-      "source_commit": "a63ea9848a728e42894a0091ddd7b88aefd68a6e",
-      "content_sha256": "4d54841ace992a49221feac9fbc2136465a8eca4e6989eae7d9a498199ac6c77",
+      "source_commit": "433096d46bda3275b6b0d0ecc4af8ff5b9ca52ee",
+      "content_sha256": "c9dc2175857bb819ab76241d1e3ec6fc55a67abe5b96204e4a70ba21bd727a90",
       "source_references": [
         "src/transformation_portal/core/image_artifact.py",
         "src/transformation_portal/core/depth_evidence.py",
@@ -15186,7 +15194,9 @@
         "tests/lux_depth_v3/test_native_materials_binding.py",
         "tests/lux_depth_v3/test_native_materials_orchestration.py",
         "tests/lux_depth_v3/test_native_materials_plan.py",
-        "tests/test_v2_native_materials.py"
+        "tests/test_v2_native_materials.py",
+        "src/transformation_portal/lux_depth_v5/stable_exposure.py",
+        "src/transformation_portal/lux_depth_v5/surface_continuity.py"
       ],
       "source_sha256": {
         "src/transformation_portal/core/image_artifact.py": "dd1ed99836746f09a8f2603144ae72fb1279faa851ffe385cd2c91cc64889fc5",
@@ -15194,7 +15204,7 @@
         "src/transformation_portal/lux_depth_v4/photography.py": "d410d62a395fc6915ea6fe525fdfdb5de6719d30208a71f52bd44e1e3cabb203",
         "src/transformation_portal/lux_depth_v4/raw.py": "c1330c6ce82eb8921dd912a53ff85b02bdb26a4ab44eeee42727e2aa2795252a",
         "src/transformation_portal/lux_depth_v4/pipeline.py": "6dc9614951dbb7b39586df10e9ec9609d3f6c213a7f58fe286c3ed8af68c419b",
-        "src/transformation_portal/lux_depth_v5/photography.py": "8ed4a7a64da6c7e2a54896d1966599f6bee9b8610c0b1e7426ac217fe8dc8fca",
+        "src/transformation_portal/lux_depth_v5/photography.py": "7b7a6e0ae84bc465ba1210a1cbf775503ee05af7658f1e3c308c403657f29187",
         "src/transformation_portal/lux_depth_v5/pipeline.py": "b561679a70aaeb60aa6cec754d50e5dca6d78a1b3d9299e67b274fb646d5348c",
         "src/transformation_portal/lux_depth_v5/evidence.py": "7b03134f16b0fc611ec7a550ef1c5c9e3cde035d3618007f32c910d49afa64b3",
         "src/transformation_portal/materials_v4/contracts.py": "ca467a92b7946a28266b07452b51d31abf164a16bf92f9de19d388997a9e88af",
@@ -15238,7 +15248,9 @@
         "tests/lux_depth_v3/test_native_materials_binding.py": "e084033054468f5fe8c84722b7960cc7fef56dd47a74c1b7bd34b0d938f4cb27",
         "tests/lux_depth_v3/test_native_materials_orchestration.py": "626515d597bb0417a0f48fb79b6821311b2b3ad977d82bd7aece9bf27e0ce282",
         "tests/lux_depth_v3/test_native_materials_plan.py": "afaf9a65591550bb063bc524427b44bfb3c83cf2c983f7767949883eb64237eb",
-        "tests/test_v2_native_materials.py": "8a12cb36178d68231b8e69d7b0851734143bf7628cce78def20f5764fc4dda0e"
+        "tests/test_v2_native_materials.py": "8a12cb36178d68231b8e69d7b0851734143bf7628cce78def20f5764fc4dda0e",
+        "src/transformation_portal/lux_depth_v5/stable_exposure.py": "1f924bc95b0859088fa22ad295de57e8c04dd65affe77eb5a479f9c72e7b2766",
+        "src/transformation_portal/lux_depth_v5/surface_continuity.py": "45f41c48d0ff847921b1691534322b3c46d747b7b930b101b40988957083c53b"
       },
       "validation_commands": [
         ".venv/bin/python -m pytest tests/core/test_proxy_coordinates.py tests/lux_depth_v3/test_geometry_legacy_boundary.py tests/lux_depth_v5/test_geometry_roundtrip.py tests/materials_v4/test_geometry_alignment.py tests/test_v2_color_contract.py tests/test_photographic_native_master.py -q",

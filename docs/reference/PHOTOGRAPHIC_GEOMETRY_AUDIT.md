@@ -124,7 +124,11 @@ model-to-proxy resize is not permission to bypass the stricter typed depth
 contract.
 
 The [opt-in V8 detail recipe](LUX_DEPTH_V6.md#experimental-v8-continuity-and-exposure)
-checks the two sides of shared native centers before accepting an RGB edge.
+checks the proposed depth on both sides of a shared native center.
+Test a continuous rail against two different background tones as well
+as a real gap. Inspect both orientations at fractional scale and at tile
+seams. Compare a short panel ramp before and after a one-pixel shift
+and measure gain across gently curved surfaces at both resolutions.
 A narrowly defined isolated extreme may be replaced on the interpolation
 copy only. Compare raw samples, relative and calibrated profiles, validity
 and photographic gain separately. Inspect the full rail across tile seams

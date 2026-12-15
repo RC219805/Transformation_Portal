@@ -459,30 +459,39 @@ Remove `--plan` to execute into a new directory. V3 remains the production
 baseline. The default 518 inference, V4 depth maps and managed choices are
 unchanged. All detail experiments remain on hold for photographic qualification.
 
-V8 checks each row and column between native centers. It checks the adjacent
-master sample across a shared center, including at tile seams. Conflicting
-directions or an unsupported loss of the surface trigger local validity-weighted
-interpolation for both relative and calibrated depth. This can soften individual
-edge pixels. It cannot recover a rail missing from the native samples.
+V8 checks the proposed depth assignments on both sides of each shared
+native center. Tiles include one neighboring master pixel on each side.
+Only the tile interior contributes to the output and pixel counts. A
+conflicting direction or loss of a supported center triggers local
+validity-weighted interpolation in both relative and calibrated depth.
+This can soften individual edge pixels. It cannot recover a rail missing
+from the native samples.
 
-A separate geometric check treats a lone extreme as a possible impulse only
-with a complete identical eight-neighbor ring, uniform proxy color and two
-distinct valid 2×2 plateaus. A value on the minimum plateau must reach at least
-twice the higher level, or a value on the maximum plateau must fall to half
-the lower level or below. The interpolation copy then uses the surrounding
-level and its corresponding calibrated value. The retained evidence stays
-unchanged. A real, color-indistinguishable singleton meeting those conditions
-could also be suppressed. Inspect the native map alongside both derivatives.
+The impulse check requires a complete valid ring and two distinct flat
+3×3 plateaus. Seven of eight neighbors must agree exactly on depth and
+match the center proxy color. The eighth may differ by one float32 step
+in depth and one code per proxy channel. On the low plateau a singleton
+must reach twice the high level, or on the high plateau fall to half the
+low level. The interpolation copy uses a matching neighbor's depth and
+calibration. Retained evidence stays unchanged. A connected object or
+visible center contrast protects the sample. An indistinguishable real
+singleton can still be suppressed. Inspect the native map alongside
+both derivatives.
 
-The exposure calculation starts from the original valid support. It estimates
-tail levels from contiguous paths with a margin for local scatter. A stable
-step needs in-frame flanks on both sides. Comparing variation across the
-flanks helps distinguish a sharp noise perimeter from a surface boundary.
-For gradients, four spatial folds compare predicted depths with the training
-mean. Ordered change or evidence of shorter-scale residual variation must
-also support the fit. Irregular masks, curved surfaces and partly visible
-noisy slopes can cause abstention. Broad coherent errors can still look real.
-The response weight is an editing decision, never a geometric accuracy score.
+Exposure starts from the original valid support. It estimates tail
+levels from contiguous paths with a margin for local scatter. A step
+can span one or two consecutive differences in the same direction.
+Both outer flanks need full in-frame support. A missing flank cannot
+be supplied by padding.
+
+V8 compares affine and quadratic predictions on withheld spatial
+blocks. Ordered change, local linearity and residual variation help
+grade confidence near a decision boundary. A separate response for
+well-separated stable regions requires complete local windows and
+supporting transitions. That contribution is capped at half strength.
+The response weight controls the photographic edit only. Smooth
+correlated error can still look like geometry, and complex slopes can
+receive no edit. Check both genuine slopes and noise-only controls.
 
 V8 averages the empirical quantile function between 70% and 80%, including
 fractional endpoint weights. A change of the common exposure reference can
@@ -493,7 +502,14 @@ in matched 1:1 crops before drawing photographic conclusions.
 The V2 grade plan binds `tp.lux.depth_maps.v5`, the continuity and exposure
 modules and their frozen policies. The photographic reconstruction receipt is
 `tp.lux.depth_reconstruction.v6`. Active offsets are included in the alignment
-hash. Only V8 adds the two new modules. Old plans remain readable with the
+hash. Direct export checks the alignment method, refinement and policy
+even if a caller recomputes an alignment digest. Verify the complete
+generation before trusting external evidence.
+
+Only V8 binds the continuity and stable exposure modules. The original
+V8 policy from `b0221b12` is readable by its exact canonical digest.
+Use its original environment to replay it. Current preparation records
+the revised policy and source identities. Old plans remain readable with the
 specific module inventories their writers emitted, including pre-color
 bilinear, guided V3 and V4. Parsing preserves canonical bytes and never
 authorizes work. Execution and replay compare the entire processing identity.
