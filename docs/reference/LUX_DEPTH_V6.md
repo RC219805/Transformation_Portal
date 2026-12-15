@@ -489,6 +489,14 @@ variation and imbalance. The smallest increment bounds the allowance for
 a partial ramp. Each difference contributes at most once, even when
 several windows cover it. Padding cannot supply a missing flank.
 
+V8 measures the share of squared depth differences supported by short
+steps (one or two differences) and by all runs (up to five). The first
+score rises from zero to full confidence over 50–75% support. The wider
+search can include unrelated texture, so its score rises over 75–100%
+support. The larger score applies. A coherent cross-frame jump still
+qualifies independently. Inspect both energy shares and the resulting
+weight when comparing exposure on textured façades.
+
 V8 compares affine and quadratic predictions on withheld spatial
 blocks. Ordered change, local linearity and residual variation help
 grade confidence near a decision boundary. A separate response for
@@ -520,9 +528,10 @@ even if a caller recomputes an alignment digest. Verify the complete
 generation before trusting external evidence.
 
 Only V8 binds the continuity and stable exposure modules. The previous
-V8 policies from `b0221b12` and `cddb23b9` are readable by their exact
-canonical digests. Replay each in its original environment. Current preparation records
-the revised policy and source identities. Old plans remain readable with the
+V8 policies from `b0221b12`, `cddb23b9` and `a82691de` are readable by
+their exact canonical digests. Replay each in its original environment.
+Current preparation records the revised policy and source identities.
+Old plans remain readable with the
 specific module inventories their writers emitted, including pre-color
 bilinear, guided V3 and V4. Parsing preserves canonical bytes and never
 authorizes work. Execution and replay compare the entire processing identity.

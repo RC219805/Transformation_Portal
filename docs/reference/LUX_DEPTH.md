@@ -156,8 +156,9 @@ with `guided_bilinear_v4` for the default, `guided_bilinear_v7` for
 the original regional exposure guide and `guided_bilinear_v8` for the
 experimental continuity and exposure safeguards. V8 checks shared native
 edges, including turns in thin diagonal features. Short monotone ramps
-need complete flanks. Stable regions use averages around both quartiles
-and a gradual membership test. The exposure reference still averages
+need complete flanks. Longer ramps need stronger evidence before they
+can drive exposure across an image. Stable regions use averages around
+both quartiles and a gradual membership test. The exposure reference still averages
 ranks 70% through 80%. Inspect absolute brightness and local contrast
 separately.
 A smooth or partly visible surface can receive no depth adjustment.

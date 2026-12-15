@@ -134,7 +134,10 @@ Compare a short panel ramp before and after a one-pixel shift. Perturb
 one wall sample by one float32 step and vary disk occupancy around 25%.
 Measure signed contrast, center gain and the 99th percentile of absolute
 gain differences over common valid pixels at both resolutions. Report
-boundary, textured-band and interior differences separately.
+boundary, textured-band and interior differences separately. Vary the
+share of transition energy on a ramp independently of the surrounding
+texture. Compare the short-step and full-run energy fractions against
+exposure weight. An unchanged depth map can still carry a large gain shift.
 A narrowly defined isolated extreme may be replaced on the interpolation
 copy only. Compare raw samples, relative and calibrated profiles, validity
 and photographic gain separately. Inspect the full rail across tile seams
