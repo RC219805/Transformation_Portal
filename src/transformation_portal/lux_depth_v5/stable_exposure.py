@@ -66,7 +66,7 @@ _QUARTILE_BANDS = ((20, 30), (70, 80))
 def stable_policy() -> dict[str, Any]:
     """Freeze the V8 support, scale, prediction and exposure reference rules."""
     return {
-        "method": "connected_native_stable_exposure_v8",
+        "method": "connected_native_stable_exposure_v9",
         "support": "strict_majority_four_connected_2x2",
         "minimum_samples": regional._MIN_SAMPLES,
         "minimum_coherence": regional._MIN_COHERENCE,
@@ -94,20 +94,20 @@ def stable_policy() -> dict[str, Any]:
         "maximum_flank_fraction": regional._MAX_FLANK_FRACTION,
         "quiet_flank_fraction": list(_QUIET_FLANKS),
         "quiet_jump_fraction": list(_QUIET_JUMP),
-        "coherence_balance": "energy_weighted_flank_balance",
+        "coherence_balance": "energy_weighted_quiet_or_balanced_flanks",
         "flank_epsilon": _FLANK_EPSILON,
         "uniform_jump_fraction": _UNIFORM_JUMP_FRACTION,
         "minimum_edge_sd": regional._MIN_EDGE_SD,
         "window_radius_divisor": regional._WINDOW_DIVISOR,
         "minimum_noise_ratio": regional._MIN_NOISE_RATIO,
         "normalization": "eight_connected_monotone_path_soft_tails_v1",
-        "plateau_support": "two_locally_quiet_interiors_signed_flank_total_variation_v2",
+        "plateau_support": "quiet_endpoints_and_distinct_local_interiors",
         "plateau_bands": [list(band) for band in _PLATEAU_BANDS],
         "plateau_span": list(_PLATEAU_SPAN),
         "plateau_boundary_density": list(_BOUNDARY_DENSITY),
         "plateau_level_tolerance": list(_PLATEAU_TOLERANCE),
         "plateau_local_membership": list(_PLATEAU_MEMBERSHIP),
-        "sparse_step_support": "complete_5x5_three_connected_samples",
+        "sparse_step_support": "complete_5x5_three_eight_connected_samples_v2",
         "sparse_step_gap": list(_IMPULSE_GAP),
         "plateau_minimum_coverage": list(_PLATEAU_COVERAGE),
         "plateau_excess_fraction": list(_PLATEAU_EXCESS),
@@ -280,6 +280,21 @@ def _parallel_agreement(
     return agreement
 
 
+def _flank_agreement(
+    jump: np.ndarray, before: np.ndarray, after: np.ndarray, allowance: np.ndarray | float = 0.0
+) -> np.ndarray:
+    """Treat small variation on either side of a strong jump as quiet.
+
+    A ratio alone can lose all balance when one flat shoulder changes by
+    a single float32 increment. Use the same relative test for individual
+    transitions and coherent lines, before aggregating their energy.
+    """
+    balance = (np.minimum(before, after) + allowance + _FLANK_EPSILON) / (np.maximum(before, after) + _FLANK_EPSILON)
+    relative = (before + after) / np.maximum(jump, _FLANK_EPSILON)
+    quiet = _taper(jump, _QUIET_JUMP) * (1 - _taper(relative, _QUIET_FLANKS))
+    return np.maximum(quiet, _taper(balance, _FLANK_BALANCE))
+
+
 def _run_weights(
     delta: np.ndarray,
     magnitude: np.ndarray,
@@ -320,11 +335,7 @@ def _run_weights(
         # Scale the allowance by its smallest increment so a single large
         # jump beside a noisy wall cannot waive the balance requirement.
         allowance = _RAMP_ALLOWANCE * smallest if end else 0.0
-        balance = (np.minimum(before, after) + allowance + _FLANK_EPSILON) / (np.maximum(before, after) + _FLANK_EPSILON)
-        # An almost flat shoulder opposite a perfectly flat one is a quiet
-        # step. Assess variation relative to the jump before comparing sides.
-        quiet = _taper(jump, _QUIET_JUMP) * (1 - _taper((before + after) / jump, _QUIET_FLANKS))
-        score = strength * np.maximum(quiet, _taper(balance, _FLANK_BALANCE))
+        score = strength * _flank_agreement(jump, before, after, allowance)
         missing = (strength > 0) & ~(full[rows, cols] & full[rows + end, cols])
         # Where a ramp resolves a full interior increment, divide total
         # variation by the smallest interior slope to include weak tails.
@@ -374,8 +385,8 @@ def _coherent_edge(delta: np.ndarray, full: np.ndarray, left: np.ndarray, right:
 
     # Flat areas elsewhere on this line must not count as balanced
     # evidence for a one-sided jump at the edge of a texture patch.
-    balance = (np.minimum(left, right) + _FLANK_EPSILON) / (np.maximum(left, right) + _FLANK_EPSILON)
-    balanced_energy = (square * _taper(balance, _FLANK_BALANCE)).sum(where=full, axis=1)[enough]
+    agreement = _flank_agreement(np.abs(delta), left, right)
+    balanced_energy = (square * agreement).sum(where=full, axis=1)[enough]
     balanced = np.divide(balanced_energy, energy, out=np.zeros_like(energy), where=energy > 0)
     fraction = np.divide(np.square(jumps), counts * energy, out=np.zeros_like(energy), where=energy > 0)
 
@@ -596,11 +607,12 @@ def _quantile_average(samples: np.ndarray, interval: tuple[int, int]) -> float:
 
 
 def _plateau_response(field: np.ndarray, support: np.ndarray, short_boundary_density: float) -> tuple[float, float]:
-    """Measure a boundary by length and the two quiet interiors by area.
+    """Measure a boundary by length and locally stable surfaces by area.
 
     A remote patch contributes a grid-dependent number of squared differences.
     Compare short, supported changes against image dimensions instead. Only
-    use that estimate when two separated levels explain most of the image.
+    use that estimate when the extremes are supported and most windows
+    are quiet, including those at intermediate depths.
     """
     if short_boundary_density <= _BOUNDARY_DENSITY[0]:
         return 0.0, 1.0
@@ -623,23 +635,23 @@ def _plateau_response(field: np.ndarray, support: np.ndarray, short_boundary_den
     excess = np.maximum(np.maximum(near - field, field - far), 0.0)
     confidence *= 1 - _confidence(float(excess.sum(where=support) / (count * span)), _PLATEAU_EXCESS)
 
-    def coverage(level: float) -> tuple[float, float]:
+    def endpoint_area(level: float) -> float:
         error = np.maximum(high - level, level - low) / span
         # A sloping wall can span many times its local variation. Measure
-        # quietness over a complete local window and require membership
-        # near this level so an intermediate surface cannot count twice.
+        # quietness over a complete local window near this endpoint.
         membership = 1 - _taper(error, _PLATEAU_MEMBERSHIP)
-        quiet = float((membership * local_stability).sum() / count)
+        quiet = float((membership * local_stability).sum(where=support) / count)
         # A partial endpoint contributes fractional area as the edge moves.
         # At least half of each plane must still be quiet interior.
-        area = float((1 - _taper(error, (0.0, 1.0))).sum() / count)
-        return quiet, min(2 * quiet, area)
+        area = float((1 - _taper(error, (0.0, 1.0))).sum(where=support) / count)
+        return min(2 * quiet, area)
 
     local_stability = 1 - _taper((high - low) / span, _PLATEAU_TOLERANCE)
-    first, near_area = coverage(near)
-    second, far_area = coverage(far)
-    confidence *= _confidence(min(near_area, far_area), _PLATEAU_COVERAGE)
-    confidence *= _confidence(first + second, _PLATEAU_TOTAL)
+    confidence *= _confidence(min(endpoint_area(near), endpoint_area(far)), _PLATEAU_COVERAGE)
+    # Count each quiet window once. A recessed surface contributes to
+    # total support without having to resemble either extreme.
+    coverage = float(local_stability.sum(where=support) / count)
+    confidence *= _confidence(coverage, _PLATEAU_TOTAL)
     return confidence, span
 
 
@@ -706,15 +718,23 @@ def _sparse_step_field(field: np.ndarray, support: np.ndarray) -> np.ndarray:
     x += 2
     complete = ndimage.minimum_filter(support, size=5, mode="constant", cval=0)[y, x]
     y, x = y[complete], x[complete]
-    near = np.stack([field[y + i, x + j] for i in range(-1, 2) for j in range(-1, 2) if i or j])
+    if not y.size:
+        return field
+    inner = {(i, j): field[y + i, x + j] for i in range(-1, 2) for j in range(-1, 2) if i or j}
+    near = np.stack(tuple(inner.values()))
     near.sort(axis=0)
     low, high = near[1], near[-2]
+    # An endpoint needs two consecutive eight-connected samples. The less
+    # extreme one limits each path, so a distant return cannot span a gap.
     for i in range(-2, 3):
         for j in range(-2, 3):
-            if max(abs(i), abs(j)) == 2:
-                outer = field[y + i, x + j]
-                np.minimum(low, outer, out=low)
-                np.maximum(high, outer, out=high)
+            if max(abs(i), abs(j)) != 2:
+                continue
+            outer = field[y + i, x + j]
+            for (dy, dx), bridge in inner.items():
+                if max(abs(i - dy), abs(j - dx)) == 1:
+                    np.minimum(low, np.maximum(bridge, outer), out=low)
+                    np.maximum(high, np.minimum(bridge, outer), out=high)
     values = field[y, x]
     gap = values - np.clip(values, low, high)
     result = field.copy()

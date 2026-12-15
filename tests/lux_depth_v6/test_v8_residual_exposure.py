@@ -76,13 +76,18 @@ def test_disk_tilt_cannot_switch_exposure_on_one_increment(size, low, high, inde
         assert gain[size // 2, size // 2] > 0
 
 
-@pytest.mark.parametrize("size,transpose", [(168, False), (518, False), (518, True), (1008, False)])
-def test_half_height_panel_keeps_gain_after_remote_wall_increment(size, transpose):
+def _half_height_panel(size):
     y, x = np.ogrid[:size, :size]
     start, right = size // 4, 3 * size // 8
     panel = (x < right) & (y >= start) & (y < start + size // 2)
     texture = (np.cos(np.pi * x / 3) * np.cos(np.pi * y / 3) - 1) / 8
     raw = np.where(panel, 9, 10 + np.where(x >= round(2 * size / 3), texture, 0)).astype(np.float32)
+    return raw, panel, start, right
+
+
+@pytest.mark.parametrize("size,transpose", [(168, False), (518, False), (518, True), (1008, False)])
+def test_half_height_panel_keeps_gain_after_remote_wall_increment(size, transpose):
+    raw, panel, _, right = _half_height_panel(size)
     point = (size // 8, right)
     if transpose:
         raw, panel, point = raw.T, panel.T, point[::-1]
@@ -93,8 +98,29 @@ def test_half_height_panel_keeps_gain_after_remote_wall_increment(size, transpos
             assert gain[panel].min() >= _MIN_GAIN
 
 
-@pytest.mark.parametrize("tilt", [0.06, -0.06])
-def test_remote_texture_on_sloping_wall_preserves_cross_grid_panel_gain(tilt):
+@pytest.mark.parametrize("size,count", [(168, 43), (518, 134), (1008, 261)])
+def test_adjacent_panel_increment_preserves_coherent_edge(size, count):
+    raw, panel, start, right = _half_height_panel(size)
+    value = np.nextafter(np.float32(9), np.float32(10))
+    raw[start : start + count, right - 2] = value
+    for gain in _one_increment(raw, (start + count, right - 2), value):
+        if size >= 518:
+            assert np.median(gain[panel]) >= _MIN_GAIN
+
+
+@pytest.mark.parametrize("size", [518, 1008])
+def test_shallow_panel_keeps_clean_contrast(size):
+    raw, panel, _, _ = _half_height_panel(size)
+    gain, _ = _render(raw)
+    reference = np.median(gain[panel])
+    slope = 2e-5 * ((np.arange(size) + 0.5) / size - 0.25)
+    tilted, _ = _render(np.where(panel, 9 + slope, raw).astype(np.float32))
+    assert reference >= _MIN_GAIN
+    assert np.median(tilted[panel]) >= 0.95 * reference
+
+
+@pytest.mark.parametrize("tilt,side", [(0.06, 0), (-0.06, 0), (0.06, 480), (-0.06, 480), (0.0, 560)])
+def test_remote_texture_on_sloping_wall_preserves_cross_grid_panel_gain(tilt, side):
     h, w = 1008, 2016
     master = ImageMaster(np.full((h, w, 3), 0.5, np.float32), "a" * 64, 32)
     center = (h // 2, w // 2)
@@ -105,7 +131,11 @@ def test_remote_texture_on_sloping_wall_preserves_cross_grid_panel_gain(tilt):
         inset = np.minimum(np.minimum(x - 607, 1409 - x), np.minimum(y - 303, 705 - y))
         wall = 10 + tilt * (u - 0.5)
         texture = 2 * sigma * np.sin(2 * np.pi * x / 16) * np.sin(2 * np.pi * y / 16)
-        return wall - (wall - 9) * np.clip(0.5 + inset / 4, 0, 1) + (y < 64) * texture
+        scene = wall - (wall - 9) * np.clip(0.5 + inset / 4, 0, 1)
+        if side:
+            recess = np.minimum(x - (w - side), y - 96)
+            scene -= (scene - 9.5) * np.clip(0.5 + recess / 4, 0, 1)
+        return scene + (y < 64) * texture
 
     def compare_grids(sigma):
         def sample(u, v):
@@ -121,12 +151,27 @@ def test_remote_texture_on_sloping_wall_preserves_cross_grid_panel_gain(tilt):
 
     clean = compare_grids(0.0)
     assert np.all(clean > 0)
+    if side:
+        assert np.all(clean >= _MIN_GAIN)
     assert np.all(compare_grids(0.1) >= 0.95 * clean)
 
 
-@pytest.fixture(scope="module", params=[168, 518, 1008])
-def disk_scene(request):
-    size = request.param
+def test_intermediate_windows_require_valid_quiet_support_and_both_endpoints():
+    field = np.repeat([0.0, 0.5, 1.0], [42, 84, 42])[None, :].repeat(168, axis=0)
+    support = np.ones_like(field, bool)
+    assert stable_exposure._plateau_response(field, support, 0.25)[0] == 1
+    # A narrow invalid stripe in every middle window disqualifies that
+    # surface even though the remaining samples all agree.
+    support[:, 42:126:3] = False
+    assert stable_exposure._plateau_response(field, support, 0.25)[0] == 0
+    support.fill(True)
+    field[:, 42:126:2] += 0.15
+    assert stable_exposure._plateau_response(field, support, 0.25)[0] == 0
+    field[:, 6:126] = 0.5
+    assert stable_exposure._plateau_response(field, support, 0.25)[0] == 0
+
+
+def _disk_samples(size, *, spacing, sample_count):
     y, x = np.ogrid[:size, :size]
     radius = np.hypot(y - (size - 1) / 2, x - (size - 1) / 2)
     disk = radius < 0.3 * size
@@ -134,22 +179,30 @@ def disk_scene(request):
     reference, depth = _render(raw)
     contrast = np.median(reference[disk]) - np.median(reference[~disk])
     assert contrast >= _MIN_GAIN
-    # Match the seeded order and area density. Centers are at least four samples apart.
+    # Preserve the seeded order and requested minimum distance between sites.
     rng = np.random.default_rng(42)
     candidates = rng.permutation(np.argwhere((radius > 0.07 * size) & (radius < 0.27 * size)))
     blocked = np.zeros_like(disk)
     spots = np.zeros_like(disk)
-    dy, dx = np.ogrid[-3:4, -3:4]
+    edge = spacing - 1
+    dy, dx = np.ogrid[-edge:spacing, -edge:spacing]
+    exclude = dx**2 + dy**2 < spacing**2
     count = 0
     for i, j in candidates:
         if not blocked[i, j]:
             spots[i, j] = True
-            blocked[i - 3 : i + 4, j - 3 : j + 4] |= dx**2 + dy**2 < 16
+            blocked[i - edge : i + spacing, j - edge : j + spacing] |= exclude
             count += 1
-            if count == size**2 // 504:
+            if count == sample_count:
                 break
-    assert count == size**2 // 504
-    return raw, disk, reference, depth, contrast, spots, rng.normal(size=disk.shape)
+    assert count == sample_count
+    return raw, disk, reference, depth, contrast, spots, rng
+
+
+@pytest.fixture(scope="module", params=[168, 518, 1008])
+def disk_scene(request):
+    *scene, rng = _disk_samples(request.param, spacing=4, sample_count=request.param**2 // 504)
+    return (*scene, rng.normal(size=scene[0].shape))
 
 
 @pytest.mark.parametrize("surface", ["slope", "noise"])
