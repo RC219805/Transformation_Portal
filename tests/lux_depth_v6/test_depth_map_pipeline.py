@@ -267,7 +267,8 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
             altered = {**recipe, key: {**recipe[key], "extra": True}}
             with pytest.raises(ValueError, match="recipe"):
                 GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
-        assert guard["method"] == "connected_native_stable_exposure_v5"
+        assert guard["method"] == "connected_native_stable_exposure_v6"
+        assert guard["second_lag_step_fade"] == [0.5, 1.0]
         assert guard["regional_range_interval"] == [0.08, 0.12]
         assert "regional_maximum_range" not in guard
         assert guard["regional_support"] == "complete_window_smooth_range_quartile_bands"
@@ -304,6 +305,7 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
         ("cddb23b9_v8_policy.json", "4f63ddd260632042a1d5e88627a719fdec3a94b5e061257a702651f00dc04ad4"),
         ("a82691de_v8_policy.json", "6e3ae7ff43b80e713916e8b39ccd63a75f450a2e0578074e2f54cb684f29c7b6"),
         ("ee5a3b89_v8_policy.json", "263713925e642c28bfc37ee6de205eed82aab794d14e00a8969191d59bfbfab2"),
+        ("1cf4b8e4_v8_policy.json", "a8c09bf7ae4d23ad9d4e166ba0f84f37f410a715a3afa92f9bffd9726131649f"),
     ],
 )
 def test_archived_v8_policy_is_read_only_even_with_current_processing_hashes(parent, tmp_path, filename, policy_digest):

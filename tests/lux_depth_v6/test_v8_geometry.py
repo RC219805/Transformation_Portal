@@ -209,6 +209,41 @@ def test_opposite_guide_displacements_keep_an_edge_connected_rail(target, transp
         assert count == 1 and path[32, 1] == path[80, 1] != 0
 
 
+@pytest.mark.parametrize("target", [518, 1008])
+def test_shifted_oblique_rail_bounds_detached_pixels_after_retiling(target, monkeypatch):
+    # The RGB guide moves four pixels left and then right. The native
+    # rail stays fixed at 448 <= x - y < 456 in master pixel coordinates.
+    y, x = np.ogrid[:112, : target * 4]
+    u = x - y - 448
+    truth = (u >= 0) & (u < 8)
+    shift = np.zeros((112, 1), dtype=np.int32)
+    shift[54:58] = -4
+    shift[58:62] = 4
+    rgb = np.full((112, target * 4, 3), 0.1, np.float32)
+    rgb[(u >= shift) & (u < shift + 8)] = 0.8
+    ny, nx = np.ogrid[:28, :target]
+    native = ((nx - ny) >= 112) & ((nx - ny) < 114)
+    assert label(native)[1] == 1
+    raw = np.where(native, 5, np.where(nx >= 3 * target // 4, 20, 10)).astype(np.float32)
+    scene = _scene(rgb, target, raw)
+    before = scene[1].content_hash()
+    expected = _map(scene)
+    monkeypatch.setattr(photography, "_MAX_CHUNK_PIXELS", 60**2)
+    tiled = _map(scene)
+    assert scene[1].content_hash() == before
+    assert expected.valid_mask.all() and tiled.valid_mask.all()
+    for name, cutoff, limit in (("metric_map_m", 7.5, 1), ("relative_depth", 0.125, 0)):
+        values = getattr(expected, name)
+        assert values.tobytes() == getattr(tiled, name).tobytes()
+        foreground = values < cutoff
+        path, _ = label(foreground & truth)
+        assert path[0, 452] == path[-1, 452 + 111] != 0
+        # The inherited metric island at (58, 513) may disappear. Bound
+        # all detached pixels independently of the four-connected path.
+        components, _ = label(foreground)
+        assert np.count_nonzero(foreground & (components != components[0, 452])) <= limit
+
+
 def test_shared_anchor_across_tile_seam_matches_whole_interval(monkeypatch):
     scene, _ = _rails(paint=(78, 82))
     expected = _map(scene)

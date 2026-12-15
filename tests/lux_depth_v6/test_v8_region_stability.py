@@ -1,5 +1,7 @@
 """Regression controls for mixed smooth and textured surfaces in retained V8 depth."""
 
+import math
+
 import numpy as np
 import pytest
 
@@ -7,7 +9,7 @@ from tests.lux_depth_v6.test_noise_aware_exposure import _scene
 from tests.lux_depth_v6.test_v8_exposure import _gain, _paired_scene
 from transformation_portal.core.image_artifact import ImageMaster
 from transformation_portal.lux_depth_v5.regional_exposure import _regional_guide
-from transformation_portal.lux_depth_v5.stable_exposure import _region_weight
+from transformation_portal.lux_depth_v5.stable_exposure import _region_weight, _second_lag_weight
 
 pytestmark = pytest.mark.regression
 
@@ -25,6 +27,49 @@ def test_wider_noise_stencil_blends_only_with_complete_support():
     support[24, 28] = False
     masked, _ = _regional_guide(field.copy(), support, second_lag_weight=1.0)
     assert masked[center] == field[center]
+
+
+@pytest.mark.parametrize("regional", [0.0, 0.25, 0.5])
+def test_wider_stencil_fades_as_direct_support_exceeds_the_regional_cap(regional):
+    full = regional / 0.5
+    assert _second_lag_weight(0.0, regional) == _second_lag_weight(0.5, regional) == full
+    assert _second_lag_weight(0.75, regional) == 0.5 * full
+    assert _second_lag_weight(np.nextafter(1.0, 0.0), regional) <= math.ulp(1.0)
+    assert _second_lag_weight(1.0, regional) == 0.0
+
+
+@pytest.mark.parametrize(
+    "size,rows,low,high,index",
+    [
+        (168, 24, 3.212772309780121, 3.212772488594055, 1650),
+        (518, 72, 1.8624681298825994, 1.8624721298825995, 24390),
+        # Repeat at the saturation boundary after bounding narrow jumps.
+        (168, 24, 2.9092902456826137, 2.9092903557929075, 678),
+        (518, 72, 1.8106822530592406, 1.8106823168911346, 14731),
+    ],
+)
+def test_one_float32_step_cannot_switch_periodic_wall_smoothing(size, rows, low, high, index):
+    # Interleave two quantizations of the same six-sample texture. The
+    # frozen split straddled the point where step confidence rounded to 1.
+    y, x = np.ogrid[:size, :size]
+    center = (size - 1) / 2
+    disk = (x - center) ** 2 + (y - center) ** 2 < (0.3 * size) ** 2
+    depth = np.where(disk, 10.0, 20.0)
+    texture = np.where(y < rows, np.cos(x * np.pi / 3) * np.cos(y * np.pi / 3), 0.0)
+    raw = (depth + low * texture).astype(np.float32)
+    other = (depth + high * texture).astype(np.float32)
+    changed = np.flatnonzero(raw != other)
+    raw.flat[changed[:index]] = other.flat[changed[:index]]
+    point = changed[index]
+    before, _, first = _gain(_scene(raw))
+    assert np.nextafter(raw.flat[point], other.flat[point]) == other.flat[point]
+    raw.flat[point] = other.flat[point]
+    after, _, second = _gain(_scene(raw))
+    assert first.valid_mask.all() and second.valid_mask.all()
+    assert np.count_nonzero(first.relative_depth != second.relative_depth) == 1
+    for gain in (before, after):
+        assert np.median(gain[disk]) > np.median(gain[~disk])
+    assert np.max(np.abs(before - after)) <= 0.01
 
 
 @pytest.mark.parametrize("size,reference_stops", [(518, 0.09619408), (1008, 0.09964829)])

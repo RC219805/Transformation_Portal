@@ -51,7 +51,7 @@ _QUARTILE_BANDS = ((20, 30), (70, 80))
 def stable_policy() -> dict[str, Any]:
     """Freeze the V8 support, scale, prediction and exposure reference rules."""
     return {
-        "method": "connected_native_stable_exposure_v5",
+        "method": "connected_native_stable_exposure_v6",
         "support": "strict_majority_four_connected_2x2",
         "minimum_samples": regional._MIN_SAMPLES,
         "minimum_coherence": regional._MIN_COHERENCE,
@@ -67,7 +67,8 @@ def stable_policy() -> dict[str, Any]:
         "short_step_differences": _SHORT_STEP_DIFFERENCES,
         "short_span_native_intervals": list(_SHORT_SPAN),
         "phase_flank_to_smallest_increment": list(_PHASE_UNCERTAINTY),
-        "phase_energy": "supported_fractional_endpoints_minimum_interior_slope_v1",
+        "phase_energy": "bounded_fractional_endpoints_minimum_interior_slope_v2",
+        "phase_short_support": "same_direction_parallel_run_one_radius_mean_endpoint_variation",
         "extended_ramp_energy": list(_RAMP_ENERGY),
         "step_confidence": "maximum_short_or_extended",
         "maximum_flank_fraction": regional._MAX_FLANK_FRACTION,
@@ -98,7 +99,8 @@ def stable_policy() -> dict[str, Any]:
         "regional_support": "complete_window_smooth_range_quartile_bands",
         "regional_percentile_intervals": [list(band) for band in _QUARTILE_BANDS],
         "regional_membership": "smoothstep_native_noise_jitter_or_stable_range",
-        "regional_texture": "second_difference_lag_two_blended_by_regional_confidence",
+        "regional_texture": "second_difference_lag_two_regional_confidence_with_step_fade",
+        "second_lag_step_fade": [_REGION_CAP, 1.0],
         "regional_separation_full_spans": list(_REGION_SEPARATION),
         "regional_coverage": list(_REGION_COVERAGE),
         "regional_step_energy": list(_REGION_STEP_ENERGY),
@@ -166,7 +168,13 @@ def _taper(values: np.ndarray, interval: tuple[float, float]) -> np.ndarray:
 
 
 def _run_weights(
-    delta: np.ndarray, magnitude: np.ndarray, full: np.ndarray, left: np.ndarray, right: np.ndarray
+    delta: np.ndarray,
+    magnitude: np.ndarray,
+    full: np.ndarray,
+    left: np.ndarray,
+    right: np.ndarray,
+    variation: np.ndarray,
+    radius: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Score complete monotone windows and keep one contribution per pair."""
     weights = np.zeros_like(delta)
@@ -179,7 +187,7 @@ def _run_weights(
     # Eliminate impossible starts before growing the surviving runs.
     width = _MAX_TRANSITION_DIFFERENCES
     bound = ndimage.uniform_filter1d(magnitude, width, axis=0, origin=-(width // 2), mode="constant")
-    rows, cols = np.nonzero((magnitude > 0) & (left + magnitude + right <= (1 + _FLANK_FRACTION[1]) * width * bound))
+    rows, cols = np.nonzero((magnitude > 0) & (variation <= (1 + _FLANK_FRACTION[1]) * width * bound))
     jump = smallest = magnitude[rows, cols]
     for end in range(width):
         if end:
@@ -202,26 +210,47 @@ def _run_weights(
         balance = (np.minimum(before, after) + allowance + _FLANK_EPSILON) / (np.maximum(before, after) + _FLANK_EPSILON)
         score = strength * _taper(balance, _FLANK_BALANCE)
         missing = (strength > 0) & ~(full[rows, cols] & full[rows + end, cols])
-        # A linear ramp sampled across fractional endpoints has one or more
-        # full interior increments. Divide total variation by their smallest
-        # slope to estimate width in native intervals, including weak tails.
+        # Where a ramp resolves a full interior increment, divide total
+        # variation by the smallest interior slope to include weak tails.
         direct = score
+        phase = score * (1 - _taper((before + after) / smallest, _PHASE_UNCERTAINTY))
         if end == 1:
             direct = score * (1 - _taper((jump + before + after) / (jump - smallest), _SHORT_SPAN))
-        elif end >= 2:
+        if end >= 2:
             slope = np.minimum.reduce([magnitude[rows + k, cols] for k in range(1, end)])
-            phase = score * (1 - _taper((before + after) / smallest, _PHASE_UNCERTAINTY))
             direct = phase * (1 - _taper((jump + before + after) / slope, _SHORT_SPAN))
-            # A partial interval carrying d contributes d * slope rather
-            # than d². Cap recovery at the two-interval step and take the
-            # strongest explanation once, never summing overlapping runs.
             slope = np.minimum(slope, jump / _SHORT_STEP_DIFFERENCES)
-            for k in (0, end):
-                index = (rows + k, cols)
-                d = magnitude[index]
-                correction[index] = np.maximum(correction[index], phase * d * (slope - d))
+        else:
+            # One jump and two partial increments can sample the same rise.
+            # Without an interior slope, use the two-interval bound only
+            # where a parallel scanline corroborates the rise and direction.
+            slope = jump / _SHORT_STEP_DIFFERENCES
+            agreement = np.zeros_like(jump)
+            signed_jump = np.copysign(jump, delta[rows, cols])
+            for step in (-radius, radius):
+                other = np.clip(cols + step, 0, delta.shape[1] - 1)
+                usable = (other == cols + step) & full[rows, other] & full[rows + end, other]
+                # Compare the entire signed run, independent of which
+                # endpoint comes first when a scene is reflected.
+                parallel = delta[rows, other]
+                local = variation[rows, other]
+                if end:
+                    parallel += delta[rows + end, other]
+                    local = (local + variation[rows + end, other]) / 2
+                direction = _taper(parallel / signed_jump, _PHASE_UNCERTAINTY)
+                similarity = 1 - _taper(np.abs(local - jump) / smallest, _PHASE_UNCERTAINTY)
+                agreement = np.maximum(agreement, usable * direction * similarity)
+            phase *= agreement
         for k in range(end + 1):
             index = (rows + k, cols)
+            # Integrate d * slope once per pair. A dominant sample above
+            # half the local variation can only lose excess energy, while
+            # fractional endpoints can recover energy lost to sampling.
+            d = magnitude[index]
+            excess = d - variation[index] / _SHORT_STEP_DIFFERENCES
+            reduction = np.minimum(correction[index], -phase * d * excess)
+            recovery = np.maximum(correction[index], phase * d * (slope - d))
+            correction[index] = np.where(excess > 0, reduction, recovery)
             weights[index] = np.maximum(weights[index], score)
             short[index] = np.maximum(short[index], direct)
             dominant[index] = np.maximum(dominant[index], strength)
@@ -250,7 +279,7 @@ def _transition_support(field: np.ndarray, support: np.ndarray, sd: float) -> tu
         left = left * (2 * radius + 1) - magnitude
         right = variation - magnitude - left
         balanced = np.minimum(left, right) + _FLANK_EPSILON >= _MIN_FLANK_BALANCE * np.maximum(left, right)
-        supported, direct, rejected, clipped, adjusted = _run_weights(delta, magnitude, full, left, right)
+        supported, direct, rejected, clipped, adjusted = _run_weights(delta, magnitude, full, left, right, variation, radius)
         adjusted += square
         energy += float(adjusted.sum(where=pairs))
         stable += float((adjusted * supported).sum())
@@ -418,6 +447,14 @@ def _region_weight(field: np.ndarray, support: np.ndarray, samples: np.ndarray, 
     return _REGION_CAP * contrast * _confidence(coverage, _REGION_COVERAGE)
 
 
+def _second_lag_weight(step_weight: float, region_weight: float) -> float:
+    """Fade the wider stencil as direct steps take over from regional support."""
+    # Once step confidence exceeds the regional cap it dominates every
+    # regional response. Reach zero smoothly before the regional estimate
+    # can be omitted at saturation, even when rounding toggles that shortcut.
+    return (region_weight / _REGION_CAP) * (1.0 - _confidence(step_weight, (_REGION_CAP, 1.0)))
+
+
 def _quantile_average(samples: np.ndarray, interval: tuple[int, int]) -> float:
     """Average the empirical quantile function, including fractional endpoints."""
     low, high = (p * samples.size / 100 for p in interval)
@@ -480,9 +517,9 @@ def stable_response(evidence: DepthEvidence) -> tuple[dict[str, Any], np.ndarray
         signal["weight"] *= max(step_weight, signal["trend_weight"], signal["region_weight"])
         if not signal["weight"]:
             return {**signal, "reason": "unconfirmed_spatial_trend"}, None
-    guide, signal["smoothed_samples"] = regional._regional_guide(
-        field, support, second_lag_weight=signal.get("region_weight", 0.0) / _REGION_CAP
-    )
+    lag_weight = _second_lag_weight(step_weight, signal.get("region_weight", 0.0))
+    signal["second_lag_weight"] = lag_weight
+    guide, signal["smoothed_samples"] = regional._regional_guide(field, support, second_lag_weight=lag_weight)
     signal["center"] = _quantile_average(guide[support], _CENTER_INTERVAL)
     offsets = np.zeros(evidence.shape, np.float32)
     offsets[:h, :w][support] = np.clip(signal["center"] - guide[support], -1.0, 1.0)
