@@ -153,6 +153,15 @@ boundary, textured-band and interior differences separately. Vary the
 share of transition energy on a ramp independently of the surrounding
 texture. Compare the short-step and full-run energy fractions against
 exposure weight. An unchanged depth map can still carry a large gain shift.
+Hold the master fixed across 518 and 1008. Sample the same continuous
+scene at each grid's pixel centers. Keep texture period, amplitude and
+support fixed in master coordinates. Compare center gain and the 99th
+percentile on an interior mask with identical relative depth. Report
+moving boundaries separately. Repeat the one-pixel shift on a rotated
+panel and record positive contrast in both positions. Replace dispersed
+interior samples with the opposite plane and check local depth and gain
+as well as the influence outside their neighborhoods.
+
 Check isolated extremes separately on the interpolation copy and in
 the exposure fit. Place near and far impulses inside a flat region, then
 compare gain on both sides of a distant step. Repeat with a diagonal

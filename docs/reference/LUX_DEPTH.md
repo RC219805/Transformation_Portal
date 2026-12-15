@@ -159,6 +159,12 @@ edges, including turns and changes of side between adjacent scanlines.
 V8 reduces the exposure influence of an isolated depth spike when all
 eight neighbors support the opposite side of the depth range. This check
 uses native depth and leaves the exported surface unchanged.
+For isolated returns within the depth range, V8 limits their influence on
+boundary confidence and the exposure reference while retaining local
+offsets. When two quiet surfaces dominate, it measures the supported
+change across their boundary relative to image dimensions. Compare gain
+at both native sizes using one fixed master and a common interior mask.
+
 V8 measures ramps in native intervals. For very narrow transitions, a
 single jump and two partial steps may represent the same edge. V8 limits
 the influence of such a jump when a nearby scanline supports it. Both

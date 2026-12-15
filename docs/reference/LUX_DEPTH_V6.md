@@ -513,7 +513,9 @@ If the edge is too narrow to resolve an interior slope, one large
 difference and two smaller differences may describe the same transition.
 V8 limits the estimated slope to half the jump. For one or two differences,
 the adjustment needs a similar rise in the same direction on a parallel
-scanline one window radius away. The score fades with disagreement. A
+scanline one window radius away. V8 checks the same position and both
+diagonal displacements of one radius. Both endpoints and the intervening
+scanlines need valid support. The score fades with disagreement. A
 dominant sample can only lose excess energy, while a partial sample can
 recover energy. This bound protects exposure against sampling position.
 It cannot recover the original width of an undersampled feature.
@@ -522,9 +524,33 @@ V8 compares the energy share supported by short steps with the share
 supported by all runs. The first score rises from zero to full
 confidence over 50–75% support. The wider
 search can include unrelated texture, so its score rises over 75–100%
-support. The larger score applies. A coherent cross-frame jump still
-qualifies independently. Inspect both energy shares and the resulting
-weight when comparing exposure on textured façades.
+support. A coherent cross-frame jump still qualifies independently.
+
+On a pair of broad, quiet surfaces, the number of gradients in a distant
+patch of texture can change with resolution. V8 also measures total
+supported short-step variation along both axes, divided by the sum of
+image height and width. A complete signed change across the window must
+cover a substantial part of the depth range. Small stripes cannot stand
+in for a larger boundary that lacks both flanks.
+
+V8 estimates the near level from ranks 1–4% of window maxima and the far
+level from ranks 96–99% of window minima. Missing samples and borders
+disqualify the affected windows. Each surface needs 5–7.5% coverage for
+the score to rise to full strength. Partly covered windows contribute
+gradually. At least half of each credited area must have little internal
+variation. The combined quiet area must reach 75% for full confidence.
+Mean excursions beyond the two levels fade this score to zero between
+1% and 2% of their separation. The strongest applicable score controls
+step confidence. Inspect `short_boundary_density`, `plateau_weight`,
+`plateau_span` and both energy fractions when comparing grids.
+
+This response compensates for depth range outside the two levels while
+preserving order in the tails. For an omitted fraction `t` of the unit
+range, the two linear segments meet at magnitude `1 − t` and output
+`1 − t³` at full strength. Isolated samples inside the supported range
+contribute less to confidence and to the common exposure reference when
+all eight valid neighbors lie far on the opposite side. The local guide
+and the exported depth retain their own samples.
 
 V8 compares affine and quadratic predictions on withheld spatial
 blocks. Ordered change, local linearity and residual variation help
@@ -566,7 +592,7 @@ even if a caller recomputes an alignment digest. Verify the complete
 generation before trusting external evidence.
 
 Only V8 binds the continuity and stable exposure modules. The previous
-V8 policies from `b0221b12`, `cddb23b9`, `a82691de`, `ee5a3b89` and `1cf4b8e4`
+V8 policies from `b0221b12`, `cddb23b9`, `a82691de`, `ee5a3b89`, `1cf4b8e4` and `fd3b94ed`
 are readable by their exact canonical digests. Replay each in its original environment.
 Current preparation records the revised policy and source identities.
 Old plans remain readable with the
