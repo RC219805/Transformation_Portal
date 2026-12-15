@@ -82,7 +82,7 @@ def test_two_interval_panel_preserves_exposure_across_sampling_phase(sigma, refe
         assert gain[h // 2, w // 2] - gain[h // 2, 64] >= 0.95 * reference
         gains.append(gain)
         surfaces.append(depth[core])
-    np.testing.assert_array_equal(*surfaces)
+    np.testing.assert_array_equal(surfaces[0], surfaces[1])
     delta = np.abs(gains[1] - gains[0])
     assert delta[core].max() <= 0.25
     assert np.percentile(delta, 99) <= 0.25
