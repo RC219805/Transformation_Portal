@@ -267,7 +267,8 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
             altered = {**recipe, key: {**recipe[key], "extra": True}}
             with pytest.raises(ValueError, match="recipe"):
                 GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
-        assert guard["method"] == "connected_native_stable_exposure_v2"
+        assert guard["method"] == "connected_native_stable_exposure_v3"
+        assert recipe["surface"]["transition_guard"]["method"] == "ordered_scanlines_connected_edge_assignments_v3"
         low, high = guard["prediction_fraction"]
         assert 0 < low < high <= 1
     elif refinement == "guided_bilinear_v7":
@@ -291,14 +292,24 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
     assert json.loads(capsys.readouterr().out)["verified"] is True
 
 
-def test_initial_v8_policy_is_read_only_even_with_current_processing_hashes(parent, tmp_path):
+@pytest.mark.parametrize(
+    "filename,policy_digest",
+    [
+        ("initial_v8_policy.json", "a864efb3bf0913583ada95865afa7a19aade91e64f3da9ce04a4c53825eea583"),
+        ("cddb23b9_v8_policy.json", "4f63ddd260632042a1d5e88627a719fdec3a94b5e061257a702651f00dc04ad4"),
+    ],
+)
+def test_archived_v8_policy_is_read_only_even_with_current_processing_hashes(parent, tmp_path, filename, policy_digest):
     prepared = prepare(LuxDepthV6Request(parent, tmp_path / "current", depth_maps=DepthMapRecipe("guided_bilinear_v8")))
     payload = prepared.plan.to_payload()
-    fixture = Path(__file__).parents[1] / "fixtures/lux_depth_v6/initial_v8_policy.json"
+    fixture = Path(__file__).parents[1] / "fixtures/lux_depth_v6" / filename
     payload["depth_maps"] = json.loads(fixture.read_bytes())
+    assert digest(canonicalize_json(payload["depth_maps"])) == policy_digest
     raw = canonicalize_json(payload)
     historical = GradePlan(raw)
     assert historical.canonical_bytes == raw
+    assert historical.to_payload() == payload
+    assert historical.sha256 == digest(raw)
     assert historical.sha256 != prepared.plan.sha256
     with pytest.raises(ValueError, match="closed V6 depth map recipe"):
         run(replace(prepared, plan=historical))
@@ -306,13 +317,21 @@ def test_initial_v8_policy_is_read_only_even_with_current_processing_hashes(pare
         verify_artifacts(prepared.output_root, historical, prepared.source, [], checkpoint=lambda: None, completed=True)
     assert not prepared.output_root.exists()
 
+    with pytest.raises(ValueError, match="canonical"):
+        GradePlan(raw + b"\n")
     missing = historical.to_payload()
     del missing["processing"]["modules"]["transformation_portal.lux_depth_v5.surface_continuity"]
     with pytest.raises(ValueError, match="inventory differs"):
         GradePlan(canonicalize_json(missing))
-    payload["depth_maps"]["regional_guard"]["minimum_ordered_fraction"] = 0.5
-    with pytest.raises(ValueError, match="closed V6 depth map recipe"):
-        GradePlan(canonicalize_json(payload))
+    for section, key, value in (
+        ("regional_guard", "minimum_ordered_fraction", 0.5),
+        ("exposure", "noise_ulps", 8.0),
+        ("surface", "extra", True),
+    ):
+        changed = historical.to_payload()
+        changed["depth_maps"][section][key] = value
+        with pytest.raises(ValueError, match="closed V6 depth map recipe"):
+            GradePlan(canonicalize_json(changed))
 
 
 def test_stable_processing_and_receipts_cannot_cross_recipe_boundaries(parent, tmp_path):

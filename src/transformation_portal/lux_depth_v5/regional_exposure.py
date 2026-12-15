@@ -117,7 +117,17 @@ def _transition_support(field: np.ndarray, support: np.ndarray, sd: float) -> tu
     return stable / energy if energy else 0.0, edge / sd if sd else 0.0
 
 
-def _regional_guide(field: np.ndarray, support: np.ndarray) -> tuple[np.ndarray, int]:
+def _window_noise(field: np.ndarray, size: int, kernel: list[float]) -> np.ndarray:
+    """Estimate local noise power from centered second differences along both axes."""
+    noise = np.zeros_like(field)
+    for axis in (0, 1):
+        diff = ndimage.convolve1d(field, kernel, axis=axis, mode="nearest")
+        magnitude = ndimage.uniform_filter(np.abs(diff), size=size, mode="nearest")
+        noise += np.square(magnitude) * (np.pi / 24)
+    return noise
+
+
+def _regional_guide(field: np.ndarray, support: np.ndarray, *, second_lag_weight: float = 0.0) -> tuple[np.ndarray, int]:
     """Estimate noise inside overlapping windows instead of pooling flat areas.
 
     For independent Gaussian noise a centered second difference has six
@@ -131,14 +141,21 @@ def _regional_guide(field: np.ndarray, support: np.ndarray) -> tuple[np.ndarray,
     complete = ndimage.minimum_filter(support, size=size + 2, mode="nearest")
     mean = ndimage.uniform_filter(field, size=size, mode="nearest")
     variance = ndimage.uniform_filter(np.square(field), size=size, mode="nearest") - np.square(mean)
-    noise = np.zeros_like(field)
-    for axis in (0, 1):
-        diff = ndimage.convolve1d(field, [1.0, -2.0, 1.0], axis=axis, mode="nearest")
-        magnitude = ndimage.uniform_filter(np.abs(diff), size=size, mode="nearest")
-        noise += np.square(magnitude) * (np.pi / 24)
-    noisy = complete & (variance > np.finfo(float).eps) & (noise >= _MIN_NOISE_RATIO * variance)
+    noise = _window_noise(field, size, [1.0, -2.0, 1.0])
+    eligible = complete & (variance > np.finfo(float).eps)
+    noisy = eligible & (noise >= _MIN_NOISE_RATIO * variance)
+    count = int(noisy.sum())
+    if second_lag_weight:
+        # A finer grid can resolve a periodic texture that looked like jitter
+        # at the coarser pitch. Test the wider stencil on the original field,
+        # with its own support check, and never smooth a sample twice.
+        complete = ndimage.minimum_filter(support, size=size + 4, mode="nearest")
+        wider = _window_noise(field, size, [1.0, 0.0, -2.0, 0.0, 1.0])
+        extra = eligible & complete & ~noisy & (wider >= _MIN_NOISE_RATIO * variance)
+        field[extra] += second_lag_weight * (mean[extra] - field[extra])
+        count += int(extra.sum())
     field[noisy] = mean[noisy]
-    return field, int(noisy.sum())
+    return field, count
 
 
 def supported_samples(evidence: DepthEvidence) -> tuple[np.ndarray, np.ndarray] | None:

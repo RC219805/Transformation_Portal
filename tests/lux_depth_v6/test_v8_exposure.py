@@ -10,7 +10,7 @@ from transformation_portal.core.depth_evidence import build_depth_evidence
 from transformation_portal.core.image_artifact import ImageMaster
 from transformation_portal.lux_depth_v4.photography import create_proxy
 from transformation_portal.lux_depth_v5.photography import enhance_master_v5
-from transformation_portal.lux_depth_v5.stable_exposure import stable_response
+from transformation_portal.lux_depth_v5.stable_exposure import _transition_support, stable_response
 from transformation_portal.lux_depth_v6.depth_maps import DepthMapRecipe
 from transformation_portal.lux_depth_v6.reconstruction import reconstruct_depth_baseline
 
@@ -38,13 +38,14 @@ def _paired_scene(master, target, depth):
     return gain, aligned.relative_depth
 
 
-def test_panel_retains_contrast_across_edge_phase_resolution_and_ramp_width():
+@pytest.mark.parametrize("ramps", [(0, 2), (2.399999, 2.400001), (3, 3.5, 4)])
+def test_panel_retains_contrast_across_edge_phase_resolution_and_ramp_width(ramps):
     h, w = 1008, 2016
     master = ImageMaster(np.full((h, w, 3), 0.5, np.float32), "a" * 64, 32)
     center, corner = (h // 2, w // 2), (64, 64)
     gains = []
     for shift in (0, 1):
-        for ramp in (0, 2):
+        for ramp in ramps:
 
             def panel(u, v, shift=shift, ramp=ramp):
                 x, y = w * u - shift, h * v - shift
@@ -57,6 +58,39 @@ def test_panel_retains_contrast_across_edge_phase_resolution_and_ramp_width():
                 assert gain[center] - gain[corner] >= 0.95 * 18.9207
                 gains.append(gain[center])
     assert np.ptp(gains) <= 0.25
+
+
+def test_transition_support_tapers_smoothly_through_the_flank_limit():
+    scores = []
+    for fraction in np.linspace(0.1, 0.3, 41):
+        # Both outside shoulders turn back, so the central step cannot
+        # absorb them as part of a longer monotone transition.
+        profile = np.repeat([fraction / 2, 0, 1, 1 - fraction / 2], [12, 2, 2, 12])
+        field = np.broadcast_to(profile, (28, 28))
+        score, _, _ = _transition_support(field, np.ones_like(field, bool), field.std())
+        scores.append(score)
+    assert scores[0] > 0.95 and scores[-1] < 0.05
+    assert np.all((-0.1 < np.diff(scores)) & (np.diff(scores) <= 0))
+
+
+@pytest.mark.parametrize("length", [3, 4, 5])
+def test_transition_counts_each_difference_once_and_requires_both_complete_flanks(length):
+    row = np.full(28, 20.0)
+    row[:4] = 10
+    row[4 : 5 + length] = np.linspace(10, 20, length + 1)
+    field = np.broadcast_to(row, (28, 28))
+    # At this scale each flank needs exactly four valid pairs.
+    signal, offset = stable_response(_scene(field)[1])
+    assert signal["step_energy"] == pytest.approx(1)
+    assert offset is not None
+    for missing in (0, -1):
+        mask = np.zeros_like(field, bool)
+        mask[:, missing] = True
+        edge = field if missing == 0 else field[:, ::-1]
+        signal, offset = stable_response(_scene(edge, sky=mask)[1])
+        assert signal["step_energy"] == signal["edge_sd"] == 0
+        assert signal["reason"] == "insufficient_step_support"
+        assert offset is None
 
 
 @pytest.mark.parametrize("bend", [0.00250, 0.00255, 0.00260])

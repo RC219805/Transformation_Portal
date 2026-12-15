@@ -21,7 +21,7 @@ MASTER_HALO = 1
 def surface_policy() -> dict[str, Any]:
     """Describe the geometry-only checks independently of exposure."""
     return {
-        "method": "ordered_scanlines_shared_depth_assignments_v2",
+        "method": "ordered_scanlines_connected_edge_assignments_v3",
         "master_halo_pixels": MASTER_HALO,
         "anchor_srgb_rms_margin": _ANCHOR_MARGIN,
         "ambiguous_transition": "valid_weighted_bilinear",
@@ -129,14 +129,16 @@ def _scanlines(
     starts = np.r_[0, np.flatnonzero(~same) + 1]
     ends = np.r_[starts[1:] - 1, len(index) - 1]
     veto = np.logical_or.reduceat(conflict, starts, axis=1)
-    # A pair of parallel native edges supports a shared anchor. At least
-    # one of the two master samples flanking that center must retain it.
+    # Two same-group corners support a four-connected native edge. In a
+    # turning rail only one side may contain that edge. At least one of
+    # the two master samples flanking the edge must retain its assignment.
     # Comparing the other pixel's RGB to this cell's colors is insufficient:
     # opposite backgrounds can each look like the rail from the other side.
-    parallel = (a[:, starts] == c[:, starts]) & (b[:, starts] == d[:, starts]) & (a[:, starts] != b[:, starts])
-    wrong_start = (proposed[:, starts] < midpoint[:, starts]) != a[:, starts]
-    wrong_end = (proposed[:, ends] < midpoint[:, ends]) != b[:, ends]
-    checked = parallel & np.logical_or.reduceat(accepted, starts, axis=1)
+    start_edge = a[:, starts] == c[:, starts]
+    end_edge = b[:, starts] == d[:, starts]
+    wrong_start = start_edge & ((proposed[:, starts] < midpoint[:, starts]) != a[:, starts])
+    wrong_end = end_edge & ((proposed[:, ends] < midpoint[:, ends]) != b[:, ends])
+    checked = np.logical_or.reduceat(accepted, starts, axis=1)
     for wrong, offsets, direction, side in ((wrong_start, starts, -1, a), (wrong_end, ends, 1, b)):
         lines, runs = np.nonzero(checked & wrong)
         if not lines.size:

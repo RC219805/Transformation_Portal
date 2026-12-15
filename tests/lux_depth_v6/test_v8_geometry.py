@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy.ndimage import label
 
 from transformation_portal.core.depth_evidence import build_depth_evidence
 from transformation_portal.core.image_artifact import ImageMaster, ImageProxy, ProxyTransform
@@ -92,6 +93,90 @@ def test_clean_oblique_contours_keep_the_supported_rgb_boundary(slope, phase):
     assert np.count_nonzero(candidate.metric_map_m[truth] > 7.5) <= np.count_nonzero(legacy.metric_map_m[truth] > 7.5)
     assert np.count_nonzero(candidate.metric_map_m[~truth] < 7.5) <= np.count_nonzero(legacy.metric_map_m[~truth] < 7.5)
     assert (candidate.metric_map_m < 7.5).any(axis=1).all()
+
+
+def test_clean_one_in_eight_rail_beats_a_global_bilinear_fallback():
+    scene, truth = _rails(slope=0.125, width=8)
+    assert truth.sum() == 1344
+    guided = _map(scene).metric_map_m[truth]
+    bilinear = _map(scene, "bilinear").metric_map_m[truth]
+    assert np.sqrt(np.mean((guided - 5) ** 2)) <= 0.3125 < np.sqrt(np.mean((bilinear - 5) ** 2))
+    assert np.count_nonzero(guided > 7.5) <= 6 < np.count_nonzero(bilinear > 7.5)
+
+
+@pytest.mark.parametrize(
+    "target,phase,two_tone,transpose,reverse,adjacent",
+    [
+        (518, 502.75, False, False, False, False),
+        (1008, 502.75, False, False, False, False),
+        (518, 503.75, True, True, False, False),
+        (518, 502.25, True, False, True, True),
+        (518, 502.75, False, True, True, True),
+    ],
+)
+def test_oblique_native_path_survives_a_transverse_stripe_and_retiling(
+    target, phase, two_tone, transpose, reverse, adjacent, monkeypatch
+):
+    w, h = target * 4, 168
+    y, x = np.ogrid[:h, :w]
+    offset = x - y - phase
+    starts = (0, 20) if adjacent else (0,)
+    rails = [(offset >= start) & (offset < start + 8) for start in starts]
+    rgb = np.full((h, w, 3), 0.1, np.float32)
+    if two_tone:
+        rgb[offset >= 4] = 0.8
+    rgb[np.logical_or.reduce(rails) & ((y < 78) | (y >= 82))] = 0.4 if two_tone else 0.8
+    ny, nx = np.ogrid[: h // 4, :target]
+    delta = (nx - ny) * 4 - phase
+    support = np.logical_or.reduce([(delta >= start) & (delta < start + 8) for start in starts])
+    assert label(support)[1] == len(rails)
+    raw = np.where(support, 5, np.where(nx < 3 * target // 4, 10, 20)).astype(np.float32)
+    if reverse:
+        raw = 25 - raw
+    if transpose:
+        rgb, raw = rgb.transpose(1, 0, 2), raw.T
+    scene = _scene(rgb, target, raw)
+    original = scene[1].content_hash()
+    actual = _map(scene)
+    # Cut the tile at native center 19, the start of the painted band.
+    monkeypatch.setattr(photography, "_MAX_CHUNK_PIXELS", 78**2)
+    tiled = _map(scene)
+    assert original == scene[1].content_hash() == actual.evidence_content_hash
+    assert actual.valid_mask.all()
+    # The rail occupies <1% of the native grid. The fixed relative
+    # endpoints are 0 and 0.25, reflected about 0.5 for a far rail.
+    for name, midpoint in (("metric_map_m", 17.5 if reverse else 7.5), ("relative_depth", 0.875 if reverse else 0.125)):
+        z = getattr(actual, name)
+        np.testing.assert_array_equal(getattr(tiled, name), z)
+        z = z.T if transpose else z
+        assert np.isfinite(z).all()
+        foreground = z > midpoint if reverse else z < midpoint
+        assert label(foreground)[1] == len(rails)
+        for rail in rails:
+            assert (foreground & rail).any(axis=1).all()
+            paths, _ = label(foreground & rail)
+            center = rail.argmax(axis=1) + 4
+            assert paths[56, center[56]] == paths[104, center[104]] != 0
+
+
+@pytest.mark.parametrize("excluded", [False, True])
+def test_oblique_path_stops_at_a_native_gap_even_when_rgb_is_continuous(excluded):
+    (master, evidence, _), _truth = _rails(slope=1, width=8, start=502.75)
+    native = evidence.native_depth.copy()
+    sky = np.zeros_like(native, bool)
+    if excluded:
+        sky[19:21] = True
+    else:
+        native[19:21, :259] = 10
+    scene = _scene(master.pixels, 518, native, sky)
+    actual = _map(scene)
+    baseline = _map(scene, "bilinear")
+    np.testing.assert_array_equal(actual.valid_mask, baseline.valid_mask)
+    np.testing.assert_array_equal(actual.valid_mask[78:82], not excluded)
+    for values, midpoint in ((actual.metric_map_m, 7.5), (actual.relative_depth, 0.125)):
+        rail = actual.valid_mask & np.isfinite(values) & (values < midpoint)
+        assert label(rail)[1] == 2
+        assert not rail[78:82].any()
 
 
 def test_shared_anchor_across_tile_seam_matches_whole_interval(monkeypatch):

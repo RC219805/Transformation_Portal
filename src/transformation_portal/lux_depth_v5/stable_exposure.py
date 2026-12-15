@@ -21,6 +21,10 @@ _MIN_TAIL_EXTENT = 5
 _JITTER_MARGIN = 1.5
 _MIN_FLANK_BALANCE = 0.2
 _FLANK_EPSILON = float(np.finfo(np.float32).eps)
+_MAX_TRANSITION_DIFFERENCES = 5
+_FLANK_FRACTION = (0.1, 0.3)
+_FLANK_BALANCE = (0.1, 0.3)
+_RAMP_ALLOWANCE = 0.1
 _UNIFORM_JUMP_FRACTION = 1 - regional._MAX_FLANK_FRACTION**2
 _LAG_DIVISOR = 16
 _STEP_ENERGY = (regional._MIN_STEP_ENERGY, 0.75)
@@ -36,18 +40,23 @@ _REGION_COVERAGE = (0.05, 0.125)
 _REGION_STEP_ENERGY = (0.01, 0.05)
 _REGION_RANGE = 0.10
 _REGION_CAP = 0.5
+_QUARTILE_BANDS = ((20, 30), (70, 80))
 
 
 def stable_policy() -> dict[str, Any]:
     """Freeze the V8 support, scale, prediction and exposure reference rules."""
     return {
-        "method": "connected_native_stable_exposure_v2",
+        "method": "connected_native_stable_exposure_v3",
         "support": "strict_majority_four_connected_2x2",
         "minimum_samples": regional._MIN_SAMPLES,
         "minimum_coherence": regional._MIN_COHERENCE,
         "minimum_radius": regional._MIN_RADIUS,
         "step_flank": "full_valid_in_frame_window_each_side",
-        "transition": "one_or_two_consecutive_monotone_differences",
+        "transition": "monotone_run_full_flanks_v1",
+        "maximum_transition_differences": _MAX_TRANSITION_DIFFERENCES,
+        "flank_fraction_interval": list(_FLANK_FRACTION),
+        "flank_balance_interval": list(_FLANK_BALANCE),
+        "ramp_minimum_increment_allowance": _RAMP_ALLOWANCE,
         "minimum_step_energy": _STEP_ENERGY[0],
         "full_step_energy": _STEP_ENERGY[1],
         "maximum_flank_fraction": regional._MAX_FLANK_FRACTION,
@@ -75,7 +84,10 @@ def stable_policy() -> dict[str, Any]:
         "linear_variation_fraction": list(_LINEAR_VARIATION),
         "quadratic_prediction": list(_QUADRATIC),
         "predictive_residual": list(_PREDICTIVE_RESIDUAL),
-        "regional_support": "complete_window_outer_quartiles",
+        "regional_support": "complete_window_tapered_quartile_bands",
+        "regional_percentile_intervals": [list(band) for band in _QUARTILE_BANDS],
+        "regional_membership": "smoothstep_native_noise_jitter_or_stable_range",
+        "regional_texture": "second_difference_lag_two_blended_by_regional_confidence",
         "regional_separation_full_spans": list(_REGION_SEPARATION),
         "regional_coverage": list(_REGION_COVERAGE),
         "regional_step_energy": list(_REGION_STEP_ENERGY),
@@ -134,6 +146,57 @@ def _jitter_margin(raw: np.ndarray, support: np.ndarray, radius: int) -> float:
     return _JITTER_MARGIN * min(estimates, default=0.0)
 
 
+def _taper(values: np.ndarray, interval: tuple[float, float]) -> np.ndarray:
+    """Vectorized smoothstep with zero slope at both endpoints."""
+    low, high = interval
+    t = np.clip((values - low) / (high - low), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def _run_weights(
+    delta: np.ndarray, magnitude: np.ndarray, full: np.ndarray, left: np.ndarray, right: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Score complete monotone windows and keep one contribution per pair."""
+    weights = np.zeros_like(delta)
+    dominant = np.zeros_like(delta)
+    clipped = np.zeros_like(full)
+    # The widest possible run bounds the jump from above. The original
+    # window bounds total variation from below for any longer footprint.
+    # Eliminate impossible starts before growing the surviving runs.
+    width = _MAX_TRANSITION_DIFFERENCES
+    bound = ndimage.uniform_filter1d(magnitude, width, axis=0, origin=-(width // 2), mode="constant")
+    rows, cols = np.nonzero((magnitude > 0) & (left + magnitude + right <= (1 + _FLANK_FRACTION[1]) * width * bound))
+    jump = smallest = magnitude[rows, cols]
+    for end in range(width):
+        if end:
+            stop = np.minimum(rows + end, len(delta) - 1)
+            extend = (rows + end < len(delta)) & (magnitude[stop, cols] > 0) & (delta[rows, cols] * delta[stop, cols] > 0)
+            rows, cols = rows[extend], cols[extend]
+            increment = magnitude[rows + end, cols]
+            jump = jump[extend] + increment
+            smallest = np.minimum(smallest[extend], increment)
+        if not rows.size:
+            break
+        # Exclude all the differences inside the candidate. Each outer
+        # shoulder must still have its own complete in-frame footprint.
+        before, after = left[rows, cols], right[rows + end, cols]
+        strength = 1 - _taper((before + after) / jump, _FLANK_FRACTION)
+        # A fractional continuation of a ramp must fade out gradually.
+        # Scale the allowance by its smallest increment so a single large
+        # jump beside a noisy wall cannot waive the balance requirement.
+        allowance = _RAMP_ALLOWANCE * smallest if end else 0.0
+        balance = (np.minimum(before, after) + allowance + _FLANK_EPSILON) / (np.maximum(before, after) + _FLANK_EPSILON)
+        score = strength * _taper(balance, _FLANK_BALANCE)
+        missing = (strength > 0) & ~(full[rows, cols] & full[rows + end, cols])
+        for k in range(end + 1):
+            index = (rows + k, cols)
+            weights[index] = np.maximum(weights[index], score)
+            dominant[index] = np.maximum(dominant[index], strength)
+            clipped[index] |= missing
+    weights[clipped] = 0
+    return weights, dominant - weights, clipped
+
+
 def _transition_support(field: np.ndarray, support: np.ndarray, sd: float) -> tuple[float, float, float]:
     """Both stable flanks and coherent cross-frame jumps need complete footprints."""
     radius = regional._window_radius(field.shape)
@@ -147,34 +210,17 @@ def _transition_support(field: np.ndarray, support: np.ndarray, sd: float) -> tu
         full = ndimage.minimum_filter1d(pairs, width, axis=0, mode="constant", cval=0)
         magnitude = np.where(pairs, np.abs(delta), 0.0)
         variation = ndimage.uniform_filter1d(magnitude, width, axis=0, mode="constant") * width
-        dominant = variation <= (1 + regional._MAX_FLANK_FRACTION) * magnitude
         # A smooth error patch cut off at a flat wall concentrates energy at
         # its perimeter. Compare both shoulders, excluding the jump itself.
         left = ndimage.uniform_filter1d(magnitude, 2 * radius + 1, axis=0, origin=radius, mode="constant")
         left = left * (2 * radius + 1) - magnitude
         right = variation - magnitude - left
         balanced = np.minimum(left, right) + _FLANK_EPSILON >= _MIN_FLANK_BALANCE * np.maximum(left, right)
-        # A subpixel edge can straddle two consecutive differences. Exclude
-        # both from the shoulders, keep the full window beyond *each* end,
-        # and count each native difference at most once.
-        before, after = left[:-1], right[1:]
-        joint = magnitude[:-1] + magnitude[1:]
-        split = (
-            pairs[:-1] & pairs[1:] & (delta[:-1] * delta[1:] > 0) & (before + after <= regional._MAX_FLANK_FRACTION * joint)
-        )
-        both = full[:-1] & full[1:]
-        ramp = split & both & (np.minimum(before, after) + _FLANK_EPSILON >= _MIN_FLANK_BALANCE * np.maximum(before, after))
-        supported = full & dominant & balanced
-        supported[:-1] |= ramp
-        supported[1:] |= ramp
-        # A coherent line of half-steps cannot supply a missing outer flank.
-        incomplete = split & ~both
-        full[:-1] &= ~incomplete
-        full[1:] &= ~incomplete
-        dominant[:-1] |= split
-        dominant[1:] |= split
-        stable += float(square.sum(where=supported))
-        unsupported += float(square.sum(where=pairs & ~supported & dominant))
+        supported, rejected, clipped = _run_weights(delta, magnitude, full, left, right)
+        stable += float((square * supported).sum())
+        unsupported += float((square * rejected).sum())
+        # A coherent line of partial steps cannot replace a missing flank.
+        full &= ~clipped
         counts = full.sum(axis=1)
         jumps = np.sum(delta, where=full, axis=1)
         # A genuine transition may have texture on only one surface. In this
@@ -310,7 +356,7 @@ def _region_weight(field: np.ndarray, support: np.ndarray, samples: np.ndarray, 
     """Allow a limited response on well-separated, locally stable surfaces."""
     # Check separation in native units first. Normalizing a noisy wall to
     # [0, 1] can manufacture a plausible near/far split.
-    lower, upper = np.percentile(samples, (25, 75))
+    lower, upper = (_quantile_average(samples, band) for band in _QUARTILE_BANDS)
     separation = float(upper - lower) / signal["full_response_span"]
     signal["region_separation"] = separation
     contrast = _confidence(separation, _REGION_SEPARATION) * _confidence(signal["step_energy"], _REGION_STEP_ENERGY)
@@ -320,19 +366,23 @@ def _region_weight(field: np.ndarray, support: np.ndarray, samples: np.ndarray, 
     complete = ndimage.minimum_filter(support, size=size, mode="constant", cval=0)
     span = ndimage.maximum_filter(field, size=size) - ndimage.minimum_filter(field, size=size)
     stable = complete & (span <= _REGION_RANGE)
-    low, high = np.percentile(field[support], (25, 75))
-    near = np.count_nonzero(stable & (field <= low))
-    far = np.count_nonzero(stable & (field >= high))
+    # A wall can occupy the entire quartile. Let its membership fade over
+    # a noise interval instead of excluding every tied sample at once.
+    width = max(signal["noise_floor"], signal["jitter_margin"], _REGION_RANGE * signal["full_response_span"])
+    width = min(width, (upper - lower) / 2)
+    values = samples[stable[support]].astype(np.float64)
+    near = _taper(lower - values, (-width, 0.0)).sum()
+    far = _taper(values - upper, (-width, 0.0)).sum()
     coverage = float(min(near, far)) / samples.size
     signal["region_coverage"] = coverage
     return _REGION_CAP * contrast * _confidence(coverage, _REGION_COVERAGE)
 
 
-def _reference(samples: np.ndarray) -> float:
+def _quantile_average(samples: np.ndarray, interval: tuple[int, int]) -> float:
     """Average the empirical quantile function, including fractional endpoints."""
-    low, high = (p * samples.size / 100 for p in _CENTER_INTERVAL)
+    low, high = (p * samples.size / 100 for p in interval)
     first, last = int(low), int(np.ceil(high)) - 1
-    band = np.partition(samples, (first, last))[first : last + 1]
+    band = np.partition(samples, (first, last))[first : last + 1].astype(np.float64, copy=False)
     integral = band.sum() - (low - first) * band[0] - (last + 1 - high) * band[-1]
     return float(np.clip(integral / (high - low), band[0], band[-1]))
 
@@ -384,8 +434,10 @@ def stable_response(evidence: DepthEvidence) -> tuple[dict[str, Any], np.ndarray
         signal["weight"] *= max(step_weight, signal["trend_weight"], signal["region_weight"])
         if not signal["weight"]:
             return {**signal, "reason": "unconfirmed_spatial_trend"}, None
-    guide, signal["smoothed_samples"] = regional._regional_guide(field, support)
-    signal["center"] = _reference(guide[support])
+    guide, signal["smoothed_samples"] = regional._regional_guide(
+        field, support, second_lag_weight=signal.get("region_weight", 0.0) / _REGION_CAP
+    )
+    signal["center"] = _quantile_average(guide[support], _CENTER_INTERVAL)
     offsets = np.zeros(evidence.shape, np.float32)
     offsets[:h, :w][support] = np.clip(signal["center"] - guide[support], -1.0, 1.0)
     usable = np.zeros(evidence.shape, bool)

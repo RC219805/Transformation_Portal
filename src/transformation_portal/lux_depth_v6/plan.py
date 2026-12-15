@@ -30,9 +30,10 @@ from .source import MAX_GRADE_IMAGE_PIXELS, SourceLimits, VerifiedV5Source, prep
 
 PLAN_SCHEMA = "tp.lux.grade.plan.v1"
 DEPTH_PLAN_SCHEMA = "tp.lux.grade.plan.v2"
-# Canonical depth_maps payload emitted at b0221b12, before the V8 policy
-# revision. This exception is for inventory validation only, never execution.
-_INITIAL_V8_POLICY_SHA256 = "a864efb3bf0913583ada95865afa7a19aade91e64f3da9ce04a4c53825eea583"
+# Exact canonical depth_maps payloads for inventory validation only.
+# Execution and replay still require the current closed recipe.
+_INITIAL_V8_POLICY_SHA256 = "a864efb3bf0913583ada95865afa7a19aade91e64f3da9ce04a4c53825eea583"  # b0221b12
+_REVISED_V8_POLICY_SHA256 = "4f63ddd260632042a1d5e88627a719fdec3a94b5e061257a702651f00dc04ad4"  # cddb23b9
 _STABLE_MODULES = (
     "transformation_portal.lux_depth_v5.stable_exposure",
     "transformation_portal.lux_depth_v5.surface_continuity",
@@ -100,7 +101,7 @@ def _inventory_refinement(payload: dict[str, Any]) -> str | None:
     if payload["schema"] != DEPTH_PLAN_SCHEMA:
         return None
     recorded = payload["depth_maps"]
-    if digest(canonicalize_json(recorded)) == _INITIAL_V8_POLICY_SHA256:
+    if digest(canonicalize_json(recorded)) in (_INITIAL_V8_POLICY_SHA256, _REVISED_V8_POLICY_SHA256):
         return STABLE_REFINEMENT
     return DepthMapRecipe.from_payload(recorded).refinement
 
