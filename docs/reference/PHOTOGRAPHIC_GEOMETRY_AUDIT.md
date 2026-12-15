@@ -162,6 +162,22 @@ panel and record positive contrast in both positions. Replace dispersed
 interior samples with the opposite plane and check local depth and gain
 as well as the influence outside their neighborhoods.
 
+Repeat the common-interior test with positive and negative wall slopes
+and fixed remote texture. Compare center gain and interior p99 within
+0.25 percentage points. On a tilted disk and a half-height panel,
+perturb one valid depth sample by one float32 increment. Require a peak
+gain change of at most 0.01 percentage points and verify a positive
+response. Log signed agreement, unsupported energy and both fallback
+and coherent-edge weights to distinguish rounding from missing data.
+
+For shallow disk gradients and isolated impulses, retain at least 95%
+of clean contrast. Match impulse density across grids. Check partial
+and full depth excursions, horizontal and diagonal pairs, genuine lines
+and gaps. Measure remote p99 only on unchanged depths outside every
+disturbed 7 × 7 neighborhood. Apply the 0.25 percentage point limit
+there and report the local assignments separately. These synthetic
+limits do not establish photographic quality.
+
 Check isolated extremes separately on the interpolation copy and in
 the exposure fit. Place near and far impulses inside a flat region, then
 compare gain on both sides of a distant step. Repeat with a diagonal

@@ -524,7 +524,18 @@ V8 compares the energy share supported by short steps with the share
 supported by all runs. The first score rises from zero to full
 confidence over 50–75% support. The wider
 search can include unrelated texture, so its score rises over 75–100%
-support. A coherent cross-frame jump still qualifies independently.
+support. For a jump spanning 75–90% of the normalized range, V8 gradually
+admits a quiet flank even if its opposite side is perfectly flat. This
+allowance fades as the shoulders' combined variation rises from 1% to
+2% of the jump. Both sides still need complete valid samples.
+
+A coherent cross-frame jump contributes a separate score. Each line's
+flank balance is weighted by squared depth changes. As the balanced
+fraction rises from 40% to 50%, the required signed agreement falls
+from 96% to 50%. Agreement fades below that requirement and vanishes
+at 80% of it. The weighted mean jump earns full confidence at one depth
+standard deviation and none at or below 0.8. This prevents a nearly
+half-height edge from switching a full-image edit on a rounding tie.
 
 On a pair of broad, quiet surfaces, the number of gradients in a distant
 patch of texture can change with resolution. V8 also measures total
@@ -538,7 +549,11 @@ level from ranks 96–99% of window minima. Missing samples and borders
 disqualify the affected windows. Each surface needs 5–7.5% coverage for
 the score to rise to full strength. Partly covered windows contribute
 gradually. At least half of each credited area must have little internal
-variation. The combined quiet area must reach 75% for full confidence.
+variation. Local stability fades as the window's range increases from
+1% to 5% of the separation between levels. A gently sloping wall can
+therefore contribute away from its extreme. Membership fades between
+20% and 30% distance from the level, measured against that separation.
+The combined quiet area must reach 75% for full confidence.
 Mean excursions beyond the two levels fade this score to zero between
 1% and 2% of their separation. The strongest applicable score controls
 step confidence. Inspect `short_boundary_density`, `plateau_weight`,
@@ -549,8 +564,14 @@ preserving order in the tails. For an omitted fraction `t` of the unit
 range, the two linear segments meet at magnitude `1 − t` and output
 `1 − t³` at full strength. Isolated samples inside the supported range
 contribute less to confidence and to the common exposure reference when
-all eight valid neighbors lie far on the opposite side. The local guide
-and the exported depth retain their own samples.
+all eight valid neighbors lie far on the opposite side. For the exposure
+fit, V8 also evaluates isolated single and paired returns on complete
+5 × 5 neighborhoods. Two agreeing immediate neighbors or a continuation
+to the outer ring can support a real line, including a diagonal. Otherwise,
+the fit discounts an excursion progressively between 10% and 25% of the
+normalized range. A genuine two-sample feature may carry less influence
+on global confidence. Local guidance and exported depth retain their
+separate sampling rules.
 
 V8 compares affine and quadratic predictions on withheld spatial
 blocks. Ordered change, local linearity and residual variation help
@@ -569,10 +590,19 @@ capped at half strength. As it increases, V8 blends in a second noise
 estimate sampled two native pixels apart. This wider check requires
 valid support across its own stencil and only affects samples that
 the one-pixel check left untouched. Its blend starts at twice the regional
-weight. Once direct step confidence exceeds the regional cap of 0.5,
+weight after applying the fallback factor. Once direct step confidence
+exceeds the regional cap of 0.5,
 a smoothstep reduces the blend to zero at 1. Inspect `second_lag_weight`
 in the active native signal alongside `smoothed_samples`. The count alone
 cannot tell how strongly the wider filter affected the result.
+
+The recorded `step_weight` is the maximum of the short-step, extended
+ramp, plateau and coherent-edge scores. The plateau score fades over
+0–50% unsupported transition energy. Regional and trend scores share
+a `fallback_weight` that fades from one to zero over 40–50% unsupported
+energy. The strongest remaining score scales the native spread response.
+Inspect `coherent_weight` and `fallback_weight` alongside `step_weight`
+when comparing adjacent float32 inputs.
 
 The response weight controls the photographic edit only. Smooth
 correlated error can still look like geometry, and complex slopes can
@@ -592,7 +622,8 @@ even if a caller recomputes an alignment digest. Verify the complete
 generation before trusting external evidence.
 
 Only V8 binds the continuity and stable exposure modules. The previous
-V8 policies from `b0221b12`, `cddb23b9`, `a82691de`, `ee5a3b89`, `1cf4b8e4` and `fd3b94ed`
+V8 policies from `b0221b12`, `cddb23b9`, `a82691de`, `ee5a3b89`,
+`1cf4b8e4`, `fd3b94ed` and `fdf079d4`
 are readable by their exact canonical digests. Replay each in its original environment.
 Current preparation records the revised policy and source identities.
 Old plans remain readable with the

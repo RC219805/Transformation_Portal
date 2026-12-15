@@ -161,9 +161,13 @@ eight neighbors support the opposite side of the depth range. This check
 uses native depth and leaves the exported surface unchanged.
 For isolated returns within the depth range, V8 limits their influence on
 boundary confidence and the exposure reference while retaining local
-offsets. When two quiet surfaces dominate, it measures the supported
-change across their boundary relative to image dimensions. Compare gain
-at both native sizes using one fixed master and a common interior mask.
+offsets. A second check can discount isolated pairs in the exposure fit
+when a complete 5 × 5 neighborhood provides no evidence of a longer line.
+On gently sloping surfaces, V8 measures variation within local windows
+and compares the supported boundary length with image dimensions.
+A coherent edge can contribute partial confidence. Flat pixels outside
+the edge carry no weight in its balance score. Compare gain at both
+native sizes using one fixed master and a common interior mask.
 
 V8 measures ramps in native intervals. For very narrow transitions, a
 single jump and two partial steps may represent the same edge. V8 limits
