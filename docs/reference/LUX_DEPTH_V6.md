@@ -459,8 +459,11 @@ Remove `--plan` to execute into a new directory. V3 remains the production
 baseline. The default 518 inference, V4 depth maps and managed choices are
 unchanged. All detail experiments remain on hold for photographic qualification.
 
-V8 checks the proposed depth assignments on both sides of each shared
-native center. Tiles include one neighboring master pixel on each side.
+V8 checks each native edge whose endpoints belong to the same depth
+group. At a bend only one side of the cell may support such an edge.
+If guidance removes that assignment, the neighboring master sample must
+retain it with sufficient color agreement. Tiles include one neighboring
+master pixel on each side.
 Only the tile interior contributes to the output and pixel counts. A
 conflicting direction or loss of a supported center triggers local
 validity-weighted interpolation in both relative and calibrated depth.
@@ -480,15 +483,25 @@ both derivatives.
 
 Exposure starts from the original valid support. It estimates tail
 levels from contiguous paths with a margin for local scatter. A step
-can span one or two consecutive differences in the same direction.
-Both outer flanks need full in-frame support. A missing flank cannot
-be supplied by padding.
+can span up to five consecutive nonzero differences in the same direction.
+Both outer flanks need full in-frame support. The score tapers with flank
+variation and imbalance. The smallest increment bounds the allowance for
+a partial ramp. Each difference contributes at most once, even when
+several windows cover it. Padding cannot supply a missing flank.
 
 V8 compares affine and quadratic predictions on withheld spatial
 blocks. Ordered change, local linearity and residual variation help
 grade confidence near a decision boundary. A separate response for
 well-separated stable regions requires complete local windows and
-supporting transitions. That contribution is capped at half strength.
+supporting transitions. To measure separation, V8 averages native depths
+over ranks 20–30% and 70–80%. A gradual weight around each level keeps a
+tied wall from changing membership all at once. The transition width uses
+the largest of the noise floor, local jitter margin and 10% of the full
+response span, capped at half the separation. Regional confidence is
+capped at half strength. As it increases, V8 blends in a second noise
+estimate sampled two native pixels apart. This wider check requires
+valid support across its own stencil and only affects samples that
+the one-pixel check left untouched.
 The response weight controls the photographic edit only. Smooth
 correlated error can still look like geometry, and complex slopes can
 receive no edit. Check both genuine slopes and noise-only controls.
@@ -506,9 +519,9 @@ hash. Direct export checks the alignment method, refinement and policy
 even if a caller recomputes an alignment digest. Verify the complete
 generation before trusting external evidence.
 
-Only V8 binds the continuity and stable exposure modules. The original
-V8 policy from `b0221b12` is readable by its exact canonical digest.
-Use its original environment to replay it. Current preparation records
+Only V8 binds the continuity and stable exposure modules. The previous
+V8 policies from `b0221b12` and `cddb23b9` are readable by their exact
+canonical digests. Replay each in its original environment. Current preparation records
 the revised policy and source identities. Old plans remain readable with the
 specific module inventories their writers emitted, including pre-color
 bilinear, guided V3 and V4. Parsing preserves canonical bytes and never

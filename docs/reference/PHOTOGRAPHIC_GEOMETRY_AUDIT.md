@@ -125,10 +125,16 @@ contract.
 
 The [opt-in V8 detail recipe](LUX_DEPTH_V6.md#experimental-v8-continuity-and-exposure)
 checks the proposed depth on both sides of a shared native center.
-Test a continuous rail against two different background tones as well
-as a real gap. Inspect both orientations at fractional scale and at tile
-seams. Compare a short panel ramp before and after a one-pixel shift
-and measure gain across gently curved surfaces at both resolutions.
+Test a sloped rail where a band matches the wall and where the background
+changes tone. Include a genuine gap. Inspect both orientations at
+fractional scale and at tile seams. Require a four-connected path between
+fixed anchors inside the valid reference rail at supported resolutions.
+Report the narrowest row or column, missing pixels and spill in each map.
+Compare a short panel ramp before and after a one-pixel shift. Perturb
+one wall sample by one float32 step and vary disk occupancy around 25%.
+Measure signed contrast, center gain and the 99th percentile of absolute
+gain differences over common valid pixels at both resolutions. Report
+boundary, textured-band and interior differences separately.
 A narrowly defined isolated extreme may be replaced on the interpolation
 copy only. Compare raw samples, relative and calibrated profiles, validity
 and photographic gain separately. Inspect the full rail across tile seams

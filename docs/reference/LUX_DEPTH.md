@@ -154,11 +154,12 @@ color handling and edit settings fixed. From each retained parent, run
 `finish` into separate new directories, selecting `--depth-refinement`
 with `guided_bilinear_v4` for the default, `guided_bilinear_v7` for
 the original regional exposure guide and `guided_bilinear_v8` for the
-experimental continuity and exposure safeguards. V8 checks both depth
-assignments at shared native centers and averages ranks 70% through 80%
-for its exposure reference. Split steps need complete flanks. Surface
-confidence can attenuate the edit. Inspect absolute brightness and local
-contrast separately.
+experimental continuity and exposure safeguards. V8 checks shared native
+edges, including turns in thin diagonal features. Short monotone ramps
+need complete flanks. Stable regions use averages around both quartiles
+and a gradual membership test. The exposure reference still averages
+ranks 70% through 80%. Inspect absolute brightness and local contrast
+separately.
 A smooth or partly visible surface can receive no depth adjustment.
 
 The proposed qualification uses 20 held-out photographs across at least
