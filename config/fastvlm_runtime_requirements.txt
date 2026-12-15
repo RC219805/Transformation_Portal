@@ -43,7 +43,7 @@ packaging==26.2
 pandas==3.0.2
 pillow==13.0.0
 propcache==0.5.4
-protobuf==7.36.2
+protobuf==7.37.0
 pyaml==26.7.0
 pyarrow==25.0.1
 pydantic==2.13.4
