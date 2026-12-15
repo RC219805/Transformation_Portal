@@ -28,6 +28,8 @@ _RAMP_ALLOWANCE = 0.1
 _UNIFORM_JUMP_FRACTION = 1 - regional._MAX_FLANK_FRACTION**2
 _LAG_DIVISOR = 16
 _STEP_ENERGY = (regional._MIN_STEP_ENERGY, 0.75)
+_SHORT_STEP_DIFFERENCES = 2
+_RAMP_ENERGY = (_STEP_ENERGY[1], 1.0)
 _PREDICTION = (1 / 3, 0.375)
 _MIN_IMPROVED_FRACTION = 0.75
 _ORDERED = (0.90, 0.98)
@@ -46,7 +48,7 @@ _QUARTILE_BANDS = ((20, 30), (70, 80))
 def stable_policy() -> dict[str, Any]:
     """Freeze the V8 support, scale, prediction and exposure reference rules."""
     return {
-        "method": "connected_native_stable_exposure_v3",
+        "method": "connected_native_stable_exposure_v4",
         "support": "strict_majority_four_connected_2x2",
         "minimum_samples": regional._MIN_SAMPLES,
         "minimum_coherence": regional._MIN_COHERENCE,
@@ -59,6 +61,9 @@ def stable_policy() -> dict[str, Any]:
         "ramp_minimum_increment_allowance": _RAMP_ALLOWANCE,
         "minimum_step_energy": _STEP_ENERGY[0],
         "full_step_energy": _STEP_ENERGY[1],
+        "short_step_differences": _SHORT_STEP_DIFFERENCES,
+        "extended_ramp_energy": list(_RAMP_ENERGY),
+        "step_confidence": "maximum_short_or_extended",
         "maximum_flank_fraction": regional._MAX_FLANK_FRACTION,
         "minimum_flank_balance": _MIN_FLANK_BALANCE,
         "flank_epsilon": _FLANK_EPSILON,
@@ -155,9 +160,10 @@ def _taper(values: np.ndarray, interval: tuple[float, float]) -> np.ndarray:
 
 def _run_weights(
     delta: np.ndarray, magnitude: np.ndarray, full: np.ndarray, left: np.ndarray, right: np.ndarray
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Score complete monotone windows and keep one contribution per pair."""
     weights = np.zeros_like(delta)
+    short = weights
     dominant = np.zeros_like(delta)
     clipped = np.zeros_like(full)
     # The widest possible run bounds the jump from above. The original
@@ -177,6 +183,10 @@ def _run_weights(
             smallest = np.minimum(smallest[extend], increment)
         if not rows.size:
             break
+        if end == _SHORT_STEP_DIFFERENCES:
+            # Keep the strongest one- or two-pair explanation before
+            # allowing the search to absorb surrounding texture.
+            short = weights.copy()
         # Exclude all the differences inside the candidate. Each outer
         # shoulder must still have its own complete in-frame footprint.
         before, after = left[rows, cols], right[rows + end, cols]
@@ -194,14 +204,15 @@ def _run_weights(
             dominant[index] = np.maximum(dominant[index], strength)
             clipped[index] |= missing
     weights[clipped] = 0
-    return weights, dominant - weights, clipped
+    short[clipped] = 0
+    return weights, short, dominant - weights, clipped
 
 
-def _transition_support(field: np.ndarray, support: np.ndarray, sd: float) -> tuple[float, float, float]:
+def _transition_support(field: np.ndarray, support: np.ndarray, sd: float) -> tuple[float, float, float, float]:
     """Both stable flanks and coherent cross-frame jumps need complete footprints."""
     radius = regional._window_radius(field.shape)
     width = 4 * radius + 1
-    energy = stable = unsupported = edge = 0.0
+    energy = stable = short = unsupported = edge = 0.0
     for values, valid in ((field, support), (field.T, support.T)):
         pairs = valid[1:] & valid[:-1]
         delta = np.diff(values, axis=0)
@@ -216,8 +227,9 @@ def _transition_support(field: np.ndarray, support: np.ndarray, sd: float) -> tu
         left = left * (2 * radius + 1) - magnitude
         right = variation - magnitude - left
         balanced = np.minimum(left, right) + _FLANK_EPSILON >= _MIN_FLANK_BALANCE * np.maximum(left, right)
-        supported, rejected, clipped = _run_weights(delta, magnitude, full, left, right)
+        supported, direct, rejected, clipped = _run_weights(delta, magnitude, full, left, right)
         stable += float((square * supported).sum())
+        short += float((square * direct).sum())
         unsupported += float((square * rejected).sum())
         # A coherent line of partial steps cannot replace a missing flank.
         full &= ~clipped
@@ -234,8 +246,8 @@ def _transition_support(field: np.ndarray, support: np.ndarray, sd: float) -> tu
         if enough.any():
             edge = max(edge, float(np.max(np.abs(jumps[enough]) / counts[enough])))
     if not energy:
-        return 0.0, 0.0, 0.0
-    return stable / energy, edge / sd if sd else 0.0, unsupported / energy
+        return 0.0, 0.0, 0.0, 0.0
+    return stable / energy, short / energy, edge / sd if sd else 0.0, unsupported / energy
 
 
 def _prediction(field: np.ndarray, support: np.ndarray, *, quadratic: bool = False) -> tuple[float, int, int]:
@@ -420,9 +432,15 @@ def stable_response(evidence: DepthEvidence) -> tuple[dict[str, Any], np.ndarray
     detail.bound_surface(field, support)
     field = field.astype(np.float64)
     trend, sd = regional._plane_fraction(field, support)
-    steps, edge, unsupported = _transition_support(field, support, sd)
-    signal.update(trend_fraction=trend, step_energy=steps, edge_sd=edge, unsupported_step_energy=unsupported)
-    step_weight = 1.0 if edge >= regional._MIN_EDGE_SD else _confidence(steps, _STEP_ENERGY)
+    steps, short, edge, unsupported = _transition_support(field, support, sd)
+    signal.update(
+        trend_fraction=trend, step_energy=steps, short_step_energy=short, edge_sd=edge, unsupported_step_energy=unsupported
+    )
+    # Wider runs offer more chances to explain unrelated texture. Require
+    # stronger agreement before they can authorize a frame-wide edit.
+    step_weight = max(_confidence(short, _STEP_ENERGY), _confidence(steps, _RAMP_ENERGY))
+    if edge >= regional._MIN_EDGE_SD:
+        step_weight = 1.0
     signal["step_weight"] = step_weight
     if step_weight < 1.0:
         # A masked step can predict distant quadrants even though one flank

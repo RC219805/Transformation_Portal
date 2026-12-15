@@ -67,10 +67,37 @@ def test_transition_support_tapers_smoothly_through_the_flank_limit():
         # absorb them as part of a longer monotone transition.
         profile = np.repeat([fraction / 2, 0, 1, 1 - fraction / 2], [12, 2, 2, 12])
         field = np.broadcast_to(profile, (28, 28))
-        score, _, _ = _transition_support(field, np.ones_like(field, bool), field.std())
+        score = _transition_support(field, np.ones_like(field, bool), field.std())[0]
         scores.append(score)
     assert scores[0] > 0.95 and scores[-1] < 0.05
     assert np.all((-0.1 < np.diff(scores)) & (np.diff(scores) <= 0))
+
+
+@pytest.mark.parametrize("length", [2, 3, 4, 5])
+def test_ramp_confidence_respects_independent_texture_energy(length):
+    y, x = np.indices((196, 196))
+    inset = np.minimum.reduce((x - 32, 163 - x, y - 32, 163 - y))
+    panel = np.clip(inset / length, 0, 1)
+    texture = np.where(y < 16, 2 * ((x + y) % 2) - 1, 0)
+
+    def energy(field):
+        return sum(np.square(np.diff(field, axis=axis)).sum() for axis in (0, 1))
+
+    # The gradients are disjoint. Their squared sums set the exact share of
+    # total variation carried by a fully supported panel on a textured wall.
+    contrasts = []
+    for share, expected in ((0.75, 0), (0.8125, 0.15625), (0.875, 0.5), (0.9375, 0.84375), (1, 1)):
+        amount = np.sqrt(energy(panel) * (1 / share - 1) / energy(texture))
+        gain, signal, aligned = _gain(_scene(10 - 2 * panel + 2 * amount * texture))
+        assert aligned.valid_mask.all()
+        assert aligned.relative_depth[96, 96] < aligned.relative_depth[180, 180]
+        assert signal["step_energy"] == pytest.approx(share, abs=2e-5)
+        assert signal["step_weight"] == pytest.approx(1 if length == 2 else expected, abs=2e-5)
+        contrasts.append(gain[96, 96] - gain[180, 180])
+    assert min(contrasts) > 8
+    assert contrasts[-1] >= 0.95 * 18.9207
+    if length > 2:
+        assert contrasts[0] < contrasts[-1] * 0.6
 
 
 @pytest.mark.parametrize("length", [3, 4, 5])
