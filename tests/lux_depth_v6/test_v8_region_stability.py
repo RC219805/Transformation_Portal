@@ -9,7 +9,14 @@ from tests.lux_depth_v6.test_noise_aware_exposure import _scene
 from tests.lux_depth_v6.test_v8_exposure import _gain, _paired_scene
 from transformation_portal.core.image_artifact import ImageMaster
 from transformation_portal.lux_depth_v5.regional_exposure import _regional_guide
-from transformation_portal.lux_depth_v5.stable_exposure import _exposure_samples, _region_weight, _second_lag_weight
+from transformation_portal.lux_depth_v5.stable_exposure import (
+    _confidence_field,
+    _exposure_samples,
+    _plateau_offsets,
+    _plateau_response,
+    _region_weight,
+    _second_lag_weight,
+)
 
 pytestmark = pytest.mark.regression
 
@@ -190,3 +197,109 @@ def test_tail_influence_fades_only_on_complete_isolated_support(wall, spike, adj
     support[3, 3] = True
     raw[3, 3] = spike
     assert _exposure_samples(raw, support, 10, 20)[12] == np.clip(spike, 10, 20)
+
+
+@pytest.mark.parametrize("period,offset", [(14, 0), (16, 0), (16, 1), (32, 0), (64, 0)])
+def test_distant_texture_on_fixed_master_does_not_rescale_panel_gain(period, offset):
+    h, w = 1008, 2016
+    master = ImageMaster(np.full((h, w, 3), 0.5, np.float32), "a" * 64, 32)
+    y, x = np.ogrid[:h, :w]
+    interior = (np.abs(y - h // 2) <= 100) & (np.abs(x - w // 2) <= 200)
+
+    def surfaces(u, v):
+        x, y = w * u - offset, h * v - offset
+        inset = np.minimum(np.minimum(x - 607, 1409 - x), np.minimum(y - 303, 705 - y))
+        texture = np.sin(2 * np.pi * w * u / period) * np.sin(2 * np.pi * h * v / period)
+        return 10 - np.clip(0.5 + inset / 4, 0, 1) + np.where(h * v < 64, 0.2 * texture, 0)
+
+    low, first = _paired_scene(master, 518, surfaces)
+    high, second = _paired_scene(master, 1008, surfaces)
+    np.testing.assert_array_equal(first[interior], second[interior])
+    for gain in (low, high):
+        assert gain[h // 2, w // 2] - gain[h // 2, 64] >= 0.95 * 18.9207
+    assert np.max(np.abs(low[interior] - high[interior])) <= 0.25
+
+
+@pytest.mark.parametrize(
+    "size,sigma,width,radius,origin",
+    [(518, 0.085, 2, 75, 0), (518, 0.085, 2, 88, 0.35), (1008, 0.06, 2, 171, 0.35), (1008, 0.06, np.sqrt(2), 171, 0)],
+)
+def test_shifted_oblique_panel_keeps_same_depth_gain(size, sigma, width, radius, origin):
+    master = ImageMaster(np.full((size, 2 * size, 3), 0.5, np.float32), "a" * 64, 32)
+    band = np.random.default_rng(42).standard_normal((round(size / 31.5), size))
+
+    def panel(u, v, shift):
+        x = size * u - 0.5 - size // 2 - (shift + origin) / 2
+        y = size * v / 2 - 0.5 - size // 4
+        inset = (radius - np.abs(x) - np.abs(y)) / np.sqrt(2)
+        depth = (10 - np.clip(0.5 + 2 * inset / width, 0, 1)).astype(np.float32)
+        depth[: len(band)] += sigma * band
+        return depth
+
+    left, first = _paired_scene(master, size, lambda u, v: panel(u, v, 0))
+    right, second = _paired_scene(master, size, lambda u, v: panel(u, v, 1))
+    center = (size // 2, size)
+    assert first[center] == second[center]
+    for gain in (left, right):
+        assert gain[center] - gain[size // 2, 0] >= (10 if radius == 75 else 0.95 * 18.9207)
+    delta = np.abs(left - right)
+    assert delta[center] <= 0.25
+    assert np.percentile(delta[first == second], 99) <= 0.25
+
+
+@pytest.mark.parametrize("foreground,background", [(10, 20), (20, 10)])
+def test_scattered_opposite_plane_samples_retain_local_detail_and_remote_gain(foreground, background):
+    y, x = np.indices((168, 168))
+    disk = np.hypot(y - 83.5, x - 83.5) < 0.3 * 168
+    raw = np.where(disk, foreground, background).astype(np.float32)
+    reference, _, _ = _gain(_scene(raw))
+    # 56 separated points inside the disk. Keep their local assignments
+    # even while limiting their collective influence on the exposure fit.
+    changed = np.zeros_like(disk)
+    changed[54:113:9, 55:81:7] = True
+    changed[54:113:9, 91:118:7] = True
+    raw[changed] = background
+    gain, _, aligned = _gain(_scene(raw))
+    assert aligned.valid_mask.all()
+    assert np.all(aligned.relative_depth[changed] == aligned.relative_depth[0, 0])
+    np.testing.assert_allclose(gain[changed], reference[0, 0], rtol=0, atol=0.01)
+    np.testing.assert_allclose(gain[~changed], reference[~changed], rtol=0, atol=0.01)
+
+
+def test_distant_texture_cannot_confirm_a_masked_step():
+    n = 518
+    y, x = np.indices((n, n))
+    wall = np.where(x < n // 2, 10.0, 20.0)
+    # Stagger holes on opposite flanks. There is no complete crossing.
+    sky = ((x == n // 2 - 10) & (y < n - 10)) | ((x == n // 2 + 10) & (y > 8))
+    stripes = np.where(y < 64, 2 * ((x // 19) % 2) * np.sign(15 - wall), 0)
+    depth = np.where(y >= n - 12, 10 + 10 * ((x + y) % 2), wall + stripes)
+    gain, signal, _ = _gain(_scene(depth, sky=sky))
+    assert signal["plateau_weight"] == 0
+    assert signal["weight"] == 0 and not gain.any()
+
+
+def test_confidence_preserves_diagonal_support_incomplete_rings_and_borders():
+    values = np.zeros((9, 9))
+    values[0, 0] = values[3, 3] = values[4, 4] = values[7, 7] = 1
+    support = np.ones_like(values, bool)
+    support[6, 7] = False
+    np.testing.assert_array_equal(_confidence_field(values, support), values)
+    support[6, 7] = True
+    result = _confidence_field(values, support)
+    assert result[7, 7] == 0 and values[7, 7] == 1
+    assert np.count_nonzero(values != result) == 1
+
+
+def test_plateau_estimate_needs_quiet_interiors_and_retains_local_order():
+    field = np.repeat([0.0, 0.8], 84)[None, :].repeat(168, axis=0)
+    support = np.ones_like(field, bool)
+    assert _plateau_response(field, support, 0.25)[0] == 1
+    assert _plateau_response(field, support, 0.125)[0] == 0
+    field[:, ::2] += 0.1
+    assert _plateau_response(field, support, 0.25)[0] == 0
+    delta = np.linspace(-1.0, 1.0, 1001)
+    result = _plateau_offsets(delta, 1.0, 0.8)
+    assert np.all(np.diff(result) > 0)
+    np.testing.assert_allclose(result, -result[::-1], atol=1e-14)
+    np.testing.assert_array_equal(result[[0, 500, 1000]], [-1, 0, 1])
