@@ -132,11 +132,19 @@ fixed anchors inside the valid reference rail at supported resolutions.
 Report the narrowest row or column, missing pixels and spill in each map.
 Shift a guidance band across a narrow supported rail. Check whether
 adjacent rows share an edge. Counting occupied rows misses diagonal-only
-contact. Confirm that a true gap remains open.
+contact. Confirm that a true gap remains open. Count detached foreground
+pixels separately. The main path can survive while one calibrated sample
+remains disconnected from an oblique rail.
 
-Compare a short panel ramp before and after a one-pixel shift with the
-same remote texture. Measure gain differences within the unchanged
-interior as well as over the full image. Perturb one wall sample by one
+Compare two-, three- and four-pixel panel ramps before and after a
+one-pixel shift on both axes. Hold the remote texture fixed within each
+pair and repeat with different noise seeds. Measure gain differences on
+identical-depth pixels, in the panel interior and over the full image.
+Near full step confidence, change one native sample of a periodic wall
+by one float32 increment. Compare `second_lag_weight`, the smoothed
+sample count and the gain change on the opposite side of the wall.
+
+Perturb one wall sample by one
 float32 step and vary disk occupancy around 25%. Include a slatted
 surface whose local range is close to 10% of the normalized span.
 Measure signed contrast, center gain and the 99th percentile of absolute

@@ -500,6 +500,15 @@ endpoint can lose squared energy when sampled between pixels. V8 adjusts
 its contribution using the interior slope, with less adjustment as flank
 variation grows. Overlapping runs cannot add the same correction twice.
 
+If the edge is too narrow to resolve an interior slope, one large
+difference and two smaller differences may describe the same transition.
+V8 limits the estimated slope to half the jump. For one or two differences,
+the adjustment needs a similar rise in the same direction on a parallel
+scanline one window radius away. The score fades with disagreement. A
+dominant sample can only lose excess energy, while a partial sample can
+recover energy. This bound protects exposure against sampling position.
+It cannot recover the original width of an undersampled feature.
+
 V8 compares the energy share supported by short steps with the share
 supported by all runs. The first score rises from zero to full
 confidence over 50–75% support. The wider
@@ -524,7 +533,12 @@ response span, capped at half the separation. Regional confidence is
 capped at half strength. As it increases, V8 blends in a second noise
 estimate sampled two native pixels apart. This wider check requires
 valid support across its own stencil and only affects samples that
-the one-pixel check left untouched.
+the one-pixel check left untouched. Its blend starts at twice the regional
+weight. Once direct step confidence exceeds the regional cap of 0.5,
+a smoothstep reduces the blend to zero at 1. Inspect `second_lag_weight`
+in the active native signal alongside `smoothed_samples`. The count alone
+cannot tell how strongly the wider filter affected the result.
+
 The response weight controls the photographic edit only. Smooth
 correlated error can still look like geometry, and complex slopes can
 receive no edit. Check both genuine slopes and noise-only controls.
@@ -543,7 +557,7 @@ even if a caller recomputes an alignment digest. Verify the complete
 generation before trusting external evidence.
 
 Only V8 binds the continuity and stable exposure modules. The previous
-V8 policies from `b0221b12`, `cddb23b9`, `a82691de` and `ee5a3b89`
+V8 policies from `b0221b12`, `cddb23b9`, `a82691de`, `ee5a3b89` and `1cf4b8e4`
 are readable by their exact canonical digests. Replay each in its original environment.
 Current preparation records the revised policy and source identities.
 Old plans remain readable with the
