@@ -15031,7 +15031,7 @@
       ],
       "prior_classification": null,
       "prior_review_status": null,
-      "source_commit": "eaa6a9e9f257118628555e15997d301b7d7f677d",
+      "source_commit": "78a6d7b8a458654997a6d44d15426e6333b2678a",
       "content_sha256": "00010137c6f4200320a52c7c23dc0a2dad4caf541e7378ac930e430de2f361c2",
       "source_sha256": {
         "Makefile": "7f0c0e53d388c07bfcc660a97d4ead295e5ee84529c542d4b1452568acff8ddc",
@@ -15096,7 +15096,7 @@
         "src/transformation_portal/lux_depth_v5/surface_continuity.py": "220315caeea4f0a6cb22eb05b07f5146bd56154579beae324b48251373768686",
         "src/transformation_portal/lux_depth_v5/regional_exposure.py": "64833c5a03a9c122b441b3a31e2243d2620a38ff96307cef71d23dfdc2dc7c56",
         "tests/lux_depth_v6/test_v8_geometry.py": "f34757116fdfa755fbb8639a08458b769262d0ee5a7818f251d60e1245970021",
-        "tests/lux_depth_v6/test_v8_exposure.py": "e3a1d64a1ac4a098cfa70894528e3a7a959478c3d36b20e3673d5c4107edb150",
+        "tests/lux_depth_v6/test_v8_exposure.py": "8e1d92b5a119fe6a6fc5fbc09d4c145d766b1d0a96f88a834be6d6075d6ffc93",
         "tests/lux_depth_v6/test_v8_region_stability.py": "8dae8cc2a6a63a9e1ff58f9dcc44a31cb3659eee45ff2f5d7836e57470ca0d39",
         "tests/fixtures/lux_depth_v6/initial_v8_policy.json": "1d130d729c35b69e100660ab1554f508d06d0d6e6930f8590456a08afd1a1924",
         "tests/fixtures/lux_depth_v6/cddb23b9_v8_policy.json": "6e11d1cfe92a5d2e1490d8c91f6805440d5f48d13ba587659892705de6b9f45d",
