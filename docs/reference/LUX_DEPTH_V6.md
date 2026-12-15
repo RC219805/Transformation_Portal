@@ -485,8 +485,17 @@ singleton can still be suppressed. Inspect the native map alongside
 both derivatives.
 
 Exposure starts from the original valid support. It estimates tail
-levels from contiguous paths with a margin for local scatter. A step
-can span up to five consecutive nonzero differences in the same direction.
+levels from contiguous paths with a margin for local scatter. A sample
+outside that range can still look like a step after clipping. When all
+eight neighbors are valid, the exposure fit blends the clipped extreme
+toward the closest neighbor in depth. The blend rises smoothly as the
+ratio beyond the limit grows from one to two and the separation grows
+from half to all of the supported range. The ratio is sample over upper
+limit for a far spike and lower limit over sample for a near spike.
+A neighbor at the same extreme, even diagonally, prevents this correction.
+The fit uses no RGB evidence and leaves native and exported depth intact.
+
+A step can span up to five consecutive nonzero differences in the same direction.
 Both outer flanks need full in-frame support. The score tapers with flank
 variation and imbalance. The smallest increment bounds the allowance for
 a partial ramp. Each difference contributes at most once, even when

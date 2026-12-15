@@ -153,8 +153,12 @@ boundary, textured-band and interior differences separately. Vary the
 share of transition energy on a ramp independently of the surrounding
 texture. Compare the short-step and full-run energy fractions against
 exposure weight. An unchanged depth map can still carry a large gain shift.
-A narrowly defined isolated extreme may be replaced on the interpolation
-copy only. Compare raw samples, relative and calibrated profiles, validity
+Check isolated extremes separately on the interpolation copy and in
+the exposure fit. Place near and far impulses inside a flat region, then
+compare gain on both sides of a distant step. Repeat with a diagonal
+neighbor at the same depth and with incomplete support. The exposure
+fit tapers an isolated impulse independently of the RGB guide.
+Compare raw samples, relative and calibrated profiles, validity
 and photographic gain separately. Inspect the full rail across tile seams
 and count both splits and completely missing rows. A gain change alone
 does not establish a change in surface geometry.

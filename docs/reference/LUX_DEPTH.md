@@ -156,7 +156,10 @@ with `guided_bilinear_v4` for the default, `guided_bilinear_v7` for
 the original regional exposure guide and `guided_bilinear_v8` for the
 experimental continuity and exposure safeguards. V8 checks shared native
 edges, including turns and changes of side between adjacent scanlines.
-It measures ramps in native intervals. For very narrow transitions, a
+V8 reduces the exposure influence of an isolated depth spike when all
+eight neighbors support the opposite side of the depth range. This check
+uses native depth and leaves the exported surface unchanged.
+V8 measures ramps in native intervals. For very narrow transitions, a
 single jump and two partial steps may represent the same edge. V8 limits
 the influence of such a jump when a nearby scanline supports it. Both
 flanks need complete support. Longer ramps need stronger evidence to drive
