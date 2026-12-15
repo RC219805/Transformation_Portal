@@ -24,17 +24,23 @@ _PLATEAU_EXCESS = (0.01, 0.02)
 _PLATEAU_TOTAL = (0.625, 0.75)
 _PLATEAU_SPAN = (0.5, 0.75)
 _PLATEAU_TOLERANCE = (0.01, 0.05)
+_PLATEAU_MEMBERSHIP = (0.20, 0.30)
+_IMPULSE_GAP = (0.1, 0.25)
 _MIN_TAIL_EXTENT = 5
 _TAIL_RATIO = (1.0, 2.0)
 _TAIL_SEPARATION = (0.5, 1.0)
 _JITTER_MARGIN = 1.5
-_MIN_FLANK_BALANCE = 0.2
+_QUIET_FLANKS = (0.01, 0.02)
+_QUIET_JUMP = (0.75, 0.9)
 _FLANK_EPSILON = float(np.finfo(np.float32).eps)
 _MAX_TRANSITION_DIFFERENCES = 5
 _FLANK_FRACTION = (0.1, 0.3)
 _FLANK_BALANCE = (0.1, 0.3)
 _RAMP_ALLOWANCE = 0.1
 _UNIFORM_JUMP_FRACTION = 1 - regional._MAX_FLANK_FRACTION**2
+_COHERENCE = (0.4, regional._MIN_COHERENCE)
+_EDGE_SD = (0.8, regional._MIN_EDGE_SD)
+_FALLBACK_REJECTION = (0.4, regional._MIN_STEP_ENERGY)
 _LAG_DIVISOR = 16
 _STEP_ENERGY = (regional._MIN_STEP_ENERGY, 0.75)
 _SHORT_STEP_DIFFERENCES = 2
@@ -60,7 +66,7 @@ _QUARTILE_BANDS = ((20, 30), (70, 80))
 def stable_policy() -> dict[str, Any]:
     """Freeze the V8 support, scale, prediction and exposure reference rules."""
     return {
-        "method": "connected_native_stable_exposure_v7",
+        "method": "connected_native_stable_exposure_v8",
         "support": "strict_majority_four_connected_2x2",
         "minimum_samples": regional._MIN_SAMPLES,
         "minimum_coherence": regional._MIN_COHERENCE,
@@ -79,20 +85,30 @@ def stable_policy() -> dict[str, Any]:
         "phase_energy": "bounded_fractional_endpoints_minimum_interior_slope_v2",
         "phase_short_support": "signed_parallel_axial_and_diagonal_one_radius_complete_flanks",
         "extended_ramp_energy": list(_RAMP_ENERGY),
-        "step_confidence": "maximum_short_or_extended",
+        "step_confidence": "maximum_short_extended_plateau_or_coherent_edge",
+        "fallback_confidence": "maximum_regional_or_trend_times_supported_fraction",
+        "fallback_unsupported_energy": list(_FALLBACK_REJECTION),
+        "plateau_unsupported_energy": [0.0, regional._MIN_STEP_ENERGY],
+        "coherence_balance_and_signed_fraction": list(_COHERENCE),
+        "edge_sd_interval": list(_EDGE_SD),
         "maximum_flank_fraction": regional._MAX_FLANK_FRACTION,
-        "minimum_flank_balance": _MIN_FLANK_BALANCE,
+        "quiet_flank_fraction": list(_QUIET_FLANKS),
+        "quiet_jump_fraction": list(_QUIET_JUMP),
+        "coherence_balance": "energy_weighted_flank_balance",
         "flank_epsilon": _FLANK_EPSILON,
         "uniform_jump_fraction": _UNIFORM_JUMP_FRACTION,
         "minimum_edge_sd": regional._MIN_EDGE_SD,
         "window_radius_divisor": regional._WINDOW_DIVISOR,
         "minimum_noise_ratio": regional._MIN_NOISE_RATIO,
         "normalization": "eight_connected_monotone_path_soft_tails_v1",
-        "plateau_support": "two_quiet_interiors_signed_flank_total_variation_v1",
+        "plateau_support": "two_locally_quiet_interiors_signed_flank_total_variation_v2",
         "plateau_bands": [list(band) for band in _PLATEAU_BANDS],
         "plateau_span": list(_PLATEAU_SPAN),
         "plateau_boundary_density": list(_BOUNDARY_DENSITY),
         "plateau_level_tolerance": list(_PLATEAU_TOLERANCE),
+        "plateau_local_membership": list(_PLATEAU_MEMBERSHIP),
+        "sparse_step_support": "complete_5x5_three_connected_samples",
+        "sparse_step_gap": list(_IMPULSE_GAP),
         "plateau_minimum_coverage": list(_PLATEAU_COVERAGE),
         "plateau_excess_fraction": list(_PLATEAU_EXCESS),
         "plateau_membership": "fractional_window_limited_to_twice_quiet_area",
@@ -305,7 +321,10 @@ def _run_weights(
         # jump beside a noisy wall cannot waive the balance requirement.
         allowance = _RAMP_ALLOWANCE * smallest if end else 0.0
         balance = (np.minimum(before, after) + allowance + _FLANK_EPSILON) / (np.maximum(before, after) + _FLANK_EPSILON)
-        score = strength * _taper(balance, _FLANK_BALANCE)
+        # An almost flat shoulder opposite a perfectly flat one is a quiet
+        # step. Assess variation relative to the jump before comparing sides.
+        quiet = _taper(jump, _QUIET_JUMP) * (1 - _taper((before + after) / jump, _QUIET_FLANKS))
+        score = strength * np.maximum(quiet, _taper(balance, _FLANK_BALANCE))
         missing = (strength > 0) & ~(full[rows, cols] & full[rows + end, cols])
         # Where a ramp resolves a full interior increment, divide total
         # variation by the smallest interior slope to include weak tails.
@@ -343,6 +362,30 @@ def _run_weights(
     return weights, short, dominant - weights, clipped, correction
 
 
+def _coherent_edge(delta: np.ndarray, full: np.ndarray, left: np.ndarray, right: np.ndarray, square: np.ndarray) -> float:
+    """Return the strongest signed line average, weighted by flank agreement."""
+    counts = full.sum(axis=1)
+    enough = counts >= max(regional._MIN_SAMPLES, delta.shape[1] // 2)
+    if not enough.any():
+        return 0.0
+    counts = counts[enough]
+    jumps = delta.sum(where=full, axis=1)[enough]
+    energy = square.sum(where=full, axis=1)[enough]
+
+    # Flat areas elsewhere on this line must not count as balanced
+    # evidence for a one-sided jump at the edge of a texture patch.
+    balance = (np.minimum(left, right) + _FLANK_EPSILON) / (np.maximum(left, right) + _FLANK_EPSILON)
+    balanced_energy = (square * _taper(balance, _FLANK_BALANCE)).sum(where=full, axis=1)[enough]
+    balanced = np.divide(balanced_energy, energy, out=np.zeros_like(energy), where=energy > 0)
+    fraction = np.divide(np.square(jumps), counts * energy, out=np.zeros_like(energy), where=energy > 0)
+
+    # Without matching shoulders the jumps have to be nearly uniform.
+    # Both the required fraction and the agreement fade continuously.
+    required = _UNIFORM_JUMP_FRACTION + _taper(balanced, _COHERENCE) * (_COHERENCE[1] - _UNIFORM_JUMP_FRACTION)
+    agreement = _taper(fraction / required, (_COHERENCE[0] / _COHERENCE[1], 1.0))
+    return float(np.max(agreement * np.abs(jumps) / counts))
+
+
 def _transition_support(
     field: np.ndarray,
     support: np.ndarray,
@@ -366,7 +409,6 @@ def _transition_support(
         left = ndimage.uniform_filter1d(magnitude, 2 * radius + 1, axis=0, origin=radius, mode="constant")
         left = left * (2 * radius + 1) - magnitude
         right = variation - magnitude - left
-        balanced = np.minimum(left, right) + _FLANK_EPSILON >= _MIN_FLANK_BALANCE * np.maximum(left, right)
         supported, direct, rejected, clipped, adjusted = _run_weights(delta, magnitude, full, left, right, variation, radius)
         # Integrate the supported absolute rise across both axes. Dividing
         # by image length keeps a sampled boundary's contribution stable
@@ -384,18 +426,8 @@ def _transition_support(
         unsupported += float((adjusted * rejected).sum())
         # A coherent line of partial steps cannot replace a missing flank.
         full &= ~clipped
-        counts = full.sum(axis=1)
-        jumps = np.sum(delta, where=full, axis=1)
-        # A genuine transition may have texture on only one surface. In this
-        # case require the signed jumps to agree closely along the boundary.
-        balanced_count = (full & balanced).sum(axis=1)
-        threshold = np.where(
-            balanced_count >= regional._MIN_COHERENCE * counts, regional._MIN_COHERENCE, _UNIFORM_JUMP_FRACTION
-        )
-        coherent = np.square(jumps) >= threshold * counts * square.sum(where=full, axis=1)
-        enough = coherent & (counts >= max(regional._MIN_SAMPLES, valid.shape[1] // 2))
-        if enough.any():
-            edge = max(edge, float(np.max(np.abs(jumps[enough]) / counts[enough])))
+        if sd:
+            edge = max(edge, _coherent_edge(delta, full, left, right, square))
     if signal is not None:
         signal["short_boundary_density"] = boundary / sum(field.shape)
     if not energy:
@@ -593,12 +625,17 @@ def _plateau_response(field: np.ndarray, support: np.ndarray, short_boundary_den
 
     def coverage(level: float) -> tuple[float, float]:
         error = np.maximum(high - level, level - low) / span
-        quiet = float((1 - _taper(error, _PLATEAU_TOLERANCE)).sum() / count)
+        # A sloping wall can span many times its local variation. Measure
+        # quietness over a complete local window and require membership
+        # near this level so an intermediate surface cannot count twice.
+        membership = 1 - _taper(error, _PLATEAU_MEMBERSHIP)
+        quiet = float((membership * local_stability).sum() / count)
         # A partial endpoint contributes fractional area as the edge moves.
         # At least half of each plane must still be quiet interior.
         area = float((1 - _taper(error, (0.0, 1.0))).sum() / count)
         return quiet, min(2 * quiet, area)
 
+    local_stability = 1 - _taper((high - low) / span, _PLATEAU_TOLERANCE)
     first, near_area = coverage(near)
     second, far_area = coverage(far)
     confidence *= _confidence(min(near_area, far_area), _PLATEAU_COVERAGE)
@@ -649,6 +686,42 @@ def _confidence_field(field: np.ndarray, support: np.ndarray) -> np.ndarray:
     return clean
 
 
+def _sparse_step_field(field: np.ndarray, support: np.ndarray) -> np.ndarray:
+    """Limit isolated single and paired returns in the exposure fit only.
+
+    A line through the center has two neighbors. At a line endpoint its
+    continuation reaches the outer ring. Keep either form of support,
+    including diagonal paths. Never infer isolation across invalid samples.
+    """
+    center = field[2:-2, 2:-2]
+    cutoff = _IMPULSE_GAP[0]
+    # With at most one close neighbor, either both vertical or both
+    # horizontal neighbors are separated from the center.
+    vertical = (np.abs(center - field[1:-3, 2:-2]) > cutoff) & (np.abs(center - field[3:-1, 2:-2]) > cutoff)
+    horizontal = (np.abs(center - field[2:-2, 1:-3]) > cutoff) & (np.abs(center - field[2:-2, 3:-1]) > cutoff)
+    y, x = np.nonzero(vertical | horizontal)
+    if not y.size:
+        return field
+    y += 2
+    x += 2
+    complete = ndimage.minimum_filter(support, size=5, mode="constant", cval=0)[y, x]
+    y, x = y[complete], x[complete]
+    near = np.stack([field[y + i, x + j] for i in range(-1, 2) for j in range(-1, 2) if i or j])
+    near.sort(axis=0)
+    low, high = near[1], near[-2]
+    for i in range(-2, 3):
+        for j in range(-2, 3):
+            if max(abs(i), abs(j)) == 2:
+                outer = field[y + i, x + j]
+                np.minimum(low, outer, out=low)
+                np.maximum(high, outer, out=high)
+    values = field[y, x]
+    gap = values - np.clip(values, low, high)
+    result = field.copy()
+    result[y, x] -= gap * _taper(np.abs(gap), _IMPULSE_GAP)
+    return result
+
+
 def stable_response(evidence: DepthEvidence) -> tuple[dict[str, Any], np.ndarray | None]:
     """Fit a bounded exposure guide independently of the exported surface."""
     from .photography import _DetailRange
@@ -681,7 +754,7 @@ def stable_response(evidence: DepthEvidence) -> tuple[dict[str, Any], np.ndarray
     field[support] = (samples.astype(np.float64) - detail.low) / detail.interpolation_unit
     detail.bound_surface(field, support)
     field = field.astype(np.float64)
-    scored = _confidence_field(field, support)
+    scored = _confidence_field(_sparse_step_field(field, support), support)
     trend, sd = regional._plane_fraction(scored, support)
     steps, short, edge, unsupported = _transition_support(scored, support, sd, signal=signal)
     signal.update(
@@ -693,21 +766,21 @@ def stable_response(evidence: DepthEvidence) -> tuple[dict[str, Any], np.ndarray
     plateau, span = _plateau_response(scored, support, signal["short_boundary_density"])
     plateau *= 1.0 - _confidence(unsupported, (0.0, regional._MIN_STEP_ENERGY))
     signal.update(plateau_weight=plateau, plateau_span=span)
-    step_weight = max(step_weight, plateau)
-    if edge >= regional._MIN_EDGE_SD:
-        step_weight = 1.0
-    signal["step_weight"] = step_weight
+    coherent = _confidence(edge, _EDGE_SD)
+    step_weight = max(step_weight, plateau, coherent)
+    fallback = 1.0 - _confidence(unsupported, _FALLBACK_REJECTION)
+    signal.update(step_weight=step_weight, coherent_weight=coherent, fallback_weight=fallback)
     if step_weight < 1.0:
         # A masked step can predict distant quadrants even though one flank
         # is missing. The slope route cannot authorize such a boundary.
-        if unsupported >= regional._MIN_STEP_ENERGY:
+        if not fallback and not step_weight:
             return {**signal, "weight": 0.0, "reason": "insufficient_step_support"}, None
         signal["region_weight"] = _region_weight(field, support, samples, signal)
         signal["trend_weight"] = _trend_weight(field, support, signal, sd)
-        signal["weight"] *= max(step_weight, signal["trend_weight"], signal["region_weight"])
+        signal["weight"] *= max(step_weight, fallback * max(signal["trend_weight"], signal["region_weight"]))
         if not signal["weight"]:
             return {**signal, "reason": "unconfirmed_spatial_trend"}, None
-    lag_weight = _second_lag_weight(step_weight, signal.get("region_weight", 0.0))
+    lag_weight = _second_lag_weight(step_weight, fallback * signal.get("region_weight", 0.0))
     signal["second_lag_weight"] = lag_weight
     guide, signal["smoothed_samples"] = regional._regional_guide(field, support, second_lag_weight=lag_weight)
     signal["center"] = _quantile_average(_confidence_field(guide, support)[support], _CENTER_INTERVAL)

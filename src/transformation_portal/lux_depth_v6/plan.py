@@ -38,6 +38,7 @@ _CONTINUITY_V8_POLICY_SHA256 = "6e3ae7ff43b80e713916e8b39ccd63a75f450a2e0578074e
 _MIXED_V8_POLICY_SHA256 = "263713925e642c28bfc37ee6de205eed82aab794d14e00a8969191d59bfbfab2"  # ee5a3b89
 _PHASE_V8_POLICY_SHA256 = "a8c09bf7ae4d23ad9d4e166ba0f84f37f410a715a3afa92f9bffd9726131649f"  # 1cf4b8e4
 _EXPOSURE_V8_POLICY_SHA256 = "6c73875a9d5ba2353819e26d81cb79b3c6ef832822f1550ad601b8e1b08f2657"  # fd3b94ed
+_GRID_V8_POLICY_SHA256 = "f36228e59b2f05761526072400d0d1464e537007079112cb6778e6b86f62f12f"  # fdf079d4
 _STABLE_MODULES = (
     "transformation_portal.lux_depth_v5.stable_exposure",
     "transformation_portal.lux_depth_v5.surface_continuity",
@@ -112,6 +113,7 @@ def _inventory_refinement(payload: dict[str, Any]) -> str | None:
         _MIXED_V8_POLICY_SHA256,
         _PHASE_V8_POLICY_SHA256,
         _EXPOSURE_V8_POLICY_SHA256,
+        _GRID_V8_POLICY_SHA256,
     ):
         return STABLE_REFINEMENT
     return DepthMapRecipe.from_payload(recorded).refinement
