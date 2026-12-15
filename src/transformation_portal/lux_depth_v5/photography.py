@@ -576,14 +576,25 @@ def _guided_selection(
     refined = candidates = ambiguous = 0
     tile_width = min(width, _MAX_CHUNK_PIXELS)
     tile_height = max(1, _MAX_CHUNK_PIXELS // tile_width)
+    halo = 0
+    if protect_continuity:
+        from .surface_continuity import MASTER_HALO, guard_continuity
+
+        halo = MASTER_HALO
     complete_intervals = guard_transitions or protect_continuity
     if complete_intervals:
-        tile_width = tile_height = int(np.sqrt(_MAX_CHUNK_PIXELS))
-    for top, bottom in _guidance_ranges(height, tile_height, small_height if complete_intervals else None):
+        tile_width = tile_height = max(0, int(np.sqrt(_MAX_CHUNK_PIXELS)) - 2 * halo)
+    for row, end_row in _guidance_ranges(height, tile_height, small_height if complete_intervals else None):
+        top, bottom = max(0, row - halo), min(height, end_row + halo)
         ys = np.clip((np.arange(top, bottom) + 0.5) * small_height / height - 0.5, 0, small_height - 1)
         y0 = np.floor(ys).astype(np.intp)[:, None]
         y1 = np.minimum(y0 + 1, small_height - 1)
-        for left, right in _guidance_ranges(width, tile_width, small_width if complete_intervals else None):
+        for col, end_col in _guidance_ranges(width, tile_width, small_width if complete_intervals else None):
+            left, right = max(0, col - halo), min(width, end_col + halo)
+            # Evaluate each proposal with its own native footprint, including
+            # the neighboring sides of shared centers. Only the core counts
+            # toward the receipt or updates the output arrays.
+            core = np.s_[row - top : end_row - top, col - left : end_col - left]
             xs = np.clip((np.arange(left, right) + 0.5) * small_width / width - 0.5, 0, small_width - 1)
             x0 = np.floor(xs).astype(np.intp)[None, :]
             x1 = np.minimum(x0 + 1, small_width - 1)
@@ -608,7 +619,7 @@ def _guided_selection(
                     if len(rows):
                         native_topology[rows, columns] = _connected_native_discontinuity_support(evidence, rows, columns)
                     edge &= native_topology[y0, x0] == 1
-            count = int(edge.sum())
+            count = int(edge[core].sum())
             candidates += count
             if not count:
                 continue
@@ -635,28 +646,18 @@ def _guided_selection(
             if guard_transitions and accepted.any():
                 _guard_surface_transitions(accepted, selected, destination, lower, y0, x0)
             if protect_continuity and accepted.any():
-                from .surface_continuity import guard_continuity
-
                 guard_continuity(
-                    accepted,
-                    selected,
-                    destination,
-                    lower,
-                    low + span * 0.5,
-                    y0,
-                    x0,
-                    master.pixels,
-                    (low_color, high_color),
-                    (top, left),
+                    accepted, selected, destination, lower, low + span * 0.5, y0, x0, guide, (low_color, high_color)
                 )
+            accepted, selected, destination = accepted[core], selected[core], destination[core]
             refined += int(np.count_nonzero(accepted & (destination != selected)))
-            ambiguous += int(np.count_nonzero(edge & ~accepted))
+            ambiguous += int(np.count_nonzero(edge[core] & ~accepted))
             np.copyto(destination, selected, where=accepted)
             if metric is not None:
                 assert evidence.metric_map_m is not None
                 metric_samples = np.stack([evidence.metric_map_m[y, x] for y, x in indices])
                 selected_metric = np.take_along_axis(metric_samples, chosen[None], axis=0)[0]
-                np.copyto(metric[top:bottom, left:right], selected_metric, where=accepted)
+                np.copyto(metric[row:end_row, col:end_col], selected_metric[core], where=accepted)
     receipt = {
         "candidate_pixels": candidates,
         "refined_pixels": refined,
@@ -864,14 +865,17 @@ def enhance_master_v5(
     smoothing = 0.0
     if aligned.metadata.get("refinement") in DETAIL_REFINEMENTS:
         signal = aligned.metadata.get("native_signal")
-        signal_weight = signal.get("weight") if isinstance(signal, Mapping) else None
+        if not isinstance(signal, Mapping):
+            raise ValueError("Detail refinement requires a bounded native signal weight")
+        signal_weight = signal.get("weight")
         if type(signal_weight) is not float or not 0 <= signal_weight <= 1:
             raise ValueError("Detail refinement requires a bounded native signal weight")
         strength *= signal_weight
         if aligned.metadata["refinement"] == NOISE_AWARE_REFINEMENT and strength:
-            smoothing = signal.get("smoothing_weight")
-            if type(smoothing) is not float or not 0 <= smoothing <= 1:
+            smoothing_weight = signal.get("smoothing_weight")
+            if type(smoothing_weight) is not float or not 0 <= smoothing_weight <= 1:
                 raise ValueError("Noise-aware exposure requires a bounded smoothing weight")
+            smoothing = smoothing_weight
     pixels = master.pixels.copy()
     depth_applied = clarity_applied = False
     if allowed.any():

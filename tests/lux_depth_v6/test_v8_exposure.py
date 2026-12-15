@@ -26,6 +26,65 @@ def _gain(scene, recipe=_V8):
     return 100 * (image.pixels[..., 0] * 2 - 1), receipt["native_signal"], aligned
 
 
+def _paired_scene(master, target, depth):
+    proxy = create_proxy(master, target)
+    h, w = proxy.transform.resized_shape
+    y, x = np.ogrid[:h, :w]
+    native = np.full(proxy.transform.padded_shape, 10, np.float32)
+    native[:h, :w] = depth((x + 0.5) / w, (y + 0.5) / h)
+    evidence = build_depth_evidence(native, np.zeros_like(native, bool), proxy, master.source_sha256)
+    gain, _, aligned = _gain((master, evidence, proxy, _CONFIG))
+    assert aligned.valid_mask.all()
+    return gain, aligned.relative_depth
+
+
+def test_panel_retains_contrast_across_edge_phase_resolution_and_ramp_width():
+    h, w = 1008, 2016
+    master = ImageMaster(np.full((h, w, 3), 0.5, np.float32), "a" * 64, 32)
+    center, corner = (h // 2, w // 2), (64, 64)
+    gains = []
+    for shift in (0, 1):
+        for ramp in (0, 2):
+
+            def panel(u, v, shift=shift, ramp=ramp):
+                x, y = w * u - shift, h * v - shift
+                distance = np.minimum(np.minimum(x - 607, 1409 - x), np.minimum(y - 303, 705 - y))
+                return 10 - (np.clip(0.5 + distance / ramp, 0, 1) if ramp else distance > 0)
+
+            for target in (518, 1008):
+                gain, depth = _paired_scene(master, target, panel)
+                assert depth[center] < depth[corner]
+                assert gain[center] - gain[corner] >= 0.95 * 18.9207
+                gains.append(gain[center])
+    assert np.ptp(gains) <= 0.25
+
+
+@pytest.mark.parametrize("bend", [0.00250, 0.00255, 0.00260])
+def test_cross_grid_curvature_preserves_exposure_through_order_threshold(bend):
+    master = ImageMaster(np.full((1008, 2016, 3), 0.5, np.float32), "a" * 64, 32)
+    gains = []
+    for target in (518, 1008):
+        gain, _ = _paired_scene(master, target, lambda u, v: 10 + u + bend * (2 * v - 1) ** 2)
+        assert np.ptp(np.log2(1 + gain / 100)) >= 0.2375
+        gains.append(gain)
+    assert np.percentile(np.abs(gains[0] - gains[1]), 99) <= 0.25
+
+
+def test_endpoint_normalized_bends_retain_contrast_and_ambiguous_curvature_fades_gradually():
+    y, x = np.indices((518, 518)) / 517
+    for bend in (0.0050, 0.0055):
+        gain, _, _ = _gain(_scene(10 + x + bend * (2 * y - 1) ** 2))
+        assert np.ptp(np.log2(1 + gain / 100)) >= 0.2375
+    # Move continuously beyond a quadratic surface into a broad residual.
+    y, x = (np.indices((168, 168)) + 0.5) / 168
+    weights = []
+    for amplitude in np.linspace(0.015, 0.045, 16):
+        signal, _ = stable_response(_scene(10 + x + amplitude * np.sin(2 * np.pi * y))[1])
+        weights.append(signal["weight"])
+    assert weights[0] == 1 and weights[-1] == 0
+    assert np.all((-0.2 < np.diff(weights)) & (np.diff(weights) <= 0))
+
+
 def test_one_native_sample_crossing_three_quarters_has_bounded_remote_influence():
     n = 1008
     split = 3 * n // 4
@@ -102,6 +161,22 @@ def test_exactly_supported_border_step_requires_every_valid_neighbor(turns):
         assert not gain.any()
 
 
+@pytest.mark.parametrize("middle", [11, 15, 19])
+def test_split_step_needs_full_valid_flanks_beyond_both_differences(middle):
+    depth = np.full((28, 28), 20, np.float32)
+    depth[:5], depth[5] = 10, middle
+    sky = np.zeros(depth.shape, bool)
+    sky[0] = True
+    gain, signal, _ = _gain(_scene(depth))
+    assert signal["step_energy"] == pytest.approx(1)
+    assert np.ptp(gain) > 18
+    shifted = np.vstack((depth[1:], depth[-1:]))
+    for scene in (_scene(depth, sky=sky), _scene(np.where(sky, np.nan, depth)), _scene(shifted)):
+        gain, signal, _ = _gain(scene)
+        assert signal["reason"] == "insufficient_step_support"
+        assert not gain.any()
+
+
 @pytest.mark.parametrize("panels", [2, 3, 7, 14])
 def test_repeated_panels_keep_full_contrast_and_exact_protected_samples(panels):
     y, x = np.indices((168, 168))
@@ -155,12 +230,13 @@ def _unit(field):
     return (field - field.mean()) / field.std()
 
 
-@pytest.mark.parametrize("kind", ["localized", "broad", "predictive"])
+@pytest.mark.parametrize("kind", ["localized", "broad", "predictive", "almost_ordered"])
 def test_broad_and_localized_noise_must_not_drive_exposure(kind):
     h, w = 756, 1008
-    if kind == "predictive":
+    if kind in ("predictive", "almost_ordered"):
         # Even reflected low-frequency error can predict all four quadrants.
-        field = np.random.default_rng(19).standard_normal((h, w))
+        seed = 19 if kind == "predictive" else 81206
+        field = np.random.default_rng(seed).standard_normal((h, w))
         frequency = (np.pi * np.arange(h)[:, None] / h) ** 2 + (np.pi * np.arange(w)[None, :] / w) ** 2
         noise = idctn(dctn(field, norm="ortho") * np.exp(-0.5 * (h / 3) ** 2 * frequency), norm="ortho")
     else:
@@ -171,9 +247,38 @@ def test_broad_and_localized_noise_must_not_drive_exposure(kind):
         depth[:, w // 4 :] = 10
     gain, signal, _ = _gain(_scene(depth))
     assert not gain.any()
-    if kind == "predictive":
+    if kind in ("predictive", "almost_ordered"):
         assert signal["improved_quadrants"] == 4
         assert signal["reason"] == "unconfirmed_spatial_trend"
+    if kind == "almost_ordered":
+        assert signal["ordered_fraction"] > 0.95
+
+
+def test_split_transition_with_one_noisy_surface_retains_contrast():
+    y, x = np.indices((168, 168))
+    noise = np.random.default_rng(78912).standard_normal(y.shape)
+    depth = np.where(x < 84, 10 + 0.1 * noise, 20)
+    depth[:, 83] = 15
+    gain, _, _ = _gain(_scene(depth))
+    assert np.median(gain[:, :80]) - np.median(gain[:, 88:]) > 17
+
+
+def test_nonplanar_scene_requires_separated_stable_surfaces_and_complete_windows():
+    y, x = (np.indices((168, 168)) + 0.5) / 168
+    broad = 2 * np.cos(2 * np.pi * x) * np.cos(2 * np.pi * y)
+    panel = (x > 0.3) & (x < 0.7) & (y > 0.3) & (y < 0.7)
+    field = broad + 1.2 * panel
+    for unsupported in (broad, 0.05 * field):
+        gain, _, _ = _gain(_scene(10 + unsupported))
+        assert not gain.any()
+    gain, signal, _ = _gain(_scene(10 + field))
+    assert signal["weight"] == signal["region_weight"] == 0.5
+    assert 0 < np.ptp(gain) < 10
+    sky = np.zeros_like(panel)
+    sky[::6, ::6] = True
+    gain, signal, _ = _gain(_scene(10 + field, sky=sky))
+    assert 0 < signal["weight"] < 0.5
+    assert not gain[sky].any()
 
 
 @pytest.mark.parametrize("kind", ["one_sided", "correlated", "both_sides"])
@@ -224,3 +329,26 @@ def test_ordered_gradients_survive_under_a_validity_mask(kind):
     assert signal["ordered_fraction"] > 0.99
     assert not gain[sky].any()
     assert gain[20, 20] - gain[-20, -20] > 3
+
+
+@pytest.mark.parametrize("kind", ["oblique", "partial", "curved"])
+def test_noisy_gradients_remain_predictive_under_partial_validity(kind):
+    y, x = (np.indices((168, 168)) + 0.5) / 168
+    oblique = x + 0.4 * y
+    slope = {
+        "oblique": oblique,
+        "partial": np.clip(oblique, 0.30, 0.95),
+        "curved": (x - 0.52) ** 2 + 0.8 * (y - 0.31) ** 2,
+    }[kind]
+    noise = np.random.default_rng(7321).standard_normal(x.shape)
+    sky = (x < 0.03) | ((x > 0.55) & (x < 0.63) & (y < 0.6))
+    scene = _scene(10 + 0.1 * (_unit(slope) + noise), sky=sky)
+    gain, _, _ = _gain(scene)
+    reference, _, _ = _gain(scene, DepthMapRecipe("guided_bilinear_v5"))
+    low, high = np.percentile(slope[~sky], (25, 75))
+
+    def contrast(values):
+        return np.median(values[(slope <= low) & ~sky]) - np.median(values[(slope >= high) & ~sky])
+
+    assert contrast(gain) >= 0.95 * contrast(reference) > 0
+    assert not gain[sky].any()

@@ -104,6 +104,71 @@ def test_shared_anchor_across_tile_seam_matches_whole_interval(monkeypatch):
     np.testing.assert_array_equal(actual.relative_depth, expected.relative_depth)
 
 
+@pytest.mark.parametrize("transpose", [False, True])
+@pytest.mark.parametrize(
+    "w,h,target,start,split,end,paint,limit",
+    [
+        (2072, 168, 518, 504, 506, 508, (78, 82), 0),
+        (2016, 164, 518, 490, 492, 494, (76, 80), 0),
+        (4032, 327, 518, 981, 985, 989, (199, 206), 0),
+        (4032, 336, 1008, 981, 985, 989, (199, 206), 7),
+    ],
+)
+def test_opposite_background_tones_cannot_erase_both_sides_of_a_rail(transpose, w, h, target, start, split, end, paint, limit):
+    # Same column sampling as the full 4032x2688 pair, with a shorter
+    # master so this regression remains inexpensive in the core lane.
+    rgb = np.full((h, w, 3), 0.1, np.float32)
+    rgb[:, split:] = 0.8
+    rgb[: paint[0], start:end] = 0.4
+    rgb[paint[1] :, start:end] = 0.4
+    x = (np.arange(target) + 0.5) * w / target
+    depth = np.where((start <= x) & (x < end), 5, np.where(x < w / 2, 10, 20))
+    raw = np.broadcast_to(depth, (round(h * target / w), target)).astype(np.float32)
+    if transpose:
+        rgb, raw = rgb.transpose(1, 0, 2), raw.T
+    scene = _scene(rgb, target, raw)
+    before = scene[1].content_hash()
+    actual = _map(scene)
+    assert scene[1].content_hash() == actual.evidence_content_hash == before
+    assert actual.valid_mask.all()
+    metric = actual.metric_map_m.T if transpose else actual.metric_map_m
+    relative = actual.relative_depth.T if transpose else actual.relative_depth
+    cutoff = (relative[40, split] + relative[40, start - 10]) / 2
+    assert (relative[:, start:end] < cutoff).any(axis=1).all()
+    assert (metric[:, start:end] < 7.5).any(axis=1).all()
+    assert np.count_nonzero(metric[slice(*paint), start:end] > 7.5) <= limit
+
+
+@pytest.mark.parametrize("transpose", [False, True])
+def test_two_tone_seam_and_real_opening_survive_retiling(transpose, monkeypatch):
+    rgb = np.full((168, 2072, 3), 0.1, np.float32)
+    rgb[:, 506:] = 0.8
+    rgb[:78, 504:508] = rgb[82:, 504:508] = 0.4
+    raw = np.full((42, 518), 10, np.float32)
+    raw[:, 259:] = 20
+    raw[:, 126] = 5
+    # The lower gap has native wall support despite a continuous RGB rail.
+    raw[27:33, 126] = 10
+    if transpose:
+        rgb, raw = rgb.transpose(1, 0, 2), raw.T
+    scene = _scene(rgb, 518, raw)
+    # Force the two opposing assignments inside one tile, then exactly
+    # across a cut at native index 126 (seven 18-interval tiles).
+    monkeypatch.setattr(photography, "_MAX_CHUNK_PIXELS", 130**2)
+    reference = _map(scene)
+    monkeypatch.setattr(photography, "_MAX_CHUNK_PIXELS", 74**2)
+    tiled = _map(scene)
+    for key in ("candidate_pixels", "refined_pixels", "ambiguous_pixels"):
+        assert tiled.metadata[key] == reference.metadata[key]
+    for name in ("metric_map_m", "relative_depth"):
+        values = getattr(tiled, name)
+        np.testing.assert_array_equal(values, getattr(reference, name))
+        rows = values.T if transpose else values
+        cutoff = (rows[40, 495] + rows[40, 506]) / 2
+        assert (rows[78:82, 504:508] < cutoff).all()
+        assert (rows[112:128, 504:508] > cutoff).all()
+
+
 @pytest.mark.parametrize("transposed", [True, False])
 def test_smaller_master_skips_native_cells_and_has_no_out_of_frame_anchor(transposed):
     # The three master columns visit native intervals 1, 6, 11. Both
@@ -155,7 +220,45 @@ def test_cross_plane_impulse_cannot_pollute_an_otherwise_uniform_surface(x, extr
     assert scene[1].native_depth.tobytes() == raw.tobytes()
 
 
-@pytest.mark.parametrize("kind", ["color", "connected", "unknown_neighbor", "single_plane", "ordinary"])
+@pytest.mark.parametrize("neighbor", [(y, x) for y in range(3, 6) for x in range(3, 6) if (y, x) != (4, 4)])
+@pytest.mark.parametrize("toward", [0, 20])
+def test_one_ulp_neighbor_does_not_change_impulse_decision(neighbor, toward):
+    rgb = np.full((56, 112, 3), 0.1, np.float32)
+    raw = np.full((14, 28), 10, np.float32)
+    raw[:, 14:] = 20
+    raw[neighbor] = np.nextafter(raw[neighbor], np.float32(toward))
+    reference = _map(_scene(rgb, 28, raw))
+    raw[4, 4] = 100
+    scene = _scene(rgb, 28, raw)
+    before = scene[1].content_hash()
+    actual = _map(scene)
+    assert actual.metadata["corrected_native_sites"] == 1
+    assert scene[1].content_hash() == before
+    np.testing.assert_array_equal(actual.metric_map_m, reference.metric_map_m)
+    np.testing.assert_array_equal(actual.relative_depth, reference.relative_depth)
+
+
+def test_off_center_proxy_code_and_remote_small_object_do_not_hide_an_impulse():
+    rgb = np.full((56, 112, 3), 0.1, np.float32)
+    rgb[12:16, 16:20] = 0.105
+    raw = np.full((14, 28), 10, np.float32)
+    raw[:, 14:] = 20
+    raw[9:11, 20:22] = 51
+    control = _map(_scene(rgb, 28, raw))
+    raw[4, 4] = 100
+    scene = _scene(rgb, 28, raw)
+    assert np.unique(scene[2].pixels[3:6, 3:6]).tolist() == [89, 90]
+    actual = _map(scene)
+    assert actual.metadata["corrected_native_sites"] == 1
+    assert actual.metric_map_m[39, 83] == 51
+    np.testing.assert_array_equal(actual.metric_map_m, control.metric_map_m)
+    np.testing.assert_array_equal(actual.relative_depth, control.relative_depth)
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["color", "one_code_center", "two_neighbors", "two_ulps", "connected", "unknown_neighbor", "single_plane", "ordinary"],
+)
 def test_no_geometric_replacement_without_uniform_contradictory_evidence(kind):
     rgb = np.full((56, 112, 3), 0.1, np.float32)
     raw = np.full((14, 28), 10, np.float32)
@@ -165,6 +268,12 @@ def test_no_geometric_replacement_without_uniform_contradictory_evidence(kind):
     raw[4, 4] = 15 if kind == "ordinary" else 100
     if kind == "color":
         rgb[16:20, 16:20] = 0.8
+    if kind == "one_code_center":
+        rgb[16:20, 16:20] = 0.105
+    if kind == "two_neighbors":
+        raw[3, 4:6] = np.nextafter(np.float32(10), np.float32(11))
+    if kind == "two_ulps":
+        raw[3, 4] += 2 * np.spacing(np.float32(10))
     if kind == "connected":
         raw[4, 5] = 100
     if kind == "unknown_neighbor":
@@ -172,6 +281,7 @@ def test_no_geometric_replacement_without_uniform_contradictory_evidence(kind):
     scene = _scene(rgb, 28, raw, sky)
     actual = _map(scene)
     legacy = _map(scene, "guided_bilinear_v7")
+    assert actual.metadata["corrected_native_sites"] == 0
     np.testing.assert_array_equal(actual.metric_map_m, legacy.metric_map_m)
     np.testing.assert_array_equal(actual.relative_depth, legacy.relative_depth)
     assert actual.metric_map_m[18, 18] > 10

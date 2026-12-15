@@ -30,6 +30,9 @@ from .source import MAX_GRADE_IMAGE_PIXELS, SourceLimits, VerifiedV5Source, prep
 
 PLAN_SCHEMA = "tp.lux.grade.plan.v1"
 DEPTH_PLAN_SCHEMA = "tp.lux.grade.plan.v2"
+# Canonical depth_maps payload emitted at b0221b12, before the V8 policy
+# revision. This exception is for inventory validation only, never execution.
+_INITIAL_V8_POLICY_SHA256 = "a864efb3bf0913583ada95865afa7a19aade91e64f3da9ce04a4c53825eea583"
 _STABLE_MODULES = (
     "transformation_portal.lux_depth_v5.stable_exposure",
     "transformation_portal.lux_depth_v5.surface_continuity",
@@ -64,7 +67,8 @@ def digest(data: bytes) -> str:
 def processing_identity(*, depth_maps: bool | DepthMapRecipe | None = False) -> dict[str, Any]:
     """Bind the implementation and numeric/encoding dependencies used by replay."""
     modules = {}
-    for name in _processing_modules(depth_maps):
+    refinement = depth_maps.refinement if isinstance(depth_maps, DepthMapRecipe) else depth_maps
+    for name in _processing_modules(refinement):
         module = importlib.import_module(name)
         filename = module.__file__
         if filename is None or Path(filename).suffix != ".py":
@@ -77,18 +81,28 @@ def processing_identity(*, depth_maps: bool | DepthMapRecipe | None = False) -> 
     }
 
 
-def _processing_modules(depth_maps: bool | DepthMapRecipe | None) -> tuple[str, ...]:
-    if not depth_maps:
+def _processing_modules(refinement: bool | str | None) -> tuple[str, ...]:
+    if not refinement:
         return _MODULES
     modules = _MODULES + ("transformation_portal.lux_depth_v6.depth_maps", _REGIONAL_MODULE)
-    if isinstance(depth_maps, DepthMapRecipe) and depth_maps.refinement == STABLE_REFINEMENT:
+    if refinement == STABLE_REFINEMENT:
         return modules + _STABLE_MODULES
     return modules
 
 
 def depth_recipe(payload: dict[str, Any]) -> DepthMapRecipe | None:
-    """Read the optional recipe only after closed GradePlan validation."""
+    """Require a current executable recipe, even for a readable historical plan."""
     return DepthMapRecipe.from_payload(payload["depth_maps"]) if payload["schema"] == DEPTH_PLAN_SCHEMA else None
+
+
+def _inventory_refinement(payload: dict[str, Any]) -> str | None:
+    """Identify the required modules without upgrading an archived recipe."""
+    if payload["schema"] != DEPTH_PLAN_SCHEMA:
+        return None
+    recorded = payload["depth_maps"]
+    if digest(canonicalize_json(recorded)) == _INITIAL_V8_POLICY_SHA256:
+        return STABLE_REFINEMENT
+    return DepthMapRecipe.from_payload(recorded).refinement
 
 
 @dataclass(frozen=True)
@@ -124,7 +138,7 @@ class GradePlan:
             or payload["pipeline"] != "lux_depth_v6"
         ):
             raise ValueError("Invalid closed V6 grade plan")
-        recipe = depth_recipe(payload)
+        refinement = _inventory_refinement(payload)
         if canonicalize_json(payload) != self.canonical_bytes or payload["production_acceptance"] != "not_established":
             raise ValueError("Grade plan must be canonical and cannot authorize production acceptance")
         GradeRecipe.from_payload(payload["grade"])
@@ -185,16 +199,16 @@ class GradePlan:
             {"modules", "dependencies", "color_preparation"},
         ):
             raise ValueError("Invalid V6 processing identity")
-        expected_modules = set(_processing_modules(recipe))
+        expected_modules = set(_processing_modules(refinement))
         # Enumerate only inventories emitted by each generation. Runtime
         # authorization still compares every digest with the current identity.
         if "color_preparation" in processing:
             validate_color_runtime_identity(processing["color_preparation"])
             inventories = [expected_modules]
-            if recipe is not None and recipe.refinement not in (REGIONAL_REFINEMENT, STABLE_REFINEMENT):
+            if refinement is not None and refinement not in (REGIONAL_REFINEMENT, STABLE_REFINEMENT):
                 inventories.append(expected_modules - {_REGIONAL_MODULE})
         else:
-            if recipe is not None and recipe.refinement not in _PRE_CMS_REFINEMENTS:
+            if refinement is not None and refinement not in _PRE_CMS_REFINEMENTS:
                 raise ValueError("V6 processing source inventory differs")
             inventories = [expected_modules - COLOR_PROCESSING_MODULES - {_REGIONAL_MODULE}]
         if not isinstance(processing["modules"], dict) or set(processing["modules"]) not in inventories:

@@ -11,6 +11,7 @@ import hashlib
 import io
 import re
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Iterator, Mapping
 
 import numpy as np
@@ -20,6 +21,7 @@ from transformation_portal.core.depth_evidence import DepthEvidence
 from transformation_portal.core.image_artifact import ImageMaster, ImageProxy, artifact_content_hash, metadata_payload
 from transformation_portal.ingest.canonical_json import canonicalize_json
 from transformation_portal.lux_depth_v5.photography import (
+    DETAIL_REFINEMENT,
     DETAIL_REFINEMENTS,
     NOISE_AWARE_REFINEMENT,
     REGIONAL_REFINEMENT,
@@ -32,7 +34,19 @@ from transformation_portal.lux_depth_v5.photography import (
 DEPTH_MAP_SCHEMA = "tp.lux.depth_maps.v1"
 MAX_PREVIEW_EDGE = 1600
 MAX_PREVIEW_BYTES = 8 * 1024**2
-_REFINEMENTS = frozenset({"bilinear", "guided_bilinear_v3", "guided_bilinear_v4", *DETAIL_REFINEMENTS})
+# Pin the alignment identifiers at export independently of caller-supplied hashes.
+# V5 and V6 share a surface method but require different policies.
+_ALIGNMENT_METHODS = MappingProxyType(
+    {
+        "bilinear": "valid_bilinear_v1",
+        "guided_bilinear_v3": "bounded_two_surface_rgb_selection_v3",
+        "guided_bilinear_v4": "bounded_two_surface_rgb_selection_v4",
+        DETAIL_REFINEMENT: "bounded_two_surface_rgb_selection_v5",
+        NOISE_AWARE_REFINEMENT: "bounded_two_surface_rgb_selection_v5",
+        REGIONAL_REFINEMENT: "bounded_two_surface_rgb_selection_v6",
+        STABLE_REFINEMENT: "bounded_two_surface_rgb_selection_v7",
+    }
+)
 _RECEIPT_SCHEMA = "tp.lux.depth_map_reconstruction.v1"
 
 
@@ -43,7 +57,7 @@ class DepthMapRecipe:
     refinement: str = "guided_bilinear_v4"
 
     def __post_init__(self) -> None:
-        if type(self.refinement) is not str or self.refinement not in _REFINEMENTS:
+        if type(self.refinement) is not str or self.refinement not in _ALIGNMENT_METHODS:
             raise ValueError("Unsupported V6 depth map refinement")
 
     def to_payload(self) -> dict[str, Any]:
@@ -177,13 +191,17 @@ def _validate_bindings(evidence: DepthEvidence, aligned: AlignedDepth, receipt: 
             raise ValueError("Alpha abstention must prohibit all reconstructed surface use")
     elif receipt["reason"] is not None:
         raise ValueError("Unexpected depth reconstruction abstention reason")
-    elif recipe.refinement in DETAIL_REFINEMENTS:
+    if not receipt["alpha_abstention"] and recipe.refinement in DETAIL_REFINEMENTS:
         # A caller-supplied digest alone cannot bind a relabeled alignment
         # to a successor recipe. Require the complete frozen policy as well.
         expected = {k: v for k, v in recipe.to_payload().items() if k not in {"schema", "refinement"}}
         policy = aligned.metadata.get("policy")
         if not isinstance(policy, Mapping) or canonicalize_json(metadata_payload(policy)) != canonicalize_json(expected):
             raise ValueError("Aligned depth policy differs from the recorded recipe")
+    elif "policy" in aligned.metadata:
+        raise ValueError("Unexpected aligned depth policy for this reconstruction")
+    if not receipt["alpha_abstention"] and aligned.metadata.get("recipe") != _ALIGNMENT_METHODS[recipe.refinement]:
+        raise ValueError("Aligned depth method differs from the recorded recipe")
     if evidence.sky_mask is None and aligned.valid_mask.any():
         raise ValueError("Unknown native sky cannot authorize reconstructed surfaces")
 

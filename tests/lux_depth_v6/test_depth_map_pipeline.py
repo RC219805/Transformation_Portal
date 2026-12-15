@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -266,7 +267,9 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
             altered = {**recipe, key: {**recipe[key], "extra": True}}
             with pytest.raises(ValueError, match="recipe"):
                 GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
-        assert guard["minimum_trend_fraction"] > 0
+        assert guard["method"] == "connected_native_stable_exposure_v2"
+        low, high = guard["prediction_fraction"]
+        assert 0 < low < high <= 1
     elif refinement == "guided_bilinear_v7":
         assert recipe["surface"]["transition_guard"] == "monotone_native_footprint_v1"
         assert "transformation_portal.lux_depth_v5.regional_exposure" in plan["processing"]["modules"]
@@ -286,6 +289,30 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
     assert (root / "native-depth.npy").read_bytes() == (parent / "input-0000/native-depth.npy").read_bytes()
     assert main([*arguments, "--verify", "--expected-plan-sha256", digest(raw)]) == 0
     assert json.loads(capsys.readouterr().out)["verified"] is True
+
+
+def test_initial_v8_policy_is_read_only_even_with_current_processing_hashes(parent, tmp_path):
+    prepared = prepare(LuxDepthV6Request(parent, tmp_path / "current", depth_maps=DepthMapRecipe("guided_bilinear_v8")))
+    payload = prepared.plan.to_payload()
+    fixture = Path(__file__).parents[1] / "fixtures/lux_depth_v6/initial_v8_policy.json"
+    payload["depth_maps"] = json.loads(fixture.read_bytes())
+    raw = canonicalize_json(payload)
+    historical = GradePlan(raw)
+    assert historical.canonical_bytes == raw
+    assert historical.sha256 != prepared.plan.sha256
+    with pytest.raises(ValueError, match="closed V6 depth map recipe"):
+        run(replace(prepared, plan=historical))
+    with pytest.raises(ValueError, match="closed V6 depth map recipe"):
+        verify_artifacts(prepared.output_root, historical, prepared.source, [], checkpoint=lambda: None, completed=True)
+    assert not prepared.output_root.exists()
+
+    missing = historical.to_payload()
+    del missing["processing"]["modules"]["transformation_portal.lux_depth_v5.surface_continuity"]
+    with pytest.raises(ValueError, match="inventory differs"):
+        GradePlan(canonicalize_json(missing))
+    payload["depth_maps"]["regional_guard"]["minimum_ordered_fraction"] = 0.5
+    with pytest.raises(ValueError, match="closed V6 depth map recipe"):
+        GradePlan(canonicalize_json(payload))
 
 
 def test_stable_processing_and_receipts_cannot_cross_recipe_boundaries(parent, tmp_path):
@@ -313,7 +340,7 @@ def test_stable_processing_and_receipts_cannot_cross_recipe_boundaries(parent, t
         del altered["processing"]["modules"][name]
         with pytest.raises(ValueError, match="inventory differs"):
             GradePlan(canonicalize_json(altered))
-    for key in ("minimum_trend_fraction", "center_percentile_interval"):
+    for key in ("prediction_fraction", "center_percentile_interval"):
         altered = v8.plan.to_payload()
         altered["depth_maps"]["regional_guard"][key] = 0
         with pytest.raises(ValueError, match="recipe"):

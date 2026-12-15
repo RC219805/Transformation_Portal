@@ -9,23 +9,29 @@ import numpy as np
 
 from transformation_portal.core.depth_evidence import DepthEvidence
 from transformation_portal.core.image_artifact import ImageProxy
-from transformation_portal.lux_depth_v4.photography import linear_to_srgb
 
 _EXTREME_RATIO = 2.0
 _ANCHOR_MARGIN = 0.03
+_RING_ULPS = 1
+_RING_RGB_CODES = 1
+_MIN_RING_MATCHES = 7
+MASTER_HALO = 1
 
 
 def surface_policy() -> dict[str, Any]:
     """Describe the geometry-only checks independently of exposure."""
     return {
-        "method": "ordered_scanlines_shared_native_anchors_v1",
-        "master_halo_pixels": 1,
-        "ambiguous_transition": "valid_weighted_bilinear",
-        "impulse_guard": "uniform_valid_ring_across_opposite_plateau_v1",
-        "minimum_extreme_ratio": _EXTREME_RATIO,
-        "plateau_shape": [2, 2],
-        "uniform_proxy_shape": [3, 3],
+        "method": "ordered_scanlines_shared_depth_assignments_v2",
+        "master_halo_pixels": MASTER_HALO,
         "anchor_srgb_rms_margin": _ANCHOR_MARGIN,
+        "ambiguous_transition": "valid_weighted_bilinear",
+        "impulse_guard": "consensus_valid_ring_across_opposite_plateau_v2",
+        "minimum_extreme_ratio": _EXTREME_RATIO,
+        "plateau_shape": [3, 3],
+        "proxy_ring_shape": [3, 3],
+        "minimum_exact_ring_matches": _MIN_RING_MATCHES,
+        "maximum_ring_deviation_ulps": _RING_ULPS,
+        "maximum_ring_rgb_code_deviation": _RING_RGB_CODES,
     }
 
 
@@ -33,27 +39,35 @@ def supported_surface(evidence: DepthEvidence, proxy: ImageProxy) -> DepthEviden
     """Derive a temporary interpolation source without modifying retained arrays.
 
     Require two distinct spatially supported planes. A singleton must cross
-    the *other* plane by a large factor and have a complete constant ring,
-    including identical proxy RGB. Preserve ordinary isolated features,
-    connected samples, texture, slopes and uncertain border/sky locations.
+    the *other* plane by a large factor and have a complete valid ring.
+    Seven neighbors must agree exactly on depth and match the center RGB.
+    Permit one neighbor a single float32 step or RGB code of scatter. A
+    contrast at the center itself, even one code, protects the feature.
     """
     raw, valid = evidence.native_depth, evidence.valid_mask
-    center, ring = raw[1:-1, 1:-1], raw[:-2, 1:-1]
-    candidates = valid[1:-1, 1:-1] & (center != ring)
+    center = raw[1:-1, 1:-1]
+    # With at most one perturbed neighbor, any three ring sites must
+    # contain two copies of the true level. Check all eight below.
+    left, above, right = raw[1:-1, :-2], raw[:-2, 1:-1], raw[1:-1, 2:]
+    ring = np.where((left == above) | (left == right), left, above)
+    complete = valid[1:-1, 1:-1].copy()
+    matches = np.zeros(center.shape, np.uint8)
     for dy in range(3):
         for dx in range(3):
             if dy == dx == 1:
                 continue
             window = np.s_[dy : dy + center.shape[0], dx : dx + center.shape[1]]
-            candidates &= valid[window] & (raw[window] == ring)
+            complete &= valid[window]
+            matches += raw[window] == ring
+    candidates = complete & (center != ring) & (matches >= _MIN_RING_MATCHES)
     if not candidates.any():
         return evidence
-    plane = raw[:-1, :-1]
-    supported = valid[:-1, :-1].copy()
-    for window in (np.s_[1:, :-1], np.s_[:-1, 1:], np.s_[1:, 1:]):
-        supported &= valid[window] & (raw[window] == plane)
-    levels = plane[supported]
-    if not levels.size or levels.min() == levels.max():
+    # Demand a complete, flat 3x3 plateau per scene level. A remote 2x2
+    # object remains intact without redefining the scene's two extrema.
+    levels = center[complete & (center == ring) & (matches == 8)]
+    # Positive finite float32 bit patterns are ordered by value. One
+    # quantization step alone cannot establish a second scene plane.
+    if not levels.size or levels.max().view(np.uint32) - levels.min().view(np.uint32) <= _RING_ULPS:
         return evidence
     low, high = float(levels.min()), float(levels.max())
     y, x = np.nonzero(candidates)
@@ -64,20 +78,32 @@ def supported_surface(evidence: DepthEvidence, proxy: ImageProxy) -> DepthEviden
     y, x = y[extreme] + 1, x[extreme] + 1
     if not y.size:
         return evidence
-    colors = proxy.pixels[y, x]
+    colors = proxy.pixels[y, x].astype(np.int16)
     uniform = np.ones(y.shape, bool)
+    exact = np.zeros(y.shape, np.uint8)
+    reference = ring[y - 1, x - 1].view(np.uint32)
     for dy in (-1, 0, 1):
         for dx in (-1, 0, 1):
-            uniform &= (proxy.pixels[y + dy, x + dx] == colors).all(axis=1)
+            if dy == dx == 0:
+                continue
+            difference = np.abs(proxy.pixels[y + dy, x + dx] - colors).max(axis=1)
+            bits = raw[y + dy, x + dx].view(np.uint32)
+            exact += (difference == 0) & (bits == reference)
+            uniform &= difference <= _RING_RGB_CODES
+            uniform &= (bits >= reference - _RING_ULPS) & (bits <= reference + _RING_ULPS)
+    uniform &= exact >= _MIN_RING_MATCHES
     if not uniform.any():
         return evidence
     y, x = y[uniform], x[uniform]
+    # Take both carriers from a matching site, never the noisy neighbor.
+    use_above = raw[y - 1, x] == ring[y - 1, x - 1]
+    source = np.where(use_above, y - 1, y), np.where(use_above, x, x - 1)
     depth = raw.copy()
-    depth[y, x] = raw[y - 1, x]
+    depth[y, x] = raw[source]
     metric = None
     if evidence.metric_map_m is not None:
         metric = evidence.metric_map_m.copy()
-        metric[y, x] = metric[y - 1, x]
+        metric[y, x] = metric[source]
     return replace(evidence, native_depth=depth, metric_map_m=metric)
 
 
@@ -87,9 +113,8 @@ def _scanlines(
     midpoint: np.ndarray,
     corners: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
     index: np.ndarray,
-    image: np.ndarray,
+    guide: np.ndarray,
     colors: tuple[np.ndarray, np.ndarray],
-    origin: tuple[int, int],
 ) -> None:
     """Test individual scanlines from one native center to its neighbor."""
     a, b, c, d = corners
@@ -104,9 +129,10 @@ def _scanlines(
     starts = np.r_[0, np.flatnonzero(~same) + 1]
     ends = np.r_[starts[1:] - 1, len(index) - 1]
     veto = np.logical_or.reduceat(conflict, starts, axis=1)
-    # Both intervals sharing a native center must retain that surface on
-    # their adjacent ends. This also works at tile seams: each side uses
-    # the same two native anchor samples, not a previous tile's output.
+    # A pair of parallel native edges supports a shared anchor. At least
+    # one of the two master samples flanking that center must retain it.
+    # Comparing the other pixel's RGB to this cell's colors is insufficient:
+    # opposite backgrounds can each look like the rail from the other side.
     parallel = (a[:, starts] == c[:, starts]) & (b[:, starts] == d[:, starts]) & (a[:, starts] != b[:, starts])
     wrong_start = (proposed[:, starts] < midpoint[:, starts]) != a[:, starts]
     wrong_end = (proposed[:, ends] < midpoint[:, ends]) != b[:, ends]
@@ -115,25 +141,23 @@ def _scanlines(
         lines, runs = np.nonzero(checked & wrong)
         if not lines.size:
             continue
-        # The native center may fall between two pixels. An oblique or
-        # displaced boundary can still preserve its anchor just across
-        # this interval. Look one master pixel into the adjacent interval,
-        # including across tile seams. A smaller master may have complete
-        # native support but no adjacent master pixel. Abstain in that case.
         columns = offsets[runs]
-        adjacent = origin[1] + columns + direction
-        available = (adjacent >= 0) & (adjacent < image.shape[1])
-        veto[lines[~available], runs[~available]] = True
-        if not available.any():
-            continue
-        lines, runs, columns = lines[available], runs[available], columns[available]
-        neighbor = image[origin[0] + lines, adjacent[available]]
-        guide = np.clip(linear_to_srgb(neighbor), 0, 1)
-        near, far = colors
-        near_cost = np.sqrt(np.mean((near[lines, columns] - guide) ** 2, axis=1))
-        far_cost = np.sqrt(np.mean((far[lines, columns] - guide) ** 2, axis=1))
-        margin = np.where(side[lines, columns], far_cost - near_cost, near_cost - far_cost)
-        veto[lines, runs] |= margin < _ANCHOR_MARGIN
+        other = np.clip(columns + direction, 0, len(index) - 1)
+        # At a seam the adjacent assignment comes from the one-pixel halo.
+        # Clipped coordinates and skipped native intervals cannot vote.
+        adjacent = index[other] == index[columns] + direction
+        neighbor = proposed[lines, other]
+        threshold = midpoint[lines, columns]
+        near = side[lines, columns]
+        retained = np.where(near, neighbor < threshold, neighbor > threshold)
+        # Retain the RGB margin as a second condition. An interior sample
+        # may have the right depth simply because its entire footprint is
+        # one surface, even though the stripe hides both sides of the edge.
+        rgb = guide[lines, other]
+        near_cost = np.sqrt(np.mean((colors[0][lines, columns] - rgb) ** 2, axis=1))
+        far_cost = np.sqrt(np.mean((colors[1][lines, columns] - rgb) ** 2, axis=1))
+        margin = np.where(near, far_cost - near_cost, near_cost - far_cost)
+        veto[lines, runs] |= ~(adjacent & retained & (margin >= _ANCHOR_MARGIN))
     # A smaller master can skip native centers. Address only visited runs.
     run_ids = np.cumsum(np.r_[False, ~same], dtype=np.intp)
     accepted &= ~veto[:, run_ids]
@@ -147,21 +171,19 @@ def guard_continuity(
     midpoint: np.ndarray,
     y0: np.ndarray,
     x0: np.ndarray,
-    image: np.ndarray,
+    guide: np.ndarray,
     colors: tuple[np.ndarray, np.ndarray],
-    origin: tuple[int, int],
 ) -> None:
     """Apply the same localized fallback to calibrated and relative selections."""
     proposed = np.where(accepted, selected, bilinear)
     a, b, c, d = lower
-    _scanlines(accepted, proposed, midpoint, (a, b, c, d), x0[0], image, colors, origin)
+    _scanlines(accepted, proposed, midpoint, (a, b, c, d), x0[0], guide, colors)
     _scanlines(
         accepted.T,
         proposed.T,
         midpoint.T,
         (a.T, c.T, b.T, d.T),
         y0[:, 0],
-        image.swapaxes(0, 1),
+        guide.swapaxes(0, 1),
         (colors[0].swapaxes(0, 1), colors[1].swapaxes(0, 1)),
-        origin[::-1],
     )
