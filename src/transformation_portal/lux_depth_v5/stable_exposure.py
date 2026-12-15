@@ -18,6 +18,8 @@ from . import regional_exposure as regional
 
 _CENTER_INTERVAL = (70, 80)
 _MIN_TAIL_EXTENT = 5
+_TAIL_RATIO = (1.0, 2.0)
+_TAIL_SEPARATION = (0.5, 1.0)
 _JITTER_MARGIN = 1.5
 _MIN_FLANK_BALANCE = 0.2
 _FLANK_EPSILON = float(np.finfo(np.float32).eps)
@@ -79,6 +81,9 @@ def stable_policy() -> dict[str, Any]:
         "window_radius_divisor": regional._WINDOW_DIVISOR,
         "minimum_noise_ratio": regional._MIN_NOISE_RATIO,
         "normalization": "eight_connected_monotone_path_soft_tails_v1",
+        "isolated_tail": "complete_eight_neighbors_opposite_plane_smoothstep_v1",
+        "tail_ratio": list(_TAIL_RATIO),
+        "tail_separation_fraction": list(_TAIL_SEPARATION),
         "minimum_tail_extent": _MIN_TAIL_EXTENT,
         "tail_extent": "max_minimum_and_radius_plus_one",
         "tail_jitter": "minimum_directional_median_absolute_second_difference_at_radius",
@@ -165,6 +170,43 @@ def _taper(values: np.ndarray, interval: tuple[float, float]) -> np.ndarray:
     low, high = interval
     t = np.clip((values - low) / (high - low), 0, 1)
     return t * t * (3 - 2 * t)
+
+
+def _exposure_samples(raw: np.ndarray, support: np.ndarray, low: float, high: float) -> np.ndarray:
+    """Limit the influence of an isolated tail on the native exposure fit."""
+    clipped = np.clip(raw.astype(np.float64), low, high)
+    if low < high:
+        outside = support & (clipped != raw)
+        if outside.any():
+            _attenuate_singletons(raw, support, clipped, outside, low, high)
+    return clipped[support].astype(np.float32)
+
+
+def _attenuate_singletons(
+    raw: np.ndarray, support: np.ndarray, clipped: np.ndarray, outside: np.ndarray, low: float, high: float
+) -> None:
+    """Taper a cross-plane impulse only on a complete, opposite-side ring."""
+    complete = ndimage.minimum_filter(support, size=3, mode="constant", cval=0)
+    y, x = np.nonzero(outside & complete)
+    if not y.size:
+        return
+    # Work from the original neighbors in both directions. A rail or cluster
+    # retains full influence if any neighbor reaches the same end of the span.
+    values = raw[y, x].astype(np.float64)
+    upper = values > high
+    target = np.where(upper, low, high)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dy or dx:
+                neighbor = clipped[y + dy, x + dx]
+                target = np.where(upper, np.maximum(target, neighbor), np.minimum(target, neighbor))
+    center = clipped[y, x]
+    # Gradual on both axes. Crossing a path limit or moving a neighbor
+    # by one representable increment cannot switch the whole correction.
+    ratio = np.where(upper, values / high, low / values)
+    separation = np.abs(center - target) / (high - low)
+    blend = _taper(ratio, _TAIL_RATIO) * _taper(separation, _TAIL_SEPARATION)
+    clipped[y, x] += blend * (target - center)
 
 
 def _run_weights(
@@ -480,7 +522,7 @@ def stable_response(evidence: DepthEvidence) -> tuple[dict[str, Any], np.ndarray
     if low > high:
         return {"weight": 0.0, "reason": "insufficient_tail_support"}, None
     margin = _jitter_margin(raw, support, radius) if low < high else 0.0
-    samples = np.clip(raw[support].astype(np.float64), low - margin, high + margin).astype(np.float32)
+    samples = _exposure_samples(raw, support, low - margin, high + margin)
     detail = _DetailRange.from_samples(samples)
     signal = detail.response()
     signal.update(

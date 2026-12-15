@@ -268,6 +268,9 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
             with pytest.raises(ValueError, match="recipe"):
                 GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
         assert guard["method"] == "connected_native_stable_exposure_v6"
+        assert guard["isolated_tail"] == "complete_eight_neighbors_opposite_plane_smoothstep_v1"
+        assert guard["tail_ratio"] == [1.0, 2.0]
+        assert guard["tail_separation_fraction"] == [0.5, 1.0]
         assert guard["second_lag_step_fade"] == [0.5, 1.0]
         assert guard["regional_range_interval"] == [0.08, 0.12]
         assert "regional_maximum_range" not in guard

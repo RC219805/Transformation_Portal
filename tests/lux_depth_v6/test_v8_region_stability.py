@@ -9,7 +9,7 @@ from tests.lux_depth_v6.test_noise_aware_exposure import _scene
 from tests.lux_depth_v6.test_v8_exposure import _gain, _paired_scene
 from transformation_portal.core.image_artifact import ImageMaster
 from transformation_portal.lux_depth_v5.regional_exposure import _regional_guide
-from transformation_portal.lux_depth_v5.stable_exposure import _region_weight, _second_lag_weight
+from transformation_portal.lux_depth_v5.stable_exposure import _exposure_samples, _region_weight, _second_lag_weight
 
 pytestmark = pytest.mark.regression
 
@@ -159,3 +159,34 @@ def test_region_coverage_fades_with_slat_range_and_excludes_incomplete_windows()
     assert coverage[0] > 0
     assert coverage[1] == pytest.approx(coverage[0] / 2)
     assert coverage[2] == 0
+
+
+@pytest.mark.parametrize("column,extreme,limit", [(4, 100, 40), (22, 1, 5)])
+def test_isolated_cross_plane_impulse_preserves_remote_step_gain(column, extreme, limit):
+    raw = np.full((14, 28), 10, np.float32)
+    raw[:, 14:] = 20
+    control, reference, _ = _gain(_scene(raw))
+    assert reference["weight"] == 1.0
+    assert control[7, 8] > control[7, 19]
+    for value in (extreme, limit, np.nextafter(np.float32(limit), raw[4, column])):
+        raw[4, column] = value
+        gain, signal, aligned = _gain(_scene(raw))
+        assert aligned.valid_mask.all()
+        assert signal["weight"] == reference["weight"]
+        np.testing.assert_allclose(gain[7, [8, 19]], control[7, [8, 19]], rtol=0, atol=0.001)
+
+
+@pytest.mark.parametrize("wall,spike,adjacent,expected", [(10, 30, 10, 15), (10, 40, 12.5, 16.25), (20, 5, 17.5, 13.75)])
+def test_tail_influence_fades_only_on_complete_isolated_support(wall, spike, adjacent, expected):
+    raw = np.full((5, 5), wall, np.float32)
+    support = np.ones_like(raw, bool)
+    raw[2, 2], raw[1, 1] = spike, adjacent
+    original = raw.copy()
+    samples = _exposure_samples(raw, support, 10, 20)
+    assert samples[12] == pytest.approx(expected)
+    np.testing.assert_array_equal(raw, original)
+    support[3, 3] = False
+    assert _exposure_samples(raw, support, 10, 20)[12] == np.clip(spike, 10, 20)
+    support[3, 3] = True
+    raw[3, 3] = spike
+    assert _exposure_samples(raw, support, 10, 20)[12] == np.clip(spike, 10, 20)
