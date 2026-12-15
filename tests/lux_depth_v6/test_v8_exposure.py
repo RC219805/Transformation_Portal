@@ -60,6 +60,49 @@ def test_panel_retains_contrast_across_edge_phase_resolution_and_ramp_width(ramp
     assert np.ptp(gains) <= 0.25
 
 
+@pytest.mark.parametrize("sigma,reference", [(0.034, 17.99049377), (0.04, 17.83630848)])
+def test_two_interval_panel_preserves_exposure_across_sampling_phase(sigma, reference):
+    h, w = 1008, 2016
+    master = ImageMaster(np.full((h, w, 3), 0.5, np.float32), "a" * 64, 32)
+    texture = np.random.default_rng(42).standard_normal((32, 1008))
+    y, x = np.ogrid[:h, :w]
+    core = (np.abs(y - h / 2) <= h / 10) & (np.abs(x - w / 2) <= w / 10)
+    gains, surfaces = [], []
+    for shift in (0, 1):
+
+        def panel(u, v, shift=shift):
+            x, y = w * u - shift, h * v - shift
+            inset = np.minimum(np.minimum(x - 607, 1409 - x), np.minimum(y - 303, 705 - y))
+            depth = (10 - np.clip(0.5 + inset / 4, 0, 1)).astype(np.float32)
+            depth[:32] += sigma * texture
+            return depth
+
+        gain, depth = _paired_scene(master, 1008, panel)
+        assert depth[h // 2, w // 2] < depth[h // 2, 64]
+        assert gain[h // 2, w // 2] - gain[h // 2, 64] >= 0.95 * reference
+        gains.append(gain)
+        surfaces.append(depth[core])
+    np.testing.assert_array_equal(*surfaces)
+    delta = np.abs(gains[1] - gains[0])
+    assert delta[core].max() <= 0.25
+    assert np.percentile(delta, 99) <= 0.25
+
+
+@pytest.mark.parametrize("width,short_share", [(2, 0.8), (2.5, 0.4), (3.5, 0.0)])
+def test_subpixel_ramp_preserves_physical_energy_and_respects_width(width, short_share):
+    x = np.arange(112)
+    texture = np.where(x < 16, 2 * (x % 2) - 1, 0)
+    # A unit-height linear ramp integrates to 1 / width in squared slope.
+    # Set the independent texture energy to one quarter of that value.
+    amount = np.sqrt(0.25 / (width * np.square(np.diff(texture)).sum()))
+    for phase in np.arange(16) / 16:
+        profile = np.clip(0.5 + (x - 56 - phase) / width, 0, 1) + amount * texture
+        field = np.broadcast_to(profile, (28, 112))
+        steps, short, _, _ = _transition_support(field, np.ones_like(field, bool), field.std())
+        assert steps == pytest.approx(0.8)
+        assert short == pytest.approx(short_share)
+
+
 def test_transition_support_tapers_smoothly_through_the_flank_limit():
     scores = []
     for fraction in np.linspace(0.1, 0.3, 41):

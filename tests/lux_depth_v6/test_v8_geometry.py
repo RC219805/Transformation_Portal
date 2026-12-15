@@ -179,6 +179,36 @@ def test_oblique_path_stops_at_a_native_gap_even_when_rgb_is_continuous(excluded
         assert not rail[78:82].any()
 
 
+@pytest.mark.parametrize("target", [518, 1008])
+@pytest.mark.parametrize("transpose", [False, True])
+def test_opposite_guide_displacements_keep_an_edge_connected_rail(target, transpose, monkeypatch):
+    # The guide shifts left then right by half a rail. Each scanline can
+    # keep two rail pixels while the two halves touch only at a corner.
+    rgb = np.full((112, target * 4, 3), 0.1, np.float32)
+    rgb[:52, 504:508] = rgb[60:, 504:508] = 0.8
+    rgb[52:56, 502:506] = rgb[56:60, 506:510] = 0.8
+    raw = np.full((28, target), 10, np.float32)
+    raw[:, 3 * target // 4 :] = 20
+    raw[:, 126] = 5
+    if transpose:
+        rgb, raw = rgb.transpose(1, 0, 2), raw.T
+    scene = _scene(rgb, target, raw)
+    before = scene[1].content_hash()
+    expected = _map(scene)
+    monkeypatch.setattr(photography, "_MAX_CHUNK_PIXELS", 74**2)
+    tiled = _map(scene)
+    assert before == scene[1].content_hash() == tiled.evidence_content_hash
+    assert tiled.valid_mask.all()
+    for name in ("metric_map_m", "relative_depth"):
+        values = getattr(tiled, name)
+        np.testing.assert_array_equal(values, getattr(expected, name))
+        rows = values.T if transpose else values
+        rail = rows < (rows[20, 495] + rows[20, 506]) / 2
+        assert label(rail)[1] == 1
+        path, count = label(rail[:, 504:508])
+        assert count == 1 and path[32, 1] == path[80, 1] != 0
+
+
 def test_shared_anchor_across_tile_seam_matches_whole_interval(monkeypatch):
     scene, _ = _rails(paint=(78, 82))
     expected = _map(scene)

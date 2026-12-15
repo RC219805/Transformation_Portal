@@ -7,6 +7,7 @@ from tests.lux_depth_v6.test_noise_aware_exposure import _scene
 from tests.lux_depth_v6.test_v8_exposure import _gain, _paired_scene
 from transformation_portal.core.image_artifact import ImageMaster
 from transformation_portal.lux_depth_v5.regional_exposure import _regional_guide
+from transformation_portal.lux_depth_v5.stable_exposure import _region_weight
 
 pytestmark = pytest.mark.regression
 
@@ -72,3 +73,44 @@ def test_mixed_scene_has_consistent_exposure_on_both_grids(area):
     delta = np.abs(gains[1] - gains[0])
     assert delta[504, 504] <= 0.25
     assert np.percentile(delta, 99) <= 0.25
+
+
+@pytest.mark.parametrize("size", [168, 518, 1008])
+def test_slatted_surface_cannot_switch_exposure_after_one_wall_increment(size):
+    y, x = np.ogrid[:size, :size]
+    disk = (x - (size - 1) / 2) ** 2 + (y - (size - 1) / 2) ** 2 < (0.3 * size) ** 2
+    raw = np.where(disk, 10 + (x // 2) % 2, 20).astype(np.float32)
+    # Completing a supported path changes the normalization by a single
+    # float32 increment. The slats span 10% of the original depth range.
+    length = max(5, size // 64 + 1)
+    increment = np.nextafter(np.float32(20), np.float32(21))
+    raw[20, 10 : 10 + length - 1] = increment
+    before, first, original = _gain(_scene(raw))
+    raw[20, 10 + length - 1] = increment
+    after, second, shifted = _gain(_scene(raw))
+    assert original.valid_mask.all() and shifted.valid_mask.all()
+    assert np.count_nonzero(original.relative_depth != shifted.relative_depth) == 1
+    assert np.abs(after - before).max() <= 0.01
+    for gain, signal in ((before, first), (after, second)):
+        assert 0 < signal["region_weight"] <= 0.5
+        assert np.median(gain[disk]) > np.median(gain[~disk])
+
+
+def test_region_coverage_fades_with_slat_range_and_excludes_incomplete_windows():
+    y, x = np.ogrid[:168, :168]
+    disk = (x - 83.5) ** 2 + (y - 83.5) ** 2 < 50**2
+    support = np.ones(disk.shape, dtype=bool)
+    coverage = []
+    for span in (0.08, 0.10, 0.12):
+        field = np.where(disk, span * ((x // 2) % 2), 1.0)
+        signal = dict(full_response_span=0.1, step_energy=1.0, noise_floor=0.005, jitter_margin=0.0)
+        _region_weight(field, support, field[support], signal)
+        coverage.append(signal["region_coverage"])
+        # Every 5x5 window has a hole, including otherwise stable windows.
+        masked = support.copy()
+        masked[::4, ::4] = False
+        assert _region_weight(field, masked, field[masked], signal) == 0
+        assert signal["region_coverage"] == 0
+    assert coverage[0] > 0
+    assert coverage[1] == pytest.approx(coverage[0] / 2)
+    assert coverage[2] == 0

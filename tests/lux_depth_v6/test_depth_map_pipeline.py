@@ -267,8 +267,13 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
             altered = {**recipe, key: {**recipe[key], "extra": True}}
             with pytest.raises(ValueError, match="recipe"):
                 GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
-        assert guard["method"] == "connected_native_stable_exposure_v4"
-        assert recipe["surface"]["transition_guard"]["method"] == "ordered_scanlines_connected_edge_assignments_v3"
+        assert guard["method"] == "connected_native_stable_exposure_v5"
+        assert guard["regional_range_interval"] == [0.08, 0.12]
+        assert "regional_maximum_range" not in guard
+        assert guard["regional_support"] == "complete_window_smooth_range_quartile_bands"
+        transition = recipe["surface"]["transition_guard"]
+        assert transition["method"] == "ordered_scanlines_connected_edge_assignments_v4"
+        assert transition["crossing_guard"] == "four_connected_adjacent_scanline_anchors"
         low, high = guard["prediction_fraction"]
         assert 0 < low < high <= 1
     elif refinement == "guided_bilinear_v7":
@@ -298,6 +303,7 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
         ("initial_v8_policy.json", "a864efb3bf0913583ada95865afa7a19aade91e64f3da9ce04a4c53825eea583"),
         ("cddb23b9_v8_policy.json", "4f63ddd260632042a1d5e88627a719fdec3a94b5e061257a702651f00dc04ad4"),
         ("a82691de_v8_policy.json", "6e3ae7ff43b80e713916e8b39ccd63a75f450a2e0578074e2f54cb684f29c7b6"),
+        ("ee5a3b89_v8_policy.json", "263713925e642c28bfc37ee6de205eed82aab794d14e00a8969191d59bfbfab2"),
     ],
 )
 def test_archived_v8_policy_is_read_only_even_with_current_processing_hashes(parent, tmp_path, filename, policy_digest):

@@ -21,7 +21,8 @@ MASTER_HALO = 1
 def surface_policy() -> dict[str, Any]:
     """Describe the geometry-only checks independently of exposure."""
     return {
-        "method": "ordered_scanlines_connected_edge_assignments_v3",
+        "method": "ordered_scanlines_connected_edge_assignments_v4",
+        "crossing_guard": "four_connected_adjacent_scanline_anchors",
         "master_halo_pixels": MASTER_HALO,
         "anchor_srgb_rms_margin": _ANCHOR_MARGIN,
         "ambiguous_transition": "valid_weighted_bilinear",
@@ -159,6 +160,16 @@ def _scanlines(
         near_cost = np.sqrt(np.mean((colors[0][lines, columns] - rgb) ** 2, axis=1))
         far_cost = np.sqrt(np.mean((colors[1][lines, columns] - rgb) ** 2, axis=1))
         margin = np.where(near, far_cost - near_cost, near_cost - far_cost)
+        # A change of side across consecutive scanlines can leave a
+        # supported edge connected only at a corner. An adjacent sample
+        # must also support the assignment through that crossing.
+        edge = start_edge if direction < 0 else end_edge
+        for step in (-1, 1):
+            row = np.clip(lines + step, 0, len(checked) - 1)
+            shared = edge[row, runs] & (side[row, columns] == near)
+            across = proposed[row, other]
+            middle = midpoint[row, columns]
+            retained &= ~shared | np.where(near, across < middle, across > middle)
         veto[lines, runs] |= ~(adjacent & retained & (margin >= _ANCHOR_MARGIN))
     # A smaller master can skip native centers. Address only visited runs.
     run_ids = np.cumsum(np.r_[False, ~same], dtype=np.intp)
