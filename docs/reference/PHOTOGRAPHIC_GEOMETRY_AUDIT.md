@@ -169,11 +169,23 @@ perturb one valid depth sample by one float32 increment. Require a peak
 gain change of at most 0.01 percentage points and verify a positive
 response. Log signed agreement, unsupported energy and both fallback
 and coherent-edge weights to distinguish rounding from missing data.
+Repeat beside a panel boundary with a flat shoulder on one side and
+a one-increment perturbation on the other. Also test a shallow panel
+tilt. Require at least 95% of the clean gain at 518 and 1008.
+
+Add a recessed surface between the foreground and background depths.
+Vary its width, the sign of the wall slope, texture period and sampling
+phase. Apply the same center and interior limits. Verify positive
+separation and at least 95% of the corresponding clean response on
+the texture controls. Report full-frame p99 separately.
 
 For shallow disk gradients and isolated impulses, retain at least 95%
 of clean contrast. Match impulse density across grids. Check partial
 and full depth excursions, horizontal and diagonal pairs, genuine lines
-and gaps. Measure remote p99 only on unchanged depths outside every
+and pairs separated by one intervening sample. Compare eight-connected
+lines with broken paths. Check an invalid neighborhood independently.
+Record depth hashes and connected-line gain hashes against the prior
+implementation. Measure remote p99 only on unchanged depths outside every
 disturbed 7 × 7 neighborhood. Apply the 0.25 percentage point limit
 there and report the local assignments separately. These synthetic
 limits do not establish photographic quality.

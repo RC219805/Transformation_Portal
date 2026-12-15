@@ -163,11 +163,17 @@ For isolated returns within the depth range, V8 limits their influence on
 boundary confidence and the exposure reference while retaining local
 offsets. A second check can discount isolated pairs in the exposure fit
 when a complete 5 × 5 neighborhood provides no evidence of a longer line.
-On gently sloping surfaces, V8 measures variation within local windows
-and compares the supported boundary length with image dimensions.
-A coherent edge can contribute partial confidence. Flat pixels outside
-the edge carry no weight in its balance score. Compare gain at both
-native sizes using one fixed master and a common interior mask.
+The continuation must reach the next sample through an adjacent return.
+Diagonal paths count. A gap breaks the path.
+
+V8 measures variation within local windows and compares the supported
+boundary length with image dimensions. Quiet windows on intermediate
+surfaces count toward coverage. The nearest and farthest levels still
+need their own support. The edge score uses variation relative to the
+jump so a rounding difference on a flat shoulder has little influence.
+Flat pixels outside the edge carry no weight in its balance score.
+Compare gain at both native sizes using one fixed master and a common
+interior mask.
 
 V8 measures ramps in native intervals. For very narrow transitions, a
 single jump and two partial steps may represent the same edge. V8 limits
