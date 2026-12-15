@@ -130,8 +130,15 @@ changes tone. Include a genuine gap. Inspect both orientations at
 fractional scale and at tile seams. Require a four-connected path between
 fixed anchors inside the valid reference rail at supported resolutions.
 Report the narrowest row or column, missing pixels and spill in each map.
-Compare a short panel ramp before and after a one-pixel shift. Perturb
-one wall sample by one float32 step and vary disk occupancy around 25%.
+Shift a guidance band across a narrow supported rail. Check whether
+adjacent rows share an edge. Counting occupied rows misses diagonal-only
+contact. Confirm that a true gap remains open.
+
+Compare a short panel ramp before and after a one-pixel shift with the
+same remote texture. Measure gain differences within the unchanged
+interior as well as over the full image. Perturb one wall sample by one
+float32 step and vary disk occupancy around 25%. Include a slatted
+surface whose local range is close to 10% of the normalized span.
 Measure signed contrast, center gain and the 99th percentile of absolute
 gain differences over common valid pixels at both resolutions. Report
 boundary, textured-band and interior differences separately. Vary the

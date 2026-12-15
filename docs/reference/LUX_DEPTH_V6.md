@@ -462,8 +462,11 @@ unchanged. All detail experiments remain on hold for photographic qualification.
 V8 checks each native edge whose endpoints belong to the same depth
 group. At a bend only one side of the cell may support such an edge.
 If guidance removes that assignment, the neighboring master sample must
-retain it with sufficient color agreement. Tiles include one neighboring
-master pixel on each side.
+retain it with sufficient color agreement. A supported rail can still
+split when adjacent scanlines preserve opposite sides of a native
+edge. V8 checks for an edge-connected crossing and falls back to local
+interpolation where those assignments would touch only at a corner.
+Tiles include one neighboring master pixel on each side.
 Only the tile interior contributes to the output and pixel counts. A
 conflicting direction or loss of a supported center triggers local
 validity-weighted interpolation in both relative and calibrated depth.
@@ -489,9 +492,17 @@ variation and imbalance. The smallest increment bounds the allowance for
 a partial ramp. Each difference contributes at most once, even when
 several windows cover it. Padding cannot supply a missing flank.
 
-V8 measures the share of squared depth differences supported by short
-steps (one or two differences) and by all runs (up to five). The first
-score rises from zero to full confidence over 50–75% support. The wider
+A short linear ramp can occupy two native intervals but produce three
+differences when the endpoints fall between samples. V8 estimates the
+width from the total change and the smallest interior increment. It
+tapers short-step support over two to three native intervals. A partial
+endpoint can lose squared energy when sampled between pixels. V8 adjusts
+its contribution using the interior slope, with less adjustment as flank
+variation grows. Overlapping runs cannot add the same correction twice.
+
+V8 compares the energy share supported by short steps with the share
+supported by all runs. The first score rises from zero to full
+confidence over 50–75% support. The wider
 search can include unrelated texture, so its score rises over 75–100%
 support. The larger score applies. A coherent cross-frame jump still
 qualifies independently. Inspect both energy shares and the resulting
@@ -501,7 +512,11 @@ V8 compares affine and quadratic predictions on withheld spatial
 blocks. Ordered change, local linearity and residual variation help
 grade confidence near a decision boundary. A separate response for
 well-separated stable regions requires complete local windows and
-supporting transitions. To measure separation, V8 averages native depths
+supporting transitions. Each complete window contributes fully at a
+normalized depth range up to 0.08. Its weight fades smoothly to zero at
+0.12. This prevents a single normalization increment from adding or
+removing an entire repeated surface at 0.10. An incomplete window still
+contributes nothing. To measure separation, V8 averages native depths
 over ranks 20–30% and 70–80%. A gradual weight around each level keeps a
 tied wall from changing membership all at once. The transition width uses
 the largest of the noise floor, local jitter margin and 10% of the full
@@ -528,8 +543,8 @@ even if a caller recomputes an alignment digest. Verify the complete
 generation before trusting external evidence.
 
 Only V8 binds the continuity and stable exposure modules. The previous
-V8 policies from `b0221b12`, `cddb23b9` and `a82691de` are readable by
-their exact canonical digests. Replay each in its original environment.
+V8 policies from `b0221b12`, `cddb23b9`, `a82691de` and `ee5a3b89`
+are readable by their exact canonical digests. Replay each in its original environment.
 Current preparation records the revised policy and source identities.
 Old plans remain readable with the
 specific module inventories their writers emitted, including pre-color

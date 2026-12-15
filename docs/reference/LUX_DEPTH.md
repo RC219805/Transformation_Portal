@@ -155,12 +155,13 @@ color handling and edit settings fixed. From each retained parent, run
 with `guided_bilinear_v4` for the default, `guided_bilinear_v7` for
 the original regional exposure guide and `guided_bilinear_v8` for the
 experimental continuity and exposure safeguards. V8 checks shared native
-edges, including turns in thin diagonal features. Short monotone ramps
-need complete flanks. Longer ramps need stronger evidence before they
-can drive exposure across an image. Stable regions use averages around
-both quartiles and a gradual membership test. The exposure reference still averages
-ranks 70% through 80%. Inspect absolute brightness and local contrast
-separately.
+edges, including turns and changes of side between adjacent scanlines.
+It measures short ramps in native intervals so that a fractional pixel shift
+can split an endpoint without changing the apparent width of a linear ramp.
+Both flanks need complete support. Longer ramps need stronger evidence to
+drive exposure across an image. Regional confidence fades as the depth
+range within each complete window grows. The exposure reference still
+averages ranks 70% through 80%. Inspect brightness and contrast separately.
 A smooth or partly visible surface can receive no depth adjustment.
 
 The proposed qualification uses 20 held-out photographs across at least
