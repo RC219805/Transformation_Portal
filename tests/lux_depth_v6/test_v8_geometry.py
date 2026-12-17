@@ -74,6 +74,93 @@ def test_turning_corner_remains_ordered_after_both_axis_vetoes(target, transpose
         assert np.count_nonzero(np.diff(corner[3] > midpoint)) == 1
 
 
+@pytest.mark.parametrize("target", [518, 1008])
+@pytest.mark.parametrize("transpose", [False, True])
+@pytest.mark.parametrize("scale,flip", [(3, 1), (4, -1)])
+def test_transverse_corner_stays_ordered_across_neighboring_cells(target, transpose, scale, flip, monkeypatch):
+    # A monotone RGB turn reaches the next native interval. At 3x the
+    # guide cuts at 24, 24, 23 on rows 20..22. An anchor veto previously
+    # introduced a second edge inside a horizontally flat footprint.
+    native = np.full((14, target), 5, np.float32)
+    native[7:, 7:] = 10
+    turn = 7 * scale
+    rgb = np.full((14 * scale, target * scale, 3), 0.1, np.float32)
+    rgb[turn - 1 :, turn + scale :] = 0.8
+    rgb[turn + 1 :, turn + scale - 1 :] = 0.8
+    rgb[turn + 2 :, turn:] = 0.8
+    rgb, native = rgb[::flip, ::flip], native[::flip, ::flip]
+    if transpose:
+        rgb, native = rgb.transpose(1, 0, 2), native.T
+    scene = _scene(rgb, target, native)
+    before = scene[1].content_hash()
+    actual = _map(scene)
+    monkeypatch.setattr(photography, "_MAX_CHUNK_PIXELS", (turn + 2) ** 2)
+    tiled = _map(scene)
+    assert before == scene[1].content_hash() == actual.evidence_content_hash == tiled.evidence_content_hash
+    assert actual.valid_mask.all() and tiled.valid_mask.all()
+    for name, midpoint in (("relative_depth", 0.5), ("metric_map_m", 7.5)):
+        values = getattr(actual, name)
+        np.testing.assert_array_equal(values, getattr(tiled, name))
+        upright = (values.T if transpose else values)[::flip, ::flip]
+        # Cover both adjoining cells and the next native interval on
+        # either side, so moving the reversal to a seam cannot pass.
+        window = slice(turn - 2 * scale, turn + 3 * scale)
+        corner = upright[window, window]
+        for axis in (0, 1):
+            assert np.all(np.diff(corner, axis=axis) >= 0)
+        assert np.count_nonzero(np.diff(upright[turn, window] > midpoint)) == 1
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_transverse_order_allows_one_way_motion_but_not_a_return(partial):
+    selected = np.array([[0, 0, 0, 0], [0, 0, 1, 1], [1, 1, 1, 1]], float)
+    bilinear = np.broadcast_to(np.array([0, 2 / 3, 1])[:, None], selected.shape)
+    lower = np.zeros((4, *selected.shape), bool)
+    lower[:2] = True
+    accepted = np.ones_like(selected, bool)
+    # Model a prior column veto. The middle row now goes 2/3 -> 0 -> 1.
+    accepted[1, 0] = not partial
+    rgb = np.repeat(selected[..., None], 3, axis=2)
+    surface_continuity.guard_continuity(
+        accepted,
+        selected,
+        bilinear,
+        lower,
+        np.full_like(selected, 0.5),
+        np.zeros((3, 1), int),
+        np.zeros((1, 4), int),
+        rgb,
+        (np.zeros_like(rgb), np.ones_like(rgb)),
+    )
+    assert accepted[[0, 2]].all()
+    np.testing.assert_array_equal(accepted[1], not partial)
+
+
+@pytest.mark.parametrize("opposed", [False, True])
+def test_transverse_step_respects_unopposed_neighboring_turns(opposed):
+    # The central footprint is flat along each native row. A rising turn
+    # to its left contradicts the descending guide unless another turn
+    # to its right supports a return (e.g. a narrow rail).
+    index = np.repeat(np.arange(3), 3)
+    proposed = np.array([[0, 0, 1, 1, 1, 0, 0, 0, 0]], float)
+    near = np.ones_like(proposed, bool)
+    bottom_left = (index == 0)[None, :]
+    bottom_right = ((index == 2) & opposed)[None, :]
+    rgb = np.repeat(proposed[..., None], 3, axis=2)
+    veto = surface_continuity._scanlines(
+        near,
+        proposed,
+        np.full_like(proposed, 0.5),
+        (near, near, bottom_left, bottom_right),
+        index,
+        np.array([0]),
+        rgb,
+        (np.zeros_like(rgb), np.ones_like(rgb)),
+        check_anchors=False,
+    )
+    np.testing.assert_array_equal(veto, ((index == 1) & (not opposed))[None, :])
+
+
 def test_unresolved_corner_falls_back_only_in_its_own_footprint(monkeypatch):
     # Exercise exhaustion using one veto round. The second footprint has a
     # supported straight edge whose selected depths must survive unchanged.
