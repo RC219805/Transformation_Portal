@@ -180,7 +180,7 @@ def test_guided_turn_does_not_reverse_at_an_interpolated_neighbor(target, transp
     scene = _scene(rgb, target, native)
     before = scene[1].content_hash()
     actual = _map(scene)
-    monkeypatch.setattr(photography, "_MAX_CHUNK_PIXELS", 30**2)
+    monkeypatch.setattr(photography, "_MAX_CHUNK_PIXELS", 46**2)
     tiled = _map(scene)
     assert before == scene[1].content_hash() == actual.evidence_content_hash == tiled.evidence_content_hash
     assert actual.valid_mask.all() and tiled.valid_mask.all()
@@ -196,6 +196,80 @@ def test_guided_turn_does_not_reverse_at_an_interpolated_neighbor(target, transp
         assert np.all(np.diff(corner, axis=1) >= 0)
         assert not (corner[1] > midpoint).any()
         assert np.count_nonzero(np.diff(corner[2] > midpoint)) == 1
+
+
+@pytest.mark.parametrize("target", [518, 1008])
+@pytest.mark.parametrize("transpose", [False, True])
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("after_veto", [False, True])
+def test_guided_corner_checks_both_sides_after_local_fallback(target, transpose, flip, after_veto, monkeypatch):
+    # Each channel rises monotonically. Different proxy colors can still
+    # select 00110000, or 00111101 before the second cell falls back.
+    native = np.full((14, target), 10, np.float32)
+    native[7:, 7:] = 20
+    if after_veto:
+        rgb = np.full((56, target * 4, 3), 0.02, np.float32)
+        rgb[:, 32:, :2] = (0.18, 0.2)
+        rgb[27:, 28:, 0] = 0.25
+        rgb[27:, 33:, 0] = 0.45
+        rgb[28:, 32:, 0] = 0.45
+        rgb[29:, 27:32, 0] = 0.25
+    else:
+        rgb = np.full((56, target * 4, 3), 0.01, np.float32)
+        rgb[:, 30:] = 0.35
+        rgb[27:, 28:] = 0.45
+        rgb[28:, 28:] = 0.70
+    if flip:
+        native, rgb = native[:, ::-1], rgb[:, ::-1]
+    if transpose:
+        native, rgb = native.T, rgb.swapaxes(0, 1)
+    scene = _scene(rgb, target, native)
+    before = scene[1].content_hash()
+    actual = _map(scene)
+    # A seven-interval core ends at the shared center at column 30.
+    monkeypatch.setattr(photography, "_MAX_CHUNK_PIXELS", 46**2)
+    tiled = _map(scene)
+    assert scene[1].content_hash() == before == actual.evidence_content_hash == tiled.evidence_content_hash
+    assert actual.valid_mask.all() and tiled.valid_mask.all()
+    for name, midpoint in (("relative_depth", 0.5), ("metric_map_m", 15)):
+        values = getattr(actual, name)
+        np.testing.assert_array_equal(values, getattr(tiled, name))
+        upright = values.T if transpose else values
+        if flip:
+            upright = upright[:, ::-1]
+        corner = upright[26:34, 26:34]
+        assert np.all(np.diff(corner, axis=0) >= 0)
+        assert np.all(np.diff(corner, axis=1) >= 0)
+        assert np.count_nonzero(np.diff(corner[1] > midpoint)) <= 1
+        assert np.count_nonzero(np.diff(corner[2] > midpoint)) == 1
+
+
+@pytest.mark.parametrize("target", [518, 1008])
+@pytest.mark.parametrize("scale", [2, 3])
+@pytest.mark.parametrize("transpose", [False, True])
+def test_wide_corner_cannot_return_between_transverse_intervals(target, scale, transpose, monkeypatch):
+    native = np.full((14, target), 5, np.float32)
+    native[7:, 7:] = 10
+    g = 7 * scale
+    rgb = np.full((14 * scale, target * scale, 3), 0.1, np.float32)
+    rgb[g - scale :, g + 2 * scale :] = 0.8
+    rgb[g + 1 :, g + scale :] = 0.8
+    rgb[g + 2 * scale :, g:] = 0.8
+    if transpose:
+        rgb, native = rgb.swapaxes(0, 1), native.T
+    scene = _scene(rgb, target, native)
+    before = scene[1].content_hash()
+    result = _map(scene)
+    monkeypatch.setattr(photography, "_MAX_CHUNK_PIXELS", (g + 2) ** 2)
+    tiled = _map(scene)
+    assert before == scene[1].content_hash() == result.evidence_content_hash == tiled.evidence_content_hash
+    assert result.valid_mask.all() and tiled.valid_mask.all()
+    for field, midpoint in (("relative_depth", 0.5), ("metric_map_m", 7.5)):
+        data = getattr(result, field)
+        np.testing.assert_array_equal(data, getattr(tiled, field))
+        profile = (data.T if transpose else data)[g, g - 2 * scale : g + 3 * scale]
+        assert np.all(np.diff(profile) >= -1e-5)
+        assert np.count_nonzero(np.diff(profile > midpoint)) == 1
 
 
 def test_unresolved_corner_falls_back_only_in_its_own_footprint(monkeypatch):

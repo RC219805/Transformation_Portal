@@ -551,6 +551,7 @@ def _guided_selection(
     metric: np.ndarray | None,
     *,
     native: np.ndarray,
+    bilinear: np.ndarray | None = None,
     require_persistent_groups: bool = False,
     require_connected_groups: bool = False,
     guard_transitions: bool = False,
@@ -578,9 +579,14 @@ def _guided_selection(
     tile_height = max(1, _MAX_CHUNK_PIXELS // tile_width)
     halo = 0
     if protect_continuity:
-        from .surface_continuity import MASTER_HALO, guard_continuity
+        from .surface_continuity import MASTER_HALO, SEAM_ROUNDS, guard_continuity
 
-        halo = MASTER_HALO
+        # Include a full neighbor per seam pass, plus one anchor. This
+        # lets the core see the same locally rejected proposals at a seam
+        # as an untiled run, even after earlier tiles wrote their output.
+        halo = MASTER_HALO + SEAM_ROUNDS * max(
+            (height + small_height - 1) // small_height, (width + small_width - 1) // small_width
+        )
     complete_intervals = guard_transitions or protect_continuity
     if complete_intervals:
         tile_width = tile_height = max(0, int(np.sqrt(_MAX_CHUNK_PIXELS)) - 2 * halo)
@@ -646,8 +652,18 @@ def _guided_selection(
             if guard_transitions and accepted.any():
                 _guard_surface_transitions(accepted, selected, destination, lower, y0, x0)
             if protect_continuity and accepted.any():
+                if bilinear is None:
+                    raise ValueError("Continuity checks require immutable interpolation")
                 guard_continuity(
-                    accepted, selected, destination, lower, low + span * 0.5, y0, x0, guide, (low_color, high_color)
+                    accepted,
+                    selected,
+                    bilinear[top:bottom, left:right],
+                    lower,
+                    low + span * 0.5,
+                    y0,
+                    x0,
+                    guide,
+                    (low_color, high_color),
                 )
             accepted, selected, destination = accepted[core], selected[core], destination[core]
             refined += int(np.count_nonzero(accepted & (destination != selected)))
@@ -735,9 +751,8 @@ def align_depth(
     native = detail.surface(surface) if detail is not None else evidence.relative_depth()
     relative, valid = restore_depth_with_validity(native, evidence.valid_mask, proxy.transform)
     # Pillow-backed bilinear output can be a read-only NumPy view.
+    bilinear = relative if stable else None
     relative = relative.copy()
-    support_score = restore_depth(evidence.valid_mask.astype(np.float32), proxy.transform)
-    support_score = np.where(valid, np.clip(support_score, 0, 1), 0).astype(np.float32)
     metric = None
     if surface.metric_map_m is not None:
         metric, metric_valid = restore_depth_with_validity(surface.metric_map_m, evidence.valid_mask, proxy.transform)
@@ -753,6 +768,7 @@ def align_depth(
             valid,
             metric,
             native=native,
+            bilinear=bilinear,
             require_persistent_groups=refinement != "guided_bilinear",
             require_connected_groups=refinement == "guided_bilinear_v4" or preserve_detail,
             guard_transitions=refinement == REGIONAL_REFINEMENT,
@@ -761,6 +777,10 @@ def align_depth(
         )
     else:
         recipe = {"candidate_pixels": 0, "refined_pixels": 0, "ambiguous_pixels": 0}
+    # Reuse the original interpolation lifetime for the support map.
+    del bilinear
+    support_score = restore_depth(evidence.valid_mask.astype(np.float32), proxy.transform)
+    support_score = np.where(valid, np.clip(support_score, 0, 1), 0).astype(np.float32)
     exposure_offset = None
     if preserve_detail:
         noise_aware = refinement == NOISE_AWARE_REFINEMENT

@@ -17,19 +17,21 @@ _RING_RGB_CODES = 1
 _MIN_RING_MATCHES = 7
 _MAX_CONTINUITY_ROUNDS = 4
 MASTER_HALO = 1
+SEAM_ROUNDS = 2
 
 
 def surface_policy() -> dict[str, Any]:
     """Describe the geometry-only checks independently of exposure."""
     return {
-        "method": "ordered_scanlines_connected_edge_assignments_v6",
+        "method": "ordered_scanlines_connected_edge_assignments_v7",
         "transverse_order": "reject_returns_and_respect_unopposed_adjacent_turns",
-        "mixed_boundary": "guided_turn_excursion_beyond_transverse_interpolation",
+        "mixed_boundary": "turn_against_resolved_transverse_neighbor",
         "corner_anchor": "fully_guided_turn_with_retained_uniform_neighbor",
         "final_order": "recheck_both_axes_then_bilinear_unresolved_footprints",
         "maximum_veto_rounds": _MAX_CONTINUITY_ROUNDS,
         "crossing_guard": "four_connected_adjacent_scanline_anchors",
-        "master_halo_pixels": MASTER_HALO,
+        "anchor_halo_pixels": MASTER_HALO,
+        "seam_rounds": SEAM_ROUNDS,
         "anchor_srgb_rms_margin": _ANCHOR_MARGIN,
         "ambiguous_transition": "valid_weighted_bilinear",
         "impulse_guard": "consensus_valid_ring_across_opposite_plateau_v2",
@@ -114,33 +116,46 @@ def supported_surface(evidence: DepthEvidence, proxy: ImageProxy) -> DepthEviden
     return replace(evidence, native_depth=depth, metric_map_m=metric)
 
 
-def _guard_mixed_turns(
+def _guard_turn_seams(
     veto: np.ndarray,
     accepted: np.ndarray,
     proposed: np.ndarray,
+    bilinear: np.ndarray,
     corners: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
     index: np.ndarray,
     cross_index: np.ndarray,
-    starts: np.ndarray,
-    ends: np.ndarray,
+    exhausted: np.ndarray | None,
 ) -> None:
-    """Check the join between a guided corner and a transverse bilinear neighbor."""
-    # Only the original proposal is available in the one-pixel tile halo.
-    # Look at consecutive intervals with exactly one guided endpoint.
+    """Check both sides of a turn against the locally settled neighboring interval."""
+    starts = np.r_[0, np.flatnonzero(np.diff(index)) + 1]
+    ends = np.r_[starts[1:] - 1, len(index) - 1]
     left, right = ends[:-1], starts[1:]
-    rows, seams = np.nonzero((index[left] + 1 == index[right]) & (accepted[:, left] != accepted[:, right]))
+    eligible = (index[left] + 1 == index[right]) & (accepted[:, left] | accepted[:, right])
+    if exhausted is not None:
+        # A cell without a stable selection cannot disqualify its neighbor.
+        eligible &= ~(exhausted[:, left] | exhausted[:, right])
+    rows, seams = np.nonzero(eligible)
     if not rows.size:
         return
     a, b, c, d = corners
     lo, hi = left[seams], right[seams]
-    # Both cells must agree on the split edge. One must turn, the other
-    # must continue straight. Opposing turns can bound a real opening.
+    # Both cells must agree on the split edge. Look for a unique
+    # turn at either end of the pair. Opposing turns can bound a rail.
     shared = (b[rows, lo] != d[rows, lo]) & (b[rows, lo] == a[rows, hi]) & (d[rows, lo] == c[rows, hi])
-    guided_left = accepted[rows, lo]
     left_turn = a[rows, lo] == c[rows, lo]
     right_turn = b[rows, hi] == d[rows, hi]
-    turning = shared & (left_turn == guided_left) & (right_turn != guided_left)
-    column = np.where(guided_left, lo, hi)
+    # A wider corner can also return between two transverse intervals.
+    # Consult the adjacent native classes, never a more distant proposal.
+    transverse = ~(left_turn | right_turn) & (a[rows, lo] == b[rows, lo]) & (a[rows, hi] == b[rows, hi])
+    before = np.maximum(0, starts[seams] - 1)
+    after = np.minimum(len(index) - 1, ends[seams + 1] + 1)
+    from_left = transverse & (index[before] + 1 == index[lo]) & (a[rows, before] == c[rows, before])
+    from_right = transverse & (index[after] - 1 == index[hi]) & (b[rows, after] == d[rows, after])
+    from_left &= (b[rows, before] == a[rows, lo]) & (d[rows, before] == c[rows, lo])
+    from_right &= (a[rows, after] == b[rows, hi]) & (c[rows, after] == d[rows, hi])
+    turning = shared & ((left_turn | from_left) != (right_turn | from_right))
+    column = np.where(left_turn, lo, hi)
+    column = np.where(from_left, before, np.where(from_right, after, column))
     rising = (a[rows, column] & ~b[rows, column]) | (c[rows, column] & ~d[rows, column])
     delta = proposed[rows, hi] - proposed[rows, lo]
     reversed_turn = turning & np.where(rising, delta < 0, delta > 0)
@@ -155,19 +170,16 @@ def _guard_mixed_turns(
     adjacent = cross_index[other] == cross_index[rows] + np.where(above, -1, 1)
     straight = (a[other, column] == c[other, column]) & (b[other, column] == d[other, column])
     reject = reversed_turn & (~adjacent | straight)
-    # Only the excursion beyond the neighboring depth needs interpolation.
-    # Reverting the rest of the line can introduce a new crossing on the
-    # other axis where a near sample was already correct.
+    # Either side can still be guided. Reject only samples beyond the
+    # opposite fallback depth, so that interpolating one side cannot
+    # leave a smaller reversal against a retained sample on the other.
     for i in np.flatnonzero(reject):
-        row = rows[i]
-        run = seams[i] + int(right_turn[i])
-        span = slice(starts[run], ends[run] + 1)
-        neighbor = proposed[row, hi[i] if guided_left[i] else lo[i]]
-        values = proposed[row, span]
-        if rising[i] == guided_left[i]:
-            veto[row, span] |= values > neighbor
-        else:
-            veto[row, span] |= values < neighbor
+        row, seam = rows[i], seams[i]
+        for run, neighbor, high in ((seam, hi[i], rising[i]), (seam + 1, lo[i], not rising[i])):
+            span = slice(starts[run], ends[run] + 1)
+            limit = bilinear[row, neighbor]
+            values = proposed[row, span]
+            veto[row, span] |= values > limit if high else values < limit
 
 
 def _scanlines(
@@ -278,9 +290,7 @@ def _scanlines(
             turn |= adjacent_row & turns[row, runs] & reaches
         corner = solid & turn & guided[lines, runs]
         veto[lines, runs] |= ~(adjacent & retained & ((margin >= _ANCHOR_MARGIN) | corner))
-    rejected = veto[:, run_ids]
-    _guard_mixed_turns(rejected, accepted, proposed, corners, index, cross_index, starts, ends)
-    return rejected
+    return veto[:, run_ids]
 
 
 def guard_continuity(
@@ -296,34 +306,58 @@ def guard_continuity(
 ) -> None:
     """Apply the same localized fallback to calibrated and relative selections."""
     a, b, c, d = lower
-    # Only the original proposals have complete anchor evidence in the
-    # one-pixel halo. Keep subsequent order checks inside each native cell.
-    # A column veto can introduce a new reversal in a previously ordered row
-    # and vice versa. Check both against the same updated depths each round.
-    for step in range(_MAX_CONTINUITY_ROUNDS + 1):
-        proposed = np.where(accepted, selected, bilinear)
-        veto = _scanlines(accepted, proposed, midpoint, (a, b, c, d), x0[0], y0[:, 0], guide, colors, check_anchors=step == 0)
-        veto |= _scanlines(
+    # Each phase settles both axes within complete cells. Only the first
+    # pass reads original color anchors. Between phases, inspect the
+    # resulting shared edges before allowing another cell to participate.
+    exhausted = None
+    for phase in range(SEAM_ROUNDS + 1):
+        for step in range(_MAX_CONTINUITY_ROUNDS + 1):
+            proposed = np.where(accepted, selected, bilinear)
+            veto = _scanlines(
+                accepted, proposed, midpoint, (a, b, c, d), x0[0], y0[:, 0], guide, colors, check_anchors=phase == step == 0
+            )
+            veto |= _scanlines(
+                accepted.T,
+                proposed.T,
+                midpoint.T,
+                (a.T, c.T, b.T, d.T),
+                y0[:, 0],
+                x0[0],
+                guide.swapaxes(0, 1),
+                (colors[0].swapaxes(0, 1), colors[1].swapaxes(0, 1)),
+                check_anchors=phase == step == 0,
+            ).T
+            veto &= accepted
+            if not veto.any():
+                break
+            if step == _MAX_CONTINUITY_ROUNDS:
+                # The final check still needs a change. Fall back only in the
+                # unresolved footprints so neither axis can undo the other.
+                rows = np.cumsum(np.r_[False, np.diff(y0[:, 0]) != 0], dtype=np.intp)
+                cols = np.cumsum(np.r_[False, np.diff(x0[0]) != 0], dtype=np.intp)
+                cells = np.zeros((rows[-1] + 1, cols[-1] + 1), dtype=bool)
+                y, x = np.nonzero(veto)
+                cells[rows[y], cols[x]] = True
+                veto = cells[rows[:, None], cols]
+                exhausted = veto if exhausted is None else exhausted | veto
+            accepted &= ~veto
+        if phase == SEAM_ROUNDS:
+            return
+        if step == _MAX_CONTINUITY_ROUNDS:
+            proposed = np.where(accepted, selected, bilinear)
+        veto = np.zeros_like(accepted)
+        _guard_turn_seams(veto, accepted, proposed, bilinear, (a, b, c, d), x0[0], y0[:, 0], exhausted)
+        _guard_turn_seams(
+            veto.T,
             accepted.T,
             proposed.T,
-            midpoint.T,
+            bilinear.T,
             (a.T, c.T, b.T, d.T),
             y0[:, 0],
             x0[0],
-            guide.swapaxes(0, 1),
-            (colors[0].swapaxes(0, 1), colors[1].swapaxes(0, 1)),
-            check_anchors=step == 0,
-        ).T
+            None if exhausted is None else exhausted.T,
+        )
         veto &= accepted
         if not veto.any():
             return
-        if step == _MAX_CONTINUITY_ROUNDS:
-            # The final check still needs a change. Fall back only in the
-            # unresolved footprints so neither axis can undo the other.
-            rows = np.cumsum(np.r_[False, np.diff(y0[:, 0]) != 0], dtype=np.intp)
-            cols = np.cumsum(np.r_[False, np.diff(x0[0]) != 0], dtype=np.intp)
-            cells = np.zeros((rows[-1] + 1, cols[-1] + 1), dtype=bool)
-            y, x = np.nonzero(veto)
-            cells[rows[y], cols[x]] = True
-            veto = cells[rows[:, None], cols]
         accepted &= ~veto
