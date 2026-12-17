@@ -24,6 +24,7 @@ def surface_policy() -> dict[str, Any]:
     return {
         "method": "ordered_scanlines_connected_edge_assignments_v6",
         "transverse_order": "reject_returns_and_respect_unopposed_adjacent_turns",
+        "mixed_boundary": "guided_turn_against_transverse_interpolation",
         "corner_anchor": "fully_guided_turn_with_retained_uniform_neighbor",
         "final_order": "recheck_both_axes_then_bilinear_unresolved_footprints",
         "maximum_veto_rounds": _MAX_CONTINUITY_ROUNDS,
@@ -113,6 +114,50 @@ def supported_surface(evidence: DepthEvidence, proxy: ImageProxy) -> DepthEviden
     return replace(evidence, native_depth=depth, metric_map_m=metric)
 
 
+def _guard_mixed_turns(
+    veto: np.ndarray,
+    accepted: np.ndarray,
+    proposed: np.ndarray,
+    corners: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray],
+    index: np.ndarray,
+    cross_index: np.ndarray,
+    starts: np.ndarray,
+    ends: np.ndarray,
+) -> None:
+    """Check the join between a guided corner and a transverse bilinear neighbor."""
+    # Only the original proposal is available in the one-pixel tile halo.
+    # Look at consecutive intervals with exactly one guided endpoint.
+    left, right = ends[:-1], starts[1:]
+    rows, seams = np.nonzero((index[left] + 1 == index[right]) & (accepted[:, left] != accepted[:, right]))
+    if not rows.size:
+        return
+    a, b, c, d = corners
+    lo, hi = left[seams], right[seams]
+    # Both cells must agree on the split edge. One must turn, the other
+    # must continue straight. Opposing turns can bound a real opening.
+    shared = (b[rows, lo] != d[rows, lo]) & (b[rows, lo] == a[rows, hi]) & (d[rows, lo] == c[rows, hi])
+    guided_left = accepted[rows, lo]
+    left_turn = a[rows, lo] == c[rows, lo]
+    right_turn = b[rows, hi] == d[rows, hi]
+    turning = shared & (left_turn == guided_left) & (right_turn != guided_left)
+    column = np.where(guided_left, lo, hi)
+    rising = (a[rows, column] & ~b[rows, column]) | (c[rows, column] & ~d[rows, column])
+    delta = proposed[rows, hi] - proposed[rows, lo]
+    reversed_turn = turning & np.where(rising, delta < 0, delta > 0)
+    if not reversed_turn.any():
+        return
+    # A second turn immediately along the other axis supports an oblique
+    # contour. Consult only native classes, never a neighbor's later veto.
+    above = a[rows, column] != b[rows, column]
+    before = np.searchsorted(cross_index, cross_index[rows], side="left") - 1
+    after = np.searchsorted(cross_index, cross_index[rows], side="right")
+    other = np.clip(np.where(above, before, after), 0, len(cross_index) - 1)
+    adjacent = cross_index[other] == cross_index[rows] + np.where(above, -1, 1)
+    straight = (a[other, column] == c[other, column]) & (b[other, column] == d[other, column])
+    reject = reversed_turn & (~adjacent | straight)
+    veto[rows[reject], (seams + right_turn)[reject]] = True
+
+
 def _scanlines(
     accepted: np.ndarray,
     proposed: np.ndarray,
@@ -139,6 +184,8 @@ def _scanlines(
     starts = np.r_[0, np.flatnonzero(~same) + 1]
     ends = np.r_[starts[1:] - 1, len(index) - 1]
     veto = np.logical_or.reduceat(conflict, starts, axis=1)
+    if check_anchors:
+        _guard_mixed_turns(veto, accepted, proposed, corners, index, cross_index, starts, ends)
     # Across a transverse edge both native rows are constant. An oblique
     # RGB boundary may still move one way, but a turn back within this
     # interval has no support. Count bilinear samples after every veto.

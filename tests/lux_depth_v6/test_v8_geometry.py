@@ -161,6 +161,40 @@ def test_transverse_step_respects_unopposed_neighboring_turns(opposed):
     np.testing.assert_array_equal(veto, ((index == 1) & (not opposed))[None, :])
 
 
+@pytest.mark.parametrize("target", [518, 1008])
+@pytest.mark.parametrize("transpose", [False, True])
+@pytest.mark.parametrize("flip", [False, True])
+def test_guided_turn_does_not_reverse_at_an_interpolated_neighbor(target, transpose, flip, monkeypatch):
+    # The row crosses native intervals [10,10] / [10,20] and then
+    # [10,10] / [20,20]. Only the first has distinct guide colors.
+    native = np.full((14, target), 10, np.float32)
+    native[7:, 7:] = 20
+    rgb = np.full((56, 4 * target, 3), 0.1, np.float32)
+    rgb[27:, 28:] = 0.8
+    rgb[22:, 30:] = 0.8
+    if flip:
+        native, rgb = native[:, ::-1], rgb[:, ::-1]
+    if transpose:
+        native, rgb = native.T, rgb.swapaxes(0, 1)
+    scene = _scene(rgb, target, native)
+    before = scene[1].content_hash()
+    actual = _map(scene)
+    monkeypatch.setattr(photography, "_MAX_CHUNK_PIXELS", 30**2)
+    tiled = _map(scene)
+    assert before == scene[1].content_hash() == actual.evidence_content_hash == tiled.evidence_content_hash
+    assert actual.valid_mask.all() and tiled.valid_mask.all()
+    for field, midpoint in (("relative_depth", 0.5), ("metric_map_m", 15.0)):
+        values = getattr(actual, field)
+        np.testing.assert_array_equal(values, getattr(tiled, field))
+        upright = values.T if transpose else values
+        if flip:
+            upright = upright[:, ::-1]
+        corner = upright[26:30, 26:34]
+        assert np.all(np.diff(corner, axis=1) >= 0)
+        assert not (corner[1] > midpoint).any()
+        assert np.count_nonzero(np.diff(corner[2] > midpoint)) == 1
+
+
 def test_unresolved_corner_falls_back_only_in_its_own_footprint(monkeypatch):
     # Exercise exhaustion using one veto round. The second footprint has a
     # supported straight edge whose selected depths must survive unchanged.

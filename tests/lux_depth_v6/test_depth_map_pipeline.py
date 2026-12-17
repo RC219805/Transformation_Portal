@@ -291,6 +291,7 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
         transition = recipe["surface"]["transition_guard"]
         assert transition["method"] == "ordered_scanlines_connected_edge_assignments_v6"
         assert transition["transverse_order"] == "reject_returns_and_respect_unopposed_adjacent_turns"
+        assert transition["mixed_boundary"] == "guided_turn_against_transverse_interpolation"
         assert transition["corner_anchor"] == "fully_guided_turn_with_retained_uniform_neighbor"
         assert transition["final_order"] == "recheck_both_axes_then_bilinear_unresolved_footprints"
         assert transition["maximum_veto_rounds"] == 4
