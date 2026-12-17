@@ -146,6 +146,13 @@ Start the bright quadrant at master row and column 21, moving the first
 bright column to 24, 24 and 23 on rows 20–22. Check row 21 across
 columns 19–26 on both carriers and transpose the scene.
 
+Also test a 4× master where only the first interval has distinct
+guide colors. Set native depths to 10 and 20 with the far quadrant
+starting at (7, 7). Set bright regions from (27, 28) and (22, 30)
+to the bottom right. In row 27, columns 26–33 should stay below the
+midpoint when the second interval uses interpolation. Row 28 should
+cross once. Repeat with a tile seam at column 30.
+
 Use a fully valid square depth step from 10 to 20 with 17 near rows at
 518 and 31 at 1008. Raise the first half of the last near row by one
 float32 increment, then extend that prefix by one pixel. Compare these
