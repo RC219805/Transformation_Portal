@@ -164,14 +164,15 @@ def test_transverse_step_respects_unopposed_neighboring_turns(opposed):
 @pytest.mark.parametrize("target", [518, 1008])
 @pytest.mark.parametrize("transpose", [False, True])
 @pytest.mark.parametrize("flip", [False, True])
-def test_guided_turn_does_not_reverse_at_an_interpolated_neighbor(target, transpose, flip, monkeypatch):
+@pytest.mark.parametrize("row,col,edge_start", [(27, 28, 22), (28, 29, 24)])
+def test_guided_turn_does_not_reverse_at_an_interpolated_neighbor(target, transpose, flip, row, col, edge_start, monkeypatch):
     # The row crosses native intervals [10,10] / [10,20] and then
     # [10,10] / [20,20]. Only the first has distinct guide colors.
     native = np.full((14, target), 10, np.float32)
     native[7:, 7:] = 20
     rgb = np.full((56, 4 * target, 3), 0.1, np.float32)
-    rgb[27:, 28:] = 0.8
-    rgb[22:, 30:] = 0.8
+    rgb[row:, col:] = 0.8
+    rgb[edge_start:, 30:] = 0.8
     if flip:
         native, rgb = native[:, ::-1], rgb[:, ::-1]
     if transpose:
@@ -189,7 +190,9 @@ def test_guided_turn_does_not_reverse_at_an_interpolated_neighbor(target, transp
         upright = values.T if transpose else values
         if flip:
             upright = upright[:, ::-1]
-        corner = upright[26:30, 26:34]
+        # A whole-row fallback could move the reversal onto the other axis.
+        corner = upright[26:34, 26:34]
+        assert np.all(np.diff(corner, axis=0) >= 0)
         assert np.all(np.diff(corner, axis=1) >= 0)
         assert not (corner[1] > midpoint).any()
         assert np.count_nonzero(np.diff(corner[2] > midpoint)) == 1

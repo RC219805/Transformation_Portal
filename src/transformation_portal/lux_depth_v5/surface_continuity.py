@@ -24,7 +24,7 @@ def surface_policy() -> dict[str, Any]:
     return {
         "method": "ordered_scanlines_connected_edge_assignments_v6",
         "transverse_order": "reject_returns_and_respect_unopposed_adjacent_turns",
-        "mixed_boundary": "guided_turn_against_transverse_interpolation",
+        "mixed_boundary": "guided_turn_excursion_beyond_transverse_interpolation",
         "corner_anchor": "fully_guided_turn_with_retained_uniform_neighbor",
         "final_order": "recheck_both_axes_then_bilinear_unresolved_footprints",
         "maximum_veto_rounds": _MAX_CONTINUITY_ROUNDS,
@@ -155,7 +155,19 @@ def _guard_mixed_turns(
     adjacent = cross_index[other] == cross_index[rows] + np.where(above, -1, 1)
     straight = (a[other, column] == c[other, column]) & (b[other, column] == d[other, column])
     reject = reversed_turn & (~adjacent | straight)
-    veto[rows[reject], (seams + right_turn)[reject]] = True
+    # Only the excursion beyond the neighboring depth needs interpolation.
+    # Reverting the rest of the line can introduce a new crossing on the
+    # other axis where a near sample was already correct.
+    for i in np.flatnonzero(reject):
+        row = rows[i]
+        run = seams[i] + int(right_turn[i])
+        span = slice(starts[run], ends[run] + 1)
+        neighbor = proposed[row, hi[i] if guided_left[i] else lo[i]]
+        values = proposed[row, span]
+        if rising[i] == guided_left[i]:
+            veto[row, span] |= values > neighbor
+        else:
+            veto[row, span] |= values < neighbor
 
 
 def _scanlines(
@@ -184,8 +196,6 @@ def _scanlines(
     starts = np.r_[0, np.flatnonzero(~same) + 1]
     ends = np.r_[starts[1:] - 1, len(index) - 1]
     veto = np.logical_or.reduceat(conflict, starts, axis=1)
-    if check_anchors:
-        _guard_mixed_turns(veto, accepted, proposed, corners, index, cross_index, starts, ends)
     # Across a transverse edge both native rows are constant. An oblique
     # RGB boundary may still move one way, but a turn back within this
     # interval has no support. Count bilinear samples after every veto.
@@ -268,7 +278,9 @@ def _scanlines(
             turn |= adjacent_row & turns[row, runs] & reaches
         corner = solid & turn & guided[lines, runs]
         veto[lines, runs] |= ~(adjacent & retained & ((margin >= _ANCHOR_MARGIN) | corner))
-    return veto[:, run_ids]
+    rejected = veto[:, run_ids]
+    _guard_mixed_turns(rejected, accepted, proposed, corners, index, cross_index, starts, ends)
+    return rejected
 
 
 def guard_continuity(
