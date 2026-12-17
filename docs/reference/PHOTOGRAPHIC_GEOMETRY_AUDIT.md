@@ -136,6 +136,20 @@ contact. Confirm that a true gap remains open. Count detached foreground
 pixels separately. The main path can survive while one calibrated sample
 remains disconnected from an oblique rail.
 
+At a right-angle turn, offset the guide across the corner footprint.
+Check the final relative and calibrated depths in both orientations,
+including a tile seam through the turn. Require one monotone crossing
+on the supported transition. Confirm that fallback leaves an unrelated
+straight edge unchanged.
+
+Use a fully valid square depth step from 10 to 20 with 17 near rows at
+518 and 31 at 1008. Raise the first half of the last near row by one
+float32 increment, then extend that prefix by one pixel. Compare these
+two outputs and repeat after a quarter turn. Also compare the clean row
+with one changed sample and with the entire row raised. Require a retained
+clean response and at most 0.01 percentage points of peak gain drift.
+Check genuine split ramps and missing outer flanks separately.
+
 Compare two-, three- and four-pixel panel ramps before and after a
 one-pixel shift on both axes. Hold the remote texture fixed within each
 pair and repeat with different noise seeds. Measure gain differences on

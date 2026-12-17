@@ -470,6 +470,10 @@ Tiles include one neighboring master pixel on each side.
 Only the tile interior contributes to the output and pixel counts. A
 conflicting direction or loss of a supported center triggers local
 validity-weighted interpolation in both relative and calibrated depth.
+Replacing a column can introduce a reversal along a row or vice versa.
+After each round of replacements, V8 checks both axes on the updated
+depths within each native footprint. After four rounds the final check
+reverts only unresolved footprints to validity-weighted bilinear depth.
 This can soften individual edge pixels. It cannot recover a rail missing
 from the native samples.
 
@@ -501,6 +505,13 @@ variation and imbalance. The smallest increment bounds the allowance for
 a partial ramp. Each difference contributes at most once, even when
 several windows cover it. Padding cannot supply a missing flank.
 
+An incomplete run earns no support. Its ability to suppress an overlapping
+complete step depends on the share of its rise that lacks full flanks.
+Up to 1% that share has no effect. From 1% to 2% the penalty grows
+smoothly to the run's strength. The strongest overlapping penalty applies
+once. This keeps a rounding increment beside a supported edge from
+discarding the entire step while retaining the check on split ramps.
+
 A short linear ramp can occupy two native intervals but produce three
 differences when the endpoints fall between samples. V8 estimates the
 width from the total change and the smallest interior increment. It
@@ -529,7 +540,10 @@ admits a quiet flank even if its opposite side is perfectly flat. This
 allowance fades as the shoulders' combined variation rises from 1% to
 2% of the jump. Both sides still need complete valid samples.
 
-A coherent cross-frame jump contributes a separate score. Individual
+A coherent cross-frame jump contributes a separate score. Only full valid
+windows count toward the minimum line length. Each jump contributes its
+retained amplitude to the signed sum and its squared retained amplitude
+to the energy. Attenuation leaves the sample count unchanged. Individual
 steps and coherent lines share the quiet-flank allowance above. This
 keeps a single float32 increment beside a strong edge from making
 two nearly flat shoulders appear unbalanced. Each line weights
@@ -633,7 +647,7 @@ generation before trusting external evidence.
 
 Only V8 binds the continuity and stable exposure modules. The previous
 V8 policies from `b0221b12`, `cddb23b9`, `a82691de`, `ee5a3b89`,
-`1cf4b8e4`, `fd3b94ed`, `fdf079d4` and `35026905`
+`1cf4b8e4`, `fd3b94ed`, `fdf079d4`, `35026905` and `6855c77e`
 are readable by their exact canonical digests. Replay each in its original environment.
 Current preparation records the revised policy and source identities.
 Old plans remain readable with the
