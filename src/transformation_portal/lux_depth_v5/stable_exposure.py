@@ -66,14 +66,14 @@ _QUARTILE_BANDS = ((20, 30), (70, 80))
 def stable_policy() -> dict[str, Any]:
     """Freeze the V8 support, scale, prediction and exposure reference rules."""
     return {
-        "method": "connected_native_stable_exposure_v12",
+        "method": "connected_native_stable_exposure_v13",
         "support": "strict_majority_four_connected_2x2",
         "minimum_samples": regional._MIN_SAMPLES,
         "minimum_coherence": regional._MIN_COHERENCE,
         "minimum_radius": regional._MIN_RADIUS,
         "step_flank": "full_valid_in_frame_window_each_side",
         "transition": "monotone_run_full_flanks_v3",
-        "extended_run_flank": "nearest_double_radius",
+        "extended_run_flank": "nearest_double_radius_endpoint_excess_over_interior_slope",
         "interior_transition_support": "minimum_interior_rise_fraction_quiet_flank_taper",
         "incomplete_run_veto": "missing_rise_over_local_variation_quiet_flank_taper",
         "coherent_line": "full_valid_count_retained_jump_moments_rms_weight",
@@ -308,6 +308,7 @@ def _run_weights(
     variation: np.ndarray,
     radius: int,
     extra: int,
+    pairs: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Score complete monotone windows and keep one contribution per pair."""
     weights = np.zeros_like(delta)
@@ -323,10 +324,13 @@ def _run_weights(
     rows, cols = np.nonzero((magnitude > 0) & (variation <= (1 + _FLANK_FRACTION[1]) * width * bound))
     jump = smallest = magnitude[rows, cols]
     incomplete = np.where(full[rows, cols], 0.0, jump)
-    # Rounding down the radius before doubling can discard almost two
-    # samples of physical context. Require the nearest full flank on a
-    # compound ramp, retaining the historical floor for individual rises.
-    extended = ndimage.minimum_filter1d(full, 2 * extra + 1, axis=0, mode="constant") if extra else full
+    # Every run still requires its complete native footprint. Inspect only
+    # actual samples for holes in the extra margin. A frame boundary has
+    # no additional observation to invalidate an otherwise resolved ramp.
+    flank = 2 * radius + extra
+    observed = None
+    if extra and not pairs.all():
+        observed = ndimage.minimum_filter1d(pairs, 2 * flank + 1, axis=0, mode="constant", cval=1)
     for end in range(width):
         if end:
             stop = np.minimum(rows + end, len(delta) - 1)
@@ -342,19 +346,17 @@ def _run_weights(
         # shoulder must still have its own complete in-frame footprint.
         before, after = left[rows, cols], right[rows + end, cols]
         strength = 1 - _taper((before + after) / jump, _FLANK_FRACTION)
+        local = np.maximum(jump, jump + before + after)
         missing = incomplete
         if end >= 2:
             # A nearly flat interior separates two rises. Fade the joined
             # candidate, including its veto, without suppressing fractional
             # endpoints or the shorter runs on either side of the plateau.
             slope = np.minimum.reduce([magnitude[rows + k, cols] for k in range(1, end)])
-            if extra:
-                # A newly resolved compound ramp needs the full physical
-                # context. A tiny new endpoint must not promote or veto
-                # the shorter run that already had enough support.
-                marginal = (incomplete == 0) & ~(extended[rows, cols] & extended[rows + end, cols])
-                missing = np.where(marginal, jump, incomplete)
-                slope = np.where(marginal, smallest, slope)
+            if observed is not None:
+                gap = (incomplete == 0) & ~(observed[rows, cols] & observed[rows + end, cols])
+                missing = np.where(gap, jump, incomplete)
+                slope = np.where(gap, smallest, slope)
             strength *= _taper(slope / jump, _QUIET_FLANKS)
         else:
             slope = jump / _SHORT_STEP_DIFFERENCES
@@ -371,7 +373,23 @@ def _run_weights(
         # Compare the missing rise against all local variation. A shorter
         # overlapping run must not make the same missing increment appear
         # larger simply because it counted the first rise as a shoulder.
-        retention = 1.0 - strength * _taper(missing / (jump + before + after), _QUIET_FLANKS)
+        veto = _taper(missing / local, _QUIET_FLANKS)
+        if end >= 2 and extra:
+            # A fractional endpoint of a sampled linear ramp rises by at
+            # most one interior increment. Only a larger rise in the extra
+            # flank margin is unexplained. A single or split jump has no
+            # independently resolved interior slope to contradict it.
+            first, last = magnitude[rows, cols], magnitude[rows + end, cols]
+            excess = np.maximum(
+                np.where(rows < flank, first - slope, 0.0),
+                np.where(rows + end >= len(delta) - flank, last - slope, 0.0),
+            )
+            # A vanishing endpoint cannot turn an already supported split
+            # into a compound veto. Fade support and veto together.
+            margin = _taper(excess / local, _QUIET_FLANKS) * _taper(np.minimum(first, last) / jump, _QUIET_FLANKS)
+            score *= 1 - margin
+            veto = np.maximum(veto, margin)
+        retention = 1.0 - strength * veto
         # Where a ramp resolves a full interior increment, divide total
         # variation by the smallest interior slope to include weak tails.
         direct = score
@@ -480,7 +498,7 @@ def _transition_support(
         left = left * (2 * radius + 1) - magnitude
         right = variation - magnitude - left
         supported, direct, rejected, retained, adjusted = _run_weights(
-            delta, magnitude, full, left, right, variation, radius, extra
+            delta, magnitude, full, left, right, variation, radius, extra, pairs
         )
         # Integrate the supported absolute rise across both axes. Dividing
         # by image length keeps a sampled boundary's contribution stable

@@ -355,6 +355,77 @@ def test_one_ulp_on_an_intermediate_plateau_cannot_join_two_rises(size, prefix, 
         assert np.abs(before - after).max() <= 0.01
 
 
+def _border_ramp(master, target, start, width, *, transpose=False, reverse=False):
+    def ramp(x, y):
+        rise = np.clip(((x if transpose else y) - start) / width, 0, 1)
+        return 11 - rise if reverse else 10 + rise
+
+    gain, depth = _paired_scene(master, target, ramp)
+    if transpose:
+        gain, depth = gain.T, depth.T
+    return gain[:15], depth[:15]
+
+
+@pytest.mark.parametrize("width", [0.002, 0.003, 0.004])
+@pytest.mark.parametrize("transpose", [False, True])
+def test_continuous_border_ramp_preserves_response_at_both_resolutions(width, transpose):
+    # Both grids sample a physical ramp with a full near plateau. Depending
+    # on phase this is a single, split or compound rise on the native grid.
+    master = ImageMaster(np.full((1008, 1008, 3), 0.5, np.float32), "a" * 64, 32)
+    a, first = _border_ramp(master, 518, 0.032, width, transpose=transpose)
+    b, second = _border_ramp(master, 1008, 0.032, width, transpose=transpose)
+    np.testing.assert_array_equal(first, second)
+    assert np.ptp(first) == 0
+    assert np.max(np.abs(a - b)) <= 0.25
+    assert min(a.min(), b.min()) > 18
+
+
+@pytest.mark.parametrize("target", [518, 1008])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("start,shift,width", [(0.03218, 0.00004, 0.0028), (0.032, 1 / 1008, 0.003)])
+def test_fractional_and_whole_row_translations_preserve_border_gain(target, reverse, start, shift, width):
+    master = ImageMaster(np.full((1008, 1008, 3), 0.5, np.float32), "a" * 64, 32)
+    a, first = _border_ramp(master, target, start, width, reverse=reverse)
+    b, second = _border_ramp(master, target, start + shift, width, reverse=reverse)
+    np.testing.assert_array_equal(first, second)
+    assert np.max(np.abs(a - b)) <= 0.25
+    assert min(np.abs(a).min(), np.abs(b).min()) > 15
+
+
+@pytest.mark.parametrize("turns", range(4))
+def test_in_frame_invalid_sample_cannot_supply_the_extra_flank(turns):
+    # At 168 the minimum radius supplies four pairs and the physical
+    # margin reaches five. The first row is only in that extra margin.
+    profile = 10 + np.clip((np.arange(168) - 5) / 3, 0, 1)
+    depth = np.broadcast_to(profile[:, None], (168, 168))
+    sky = np.zeros_like(depth, bool)
+    sky[0] = True
+    depth, sky = np.rot90(depth, turns), np.rot90(sky, turns)
+    clean, _, _ = _gain(_scene(depth))
+    assert clean.max() > 18
+    for scene in (_scene(depth, sky=sky), _scene(np.where(sky, np.nan, depth))):
+        gain, signal, aligned = _gain(scene)
+        assert not aligned.valid_mask[sky].any()
+        assert signal["weight"] == 0 and not gain.any()
+
+
+def test_fractional_flank_tapers_support_and_veto_only_for_excess_rise():
+    # Four pairs provide full native support. The physical margin reaches
+    # the fifth. A fractional endpoint can account for one interior slope.
+    field = np.ones((168, 168), np.float64)
+    valid = np.ones_like(field, bool)
+    field[:5] = 0
+    scores = []
+    for excess in np.linspace(0.01, 0.02, 41):
+        field[5], field[6] = 0.2 + excess, 0.4 + excess
+        support, _, edge, rejected = _transition_support(field, valid, 1.0)
+        scores.append((support, 1 - rejected, edge / (0.6 - excess)))
+    np.testing.assert_allclose(scores[0], 1, atol=1e-12)
+    np.testing.assert_allclose(scores[-1], 0, atol=1e-12)
+    changes = np.diff(scores, axis=0)
+    assert np.all((-0.05 < changes) & (changes < 0))
+
+
 @pytest.mark.parametrize("cuts", [(0.0296, 0.031, 0.032), (0.031552, 0.032738, 0.034005)])
 @pytest.mark.parametrize("transpose", [False, True])
 def test_incomplete_border_ramp_has_consistent_interior_gain_across_grids(cuts, transpose):
