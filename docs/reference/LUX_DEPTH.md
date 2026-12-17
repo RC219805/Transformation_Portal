@@ -156,7 +156,9 @@ with `guided_bilinear_v4` for the default, `guided_bilinear_v7` for
 the original regional exposure guide and `guided_bilinear_v8` for the
 experimental continuity and exposure safeguards. V8 checks shared native
 edges, including turns and changes of side between adjacent scanlines.
-After a fallback it checks both axes again. Any remaining conflict after
+At a corner a scanline can cross an edge even when its native endpoints
+give no direction along that axis. V8 checks for a return across the
+edge and repeats both axis checks after fallback. Any conflict after
 four rounds limits interpolation to the affected native footprint.
 V8 reduces the exposure influence of an isolated depth spike when all
 eight neighbors support the opposite side of the depth range. This check
@@ -184,6 +186,8 @@ flanks need complete support. Longer ramps need stronger evidence to drive
 exposure across an image. Near a border, the fraction of a rise without
 full support controls its effect on overlapping steps. Rounding at a
 shoulder cannot change the count of fully valid samples on a line.
+A near-flat interior also reduces the weight of a combined rise, so a
+rounding step on a plateau cannot connect two otherwise separate rises.
 Regional confidence fades as the depth range
 within each complete window grows. The wider texture filter also fades
 as direct step confidence approaches full strength. The exposure reference

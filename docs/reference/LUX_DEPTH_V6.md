@@ -471,6 +471,13 @@ Only the tile interior contributes to the output and pixel counts. A
 conflicting direction or loss of a supported center triggers local
 validity-weighted interpolation in both relative and calibrated depth.
 Replacing a column can introduce a reversal along a row or vice versa.
+When both native rows are constant at different depths, a scanline may
+still cross an oblique edge. Reject a turn back within that interval
+or a step against an unopposed direction in the immediately adjacent
+native cells. Apply the same rule to columns. At a native turn with
+a fully guided scanline, a retained plateau in the neighboring footprint
+can anchor the shared edge without a second RGB margin test. Straight
+rails still require the margin.
 After each round of replacements, V8 checks both axes on the updated
 depths within each native footprint. After four rounds the final check
 reverts only unresolved footprints to validity-weighted bilinear depth.
@@ -519,6 +526,14 @@ tapers short-step support over two to three native intervals. A partial
 endpoint can lose squared energy when sampled between pixels. V8 adjusts
 its contribution using the interior slope, with less adjustment as flank
 variation grows. Overlapping runs cannot add the same correction twice.
+
+When a run has at least three differences, its smallest interior
+increment controls how strongly the two sides act as a single rise.
+The combined weight is zero at or below 1% of the total jump and rises
+smoothly to full weight at 2%. This scales support, energy correction
+and the penalty for missing flanks together. Shorter runs on either
+side remain eligible on their own. Fractional endpoints do not enter
+this interior test. A missing outer flank still precludes support.
 
 If the edge is too narrow to resolve an interior slope, one large
 difference and two smaller differences may describe the same transition.
@@ -647,14 +662,18 @@ generation before trusting external evidence.
 
 Only V8 binds the continuity and stable exposure modules. The previous
 V8 policies from `b0221b12`, `cddb23b9`, `a82691de`, `ee5a3b89`,
-`1cf4b8e4`, `fd3b94ed`, `fdf079d4`, `35026905` and `6855c77e`
+`1cf4b8e4`, `fd3b94ed`, `fdf079d4`, `35026905`, `6855c77e` and `1df711e0`
 are readable by their exact canonical digests. Replay each in its original environment.
 Current preparation records the revised policy and source identities.
 Old plans remain readable with the
 specific module inventories their writers emitted, including pre-color
 bilinear, guided V3 and V4. Parsing preserves canonical bytes and never
 authorizes work. Execution and replay compare the entire processing identity.
-Changed shared code can force a cache miss or require a historical environment.
+A change to shared plan code can invalidate a prepared managed job
+even with the default recipe. Update the API and workers together.
+DA3 runtime identity includes package source, so budget for cold native
+inference even when model weights and inference settings match. A native
+cache hit does not authorize reuse of a derived finish.
 Keep complete original parents, sources and dependencies. A compatible
 verified native parent may supply a newly prepared finish. Derived artifacts
 and receipts cannot be exchanged between recipes.

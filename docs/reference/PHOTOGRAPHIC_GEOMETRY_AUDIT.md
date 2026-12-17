@@ -140,7 +140,11 @@ At a right-angle turn, offset the guide across the corner footprint.
 Check the final relative and calibrated depths in both orientations,
 including a tile seam through the turn. Require one monotone crossing
 on the supported transition. Confirm that fallback leaves an unrelated
-straight edge unchanged.
+straight edge unchanged. Repeat with a turn that reaches the next cell.
+For a 3× master, place the far quadrant at native row and column 7.
+Start the bright quadrant at master row and column 21, moving the first
+bright column to 24, 24 and 23 on rows 20–22. Check row 21 across
+columns 19–26 on both carriers and transpose the scene.
 
 Use a fully valid square depth step from 10 to 20 with 17 near rows at
 518 and 31 at 1008. Raise the first half of the last near row by one
@@ -148,6 +152,10 @@ float32 increment, then extend that prefix by one pixel. Compare these
 two outputs and repeat after a quarter turn. Also compare the clean row
 with one changed sample and with the entire row raised. Require a retained
 clean response and at most 0.01 percentage points of peak gain drift.
+Repeat with the final two near rows at 11 and compare prefix lengths
+90 and 91 at 518 or 177 and 178 at 1008. Perturb either plateau row
+in both directions. Include a whole-row perturbation and count changes
+on unchanged-depth and protected pixels separately.
 Check genuine split ramps and missing outer flanks separately.
 
 Compare two-, three- and four-pixel panel ramps before and after a
