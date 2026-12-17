@@ -476,8 +476,11 @@ validity-weighted interpolation in both relative and calibrated depth.
 Replacing a column can introduce a reversal along a row or vice versa.
 When both native rows are constant at different depths, a scanline may
 still cross an oblique edge. Reject a turn back within that interval
-or a step against an unopposed direction in the immediately adjacent
-native cells. Apply the same rule to columns. At a native turn with
+or a step against an unopposed turn. Before tiling, V8 records the
+direction along each contiguous run of supported native cells with the
+same split. A gap, invalid support or reversed split breaks the run.
+Opposing turns and continuing oblique contours do not establish a
+direction for the entire run. Apply the same rule to columns. At a native turn with
 a fully guided scanline, a retained plateau in the neighboring footprint
 can anchor the shared edge without a second RGB margin test. Straight
 rails still require the margin. First settle both axes within each native
@@ -494,6 +497,13 @@ fallback. Each of the two seam passes can trigger at most one additional
 four-round local check and its final verification.
 This can soften individual edge pixels. It cannot recover a rail missing
 from the native samples.
+
+V8 keeps the 65,536-pixel guidance tile limit. The halo for two seam
+passes and an anchor on each side must leave room for a full interval.
+At 50× enlargement this leaves 54 pixels along a 256-pixel tile.
+Just above 50× the interval rounds up to 51 and only 50 pixels remain.
+V8 then retains validity-weighted interpolation across the frame.
+Inspect guidance coverage on extreme panoramas before comparing detail.
 
 The impulse check requires a complete valid ring and two distinct flat
 3×3 plateaus. Seven of eight neighbors must agree exactly on depth and
@@ -547,11 +557,14 @@ smoothly to full weight at 2%. This scales support, energy correction
 and the penalty for missing flanks together. Shorter runs on either
 side remain eligible on their own. Fractional endpoints do not enter
 this interior test. A missing outer flank still precludes support.
-Runs of three or more differences require the full double radius rounded
-to the nearest sample. For example, a 1008-pixel short side requires
-32 samples instead of twice the truncated radius of 15. When the extra
-samples are missing, a tiny endpoint tapers the penalty on the shorter
-run. Single and split steps keep their original flank requirement.
+All runs require the full window on both sides at twice the truncated
+radius. For three or more differences, also check the margin out to
+the nearest double radius (32 instead of 30 samples at 1008). A hole
+in the observed margin invalidates that support. At the image boundary,
+a fractional endpoint up to one interior increment is consistent with
+a sampled ramp. Taper support and veto together for the excess beyond
+that increment, fading the penalty when either endpoint vanishes.
+Single and split steps keep their original flank requirement.
 
 If the edge is too narrow to resolve an interior slope, one large
 difference and two smaller differences may describe the same transition.
@@ -683,8 +696,8 @@ generation before trusting external evidence.
 
 Only V8 binds the continuity and stable exposure modules. The previous
 V8 policies from `b0221b12`, `cddb23b9`, `a82691de`, `ee5a3b89`,
-`1cf4b8e4`, `fd3b94ed`, `fdf079d4`, `35026905`, `6855c77e` and `1df711e0`
-are readable by their exact canonical digests. Replay each in its original environment.
+`1cf4b8e4`, `fd3b94ed`, `fdf079d4`, `35026905`, `6855c77e`, `1df711e0`,
+`d854a44d` and `7a20e64a` are readable by their exact canonical digests. Replay each in its original environment.
 Current preparation records the revised policy and source identities.
 Old plans remain readable with the
 specific module inventories their writers emitted, including pre-color

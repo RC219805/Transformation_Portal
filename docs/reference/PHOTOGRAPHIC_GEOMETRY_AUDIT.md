@@ -157,7 +157,20 @@ regions to (28, 29) and (24, 30), then check both axes over rows and
 columns 26–33. Interpolating an entire row can reverse a column.
 Repeat with both cells guided and with a first fallback that exposes
 a new backward step. Test wider staircase corners at both resolutions,
-in both orientations and on both depth carriers.
+in both orientations and on both depth carriers. Extend the transverse
+run beyond the neighboring cells. Move one guide pixel beside the
+staircase without changing native evidence. Require one monotone
+crossing in each variant, including cuts on either side of the corner.
+Check a genuine opening and opposing turns separately.
+
+Sample a continuous unit rise above depth 10 at native pixel centers,
+starting at 0.032 of the frame, with widths 0.002, 0.003 and 0.004.
+Compare 518 and 1008 on the same 1008-square neutral master at 0.25
+stops with clarity off. At 1008 also move a 0.0028 ramp from 0.03218
+to 0.03222. Test both axes and single-row shifts in both polarities.
+Limit fixed-interior gain drift to 0.25 percentage points and report
+unchanged-depth and whole-frame differences separately. Retain clean
+steps and test invalid samples inside each observed margin.
 
 Use a fully valid square depth step from 10 to 20 with 17 near rows at
 518 and 31 at 1008. Raise the first half of the last near row by one

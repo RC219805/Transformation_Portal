@@ -158,7 +158,9 @@ experimental continuity and exposure safeguards. V8 checks shared native
 edges, including turns and changes of side between adjacent scanlines.
 At a corner a scanline can cross an edge even when its native endpoints
 give no direction along that axis. V8 checks for a return across the
-edge and repeats both axis checks after fallback. Any conflict after
+edge and repeats both axis checks after fallback. A supported turn
+can constrain a longer run across tile boundaries. An interruption in
+native support stops that direction. Any conflict after
 four rounds limits interpolation to the affected native footprint.
 V8 reduces the exposure influence of an isolated depth spike when all
 eight neighbors support the opposite side of the depth range. This check
