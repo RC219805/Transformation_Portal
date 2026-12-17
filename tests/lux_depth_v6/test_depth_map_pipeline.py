@@ -22,6 +22,7 @@ from transformation_portal.lux_depth_v6.plan import (
     GradePlan,
     LuxDepthV6Request,
     OutputLimits,
+    depth_recipe,
     digest,
     prepare,
 )
@@ -335,6 +336,8 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
         ("35026905_v8_policy.json", "795436b15949666c4e09b7fb2bc30bf48945ac664d273a334dc9dba44a3ffda1"),
         ("6855c77e_v8_policy.json", "86a27fb814cad5fed2981cb9c0153e9dfb91cb5c80a857d4a8eef4fce7163bb7"),
         ("1df711e0_v8_policy.json", "43f2f9b52536d8349addde97dfff4ba1827cd83321c3cdae0a63260038be1529"),
+        ("d854a44d_v8_policy.json", "c00022d44c9043f16dc281c53b4a20bd1b14679dc11694373ccc080fd7829050"),
+        ("7a20e64a_v8_policy.json", "d6b9a0f9a5244efd3bfd84340a36f27bbdfafd29b8c56fd929c96f8422b54f63"),
     ],
 )
 def test_archived_v8_policy_is_read_only_even_with_current_processing_hashes(parent, tmp_path, filename, policy_digest):
@@ -349,6 +352,8 @@ def test_archived_v8_policy_is_read_only_even_with_current_processing_hashes(par
     assert historical.to_payload() == payload
     assert historical.sha256 == digest(raw)
     assert historical.sha256 != prepared.plan.sha256
+    with pytest.raises(ValueError, match="closed V6 depth map recipe"):
+        depth_recipe(historical.to_payload())
     with pytest.raises(ValueError, match="closed V6 depth map recipe"):
         run(replace(prepared, plan=historical))
     with pytest.raises(ValueError, match="closed V6 depth map recipe"):
