@@ -30,6 +30,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
         ("web/secure-landing/package-lock.json", "next", "16.4.5"),
         # GHSA-68fv-2mgg-jv7q: indexed source-map denial of service.
         ("web/secure-landing/package-lock.json", "source-map-js", "1.2.2"),
+        # GHSA-rfgr-cjwv-66j6: denial of service in semver range parsing.
+        ("web/secure-landing/package-lock.json", "semver", "7.8.6"),
     ),
 )
 def test_supported_npm_locks_reject_vulnerable_resolutions(
