@@ -355,6 +355,57 @@ def test_one_ulp_on_an_intermediate_plateau_cannot_join_two_rises(size, prefix, 
         assert np.abs(before - after).max() <= 0.01
 
 
+@pytest.mark.parametrize("cuts", [(0.0296, 0.031, 0.032), (0.031552, 0.032738, 0.034005)])
+@pytest.mark.parametrize("transpose", [False, True])
+def test_incomplete_border_ramp_has_consistent_interior_gain_across_grids(cuts, transpose):
+    # Moving inward by one 518 row changes the first rise's eligibility
+    # under a twice-truncated radius. Both grids sample each intermediate
+    # depth once. Compare only the unchanged near interior.
+    master = ImageMaster(np.full((1008, 1008, 3), 0.5, np.float32), "a" * 64, 32)
+
+    def panel(x, y):
+        t = x if transpose else y
+        return np.array([10, 10.1, 10.116, 11])[np.searchsorted(cuts, t, side="right")]
+
+    near = np.s_[:, :15] if transpose else np.s_[:15, :]
+    first, depth = _paired_scene(master, 518, panel)
+    second, other = _paired_scene(master, 1008, panel)
+    np.testing.assert_array_equal(depth[near], other[near])
+    assert np.abs(first[near] - second[near]).max() <= 0.25
+
+
+@pytest.mark.parametrize("size", [518, 1008])
+@pytest.mark.parametrize("turns", [0, 1])
+def test_incomplete_border_ramp_tolerates_an_ulp_on_the_whole_bridge(size, turns):
+    border = 2 * (size // 64)
+    raw = np.full((size, size), 11, np.float32)
+    raw[: border - 1] = 10
+    raw[border - 1 : border + 1] = np.array([10.1, 10.1156], np.float32)[:, None]
+    original, _, aligned = _gain(_scene(np.rot90(raw, turns)))
+    assert aligned.valid_mask.all()
+    for toward in (10, 11):
+        raw[border] = np.nextafter(np.float32(10.1156), np.float32(toward))
+        shifted, _, other = _gain(_scene(np.rot90(raw, turns)))
+        assert other.valid_mask.all()
+        assert np.count_nonzero(aligned.relative_depth != other.relative_depth) == size
+        assert np.abs(original - shifted).max() <= 0.01
+
+
+@pytest.mark.parametrize("turns", range(4))
+def test_tiny_endpoint_cannot_veto_a_supported_two_increment_ramp(turns):
+    # Four valid pairs suffice for a split step. The physical flank for
+    # a compound ramp at this resolution rounds to five pairs instead.
+    raw = np.full((168, 168), 11, np.float32)
+    raw[:5], raw[5] = 10, 10.1
+    clean, _, _ = _gain(_scene(np.rot90(raw, turns)))
+    assert clean.max() > 18
+    for row in (4, 6):
+        shifted = raw.copy()
+        shifted[row] = np.nextafter(raw[row], raw[5])
+        gain, _, _ = _gain(_scene(np.rot90(shifted, turns)))
+        assert np.abs(clean - gain).max() <= 0.01
+
+
 def test_interior_rise_gradually_joins_a_ramp_for_both_support_and_veto():
     # Neither isolated rise dominates the other. A material bridge can
     # support their union only when both outer flanks are complete.

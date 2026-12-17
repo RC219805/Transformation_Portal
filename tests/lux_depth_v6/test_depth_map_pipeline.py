@@ -267,11 +267,12 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
             altered = {**recipe, key: {**recipe[key], "extra": True}}
             with pytest.raises(ValueError, match="recipe"):
                 GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
-        assert guard["method"] == "connected_native_stable_exposure_v11"
+        assert guard["method"] == "connected_native_stable_exposure_v12"
         assert guard["transition"] == "monotone_run_full_flanks_v3"
         assert guard["interior_transition_support"] == "minimum_interior_rise_fraction_quiet_flank_taper"
-        assert guard["incomplete_run_veto"] == "strongest_missing_rise_fraction_quiet_flank_taper"
-        assert guard["coherent_line"] == "full_valid_count_retained_jump_moments"
+        assert guard["incomplete_run_veto"] == "missing_rise_over_local_variation_quiet_flank_taper"
+        assert guard["coherent_line"] == "full_valid_count_retained_jump_moments_rms_weight"
+        assert guard["extended_run_flank"] == "nearest_double_radius"
         assert guard["coherence_balance"] == "energy_weighted_quiet_or_balanced_flanks"
         assert guard["step_confidence"] == "maximum_short_extended_plateau_or_coherent_edge"
         assert guard["fallback_unsupported_energy"] == [0.4, 0.5]
