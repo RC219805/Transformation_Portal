@@ -480,7 +480,9 @@ can anchor the shared edge without a second RGB margin test. Straight
 rails still require the margin. The first pass also compares a guided
 turn to an interpolated neighbor across a shared native edge using
 the original one-pixel halo. A backward step there triggers fallback
-on the guided interval. A second turn along the other axis can indicate
+only on samples that overshoot the adjacent depth. Rechecking both
+axes protects against moving a reversal onto the other axis.
+A second turn along the other axis can indicate
 an oblique contour, so this check leaves that case to the in-cell tests.
 After each round of replacements, V8 checks both axes on the updated
 depths within each native footprint. After four rounds the final check

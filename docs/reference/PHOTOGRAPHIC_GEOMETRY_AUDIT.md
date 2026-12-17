@@ -151,7 +151,9 @@ guide colors. Set native depths to 10 and 20 with the far quadrant
 starting at (7, 7). Set bright regions from (27, 28) and (22, 30)
 to the bottom right. In row 27, columns 26–33 should stay below the
 midpoint when the second interval uses interpolation. Row 28 should
-cross once. Repeat with a tile seam at column 30.
+cross once. Repeat with a tile seam at column 30. Move the bright
+regions to (28, 29) and (24, 30), then check both axes over rows and
+columns 26–33. Interpolating an entire row can reverse a column.
 
 Use a fully valid square depth step from 10 to 20 with 17 near rows at
 518 and 31 at 1008. Raise the first half of the last near row by one
