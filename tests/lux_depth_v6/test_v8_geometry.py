@@ -161,6 +161,33 @@ def test_transverse_step_respects_unopposed_neighboring_turns(opposed):
     np.testing.assert_array_equal(veto, ((index == 1) & (not opposed))[None, :])
 
 
+@pytest.mark.parametrize("transpose", [False, True])
+@pytest.mark.parametrize("stop", ["none", "gap", "polarity", "opposed", "oblique"])
+def test_turn_order_stops_at_the_first_unsupported_interval(transpose, stop):
+    lower = np.zeros((4, 6, 14), bool)
+    lower[:, 2, 1] = True, True, True, False
+    lower[:2, 2, 2:11] = True
+    expected = np.zeros((6, 14), np.int8)
+    expected[2, 2:11] = 1
+    if stop == "opposed":
+        lower[:, 2, 11] = True, True, False, True
+        expected.fill(0)
+    elif stop == "oblique":
+        lower[:, 3, 1] = True, False, False, False
+        expected.fill(0)
+    elif stop == "gap":
+        lower[:, 2, 6] = False
+        expected[2, 6:] = 0
+    elif stop == "polarity":
+        lower[:, 2, 6:11] ^= True
+        expected[2, 6:] = 0
+    if transpose:
+        lower = lower[[0, 2, 1, 3]].swapaxes(1, 2)
+        expected = expected.T
+    for budget in (14, 65536):
+        np.testing.assert_array_equal(surface_continuity.native_run_order(lower, budget), expected)
+
+
 @pytest.mark.parametrize("target", [518, 1008])
 @pytest.mark.parametrize("transpose", [False, True])
 @pytest.mark.parametrize("flip", [False, True])
@@ -247,14 +274,20 @@ def test_guided_corner_checks_both_sides_after_local_fallback(target, transpose,
 @pytest.mark.parametrize("target", [518, 1008])
 @pytest.mark.parametrize("scale", [2, 3])
 @pytest.mark.parametrize("transpose", [False, True])
-def test_wide_corner_cannot_return_between_transverse_intervals(target, scale, transpose, monkeypatch):
+@pytest.mark.parametrize("length,adjust", [(2, False), (3, False), (3, True), (47, False)])
+def test_wide_corner_cannot_return_between_transverse_intervals(target, scale, transpose, length, adjust, monkeypatch):
     native = np.full((14, target), 5, np.float32)
     native[7:, 7:] = 10
     g = 7 * scale
     rgb = np.full((14 * scale, target * scale, 3), 0.1, np.float32)
-    rgb[g - scale :, g + 2 * scale :] = 0.8
-    rgb[g + 1 :, g + scale :] = 0.8
+    # The RGB turn may be many native intervals beyond the geometric
+    # turn. A single changed pixel must not create or erase a return.
+    edge = g + length * scale
+    rgb[g - scale :, edge:] = 0.8
+    rgb[g + 1 :, edge - scale :] = 0.8
     rgb[g + 2 * scale :, g:] = 0.8
+    if adjust:
+        rgb[g, edge - 1] = 0.8
     if transpose:
         rgb, native = rgb.swapaxes(0, 1), native.T
     scene = _scene(rgb, target, native)
@@ -267,7 +300,7 @@ def test_wide_corner_cannot_return_between_transverse_intervals(target, scale, t
     for field, midpoint in (("relative_depth", 0.5), ("metric_map_m", 7.5)):
         data = getattr(result, field)
         np.testing.assert_array_equal(data, getattr(tiled, field))
-        profile = (data.T if transpose else data)[g, g - 2 * scale : g + 3 * scale]
+        profile = (data.T if transpose else data)[g, g - 2 * scale : edge + scale]
         assert np.all(np.diff(profile) >= -1e-5)
         assert np.count_nonzero(np.diff(profile > midpoint)) == 1
 

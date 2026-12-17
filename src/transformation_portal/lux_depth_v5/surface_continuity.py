@@ -23,8 +23,8 @@ SEAM_ROUNDS = 2
 def surface_policy() -> dict[str, Any]:
     """Describe the geometry-only checks independently of exposure."""
     return {
-        "method": "ordered_scanlines_connected_edge_assignments_v7",
-        "transverse_order": "reject_returns_and_respect_unopposed_adjacent_turns",
+        "method": "ordered_scanlines_connected_edge_assignments_v8",
+        "transverse_order": "respect_unopposed_supported_native_runs",
         "mixed_boundary": "turn_against_resolved_transverse_neighbor",
         "corner_anchor": "fully_guided_turn_with_retained_uniform_neighbor",
         "final_order": "recheck_both_axes_then_bilinear_unresolved_footprints",
@@ -116,6 +116,49 @@ def supported_surface(evidence: DepthEvidence, proxy: ImageProxy) -> DepthEviden
     return replace(evidence, native_depth=depth, metric_map_m=metric)
 
 
+def native_run_order(lower: np.ndarray, budget: int) -> np.ndarray:
+    """Propagate a supported turn across one contiguous transverse run."""
+    # Unsupported footprints have no lower corners. A transverse footprint
+    # has only one axis, so both orientations share one signed native byte.
+    result = np.zeros(lower.shape[1:], dtype=np.int8)
+    a, b, c, d = lower
+    for corners, output in (((a, b, c, d), result), ((a.T, c.T, b.T, d.T), result.T)):
+        top, right, bottom, diagonal = corners
+        batch = max(1, budget // output.shape[1])
+        for start in range(1, len(output) - 1, batch):
+            rows = slice(start, min(start + batch, len(output) - 1))
+            transverse = (top[rows] == right[rows]) & (bottom[rows] == diagonal[rows]) & (top[rows] != bottom[rows])
+            transverse[:, [0, -1]] = False
+            if not transverse.any():
+                continue
+            # Adjacent cells must agree on the shared split. Neither a gap
+            # nor a change of depth polarity can carry a turn farther.
+            joined = transverse[:, :-1] & transverse[:, 1:] & (top[rows, :-1] == top[rows, 1:])
+            y, first = np.nonzero(transverse & ~np.c_[np.zeros(len(joined), bool), joined])
+            _, last = np.nonzero(transverse & ~np.c_[joined, np.zeros(len(joined), bool)])
+            y += start
+            before, after = first - 1, last + 1
+            left_turn = (
+                (top[y, before] == bottom[y, before])
+                & (right[y, before] == top[y, first])
+                & (diagonal[y, before] == bottom[y, first])
+            )
+            right_turn = (
+                (right[y, after] == diagonal[y, after])
+                & (top[y, after] == right[y, last])
+                & (bottom[y, after] == diagonal[y, last])
+            )
+            # Two turns may bound a genuine rail. A second turn along
+            # the perpendicular edge supports an oblique contour.
+            column = np.where(left_turn, before, after)
+            other = y + np.where(top[y, column] != right[y, column], -1, 1)
+            straight = (top[other, column] == bottom[other, column]) & (right[other, column] == diagonal[other, column])
+            rising = np.where(left_turn, top[y, before], ~right[y, after])
+            for i in np.flatnonzero((left_turn != right_turn) & straight):
+                output[y[i], first[i] : last[i] + 1] = 1 if rising[i] else -1
+    return result
+
+
 def _guard_turn_seams(
     veto: np.ndarray,
     accepted: np.ndarray,
@@ -125,6 +168,7 @@ def _guard_turn_seams(
     index: np.ndarray,
     cross_index: np.ndarray,
     exhausted: np.ndarray | None,
+    order: np.ndarray | None,
 ) -> None:
     """Check both sides of a turn against the locally settled neighboring interval."""
     starts = np.r_[0, np.flatnonzero(np.diff(index)) + 1]
@@ -144,21 +188,18 @@ def _guard_turn_seams(
     shared = (b[rows, lo] != d[rows, lo]) & (b[rows, lo] == a[rows, hi]) & (d[rows, lo] == c[rows, hi])
     left_turn = a[rows, lo] == c[rows, lo]
     right_turn = b[rows, hi] == d[rows, hi]
-    # A wider corner can also return between two transverse intervals.
-    # Consult the adjacent native classes, never a more distant proposal.
-    transverse = ~(left_turn | right_turn) & (a[rows, lo] == b[rows, lo]) & (a[rows, hi] == b[rows, hi])
-    before = np.maximum(0, starts[seams] - 1)
-    after = np.minimum(len(index) - 1, ends[seams + 1] + 1)
-    from_left = transverse & (index[before] + 1 == index[lo]) & (a[rows, before] == c[rows, before])
-    from_right = transverse & (index[after] - 1 == index[hi]) & (b[rows, after] == d[rows, after])
-    from_left &= (b[rows, before] == a[rows, lo]) & (d[rows, before] == c[rows, lo])
-    from_right &= (a[rows, after] == b[rows, hi]) & (c[rows, after] == d[rows, hi])
-    turning = shared & ((left_turn | from_left) != (right_turn | from_right))
+    turning = shared & (left_turn != right_turn)
     column = np.where(left_turn, lo, hi)
-    column = np.where(from_left, before, np.where(from_right, after, column))
     rising = (a[rows, column] & ~b[rows, column]) | (c[rows, column] & ~d[rows, column])
+    # A seam can be arbitrarily far from the turn. Require matching
+    # native direction on both sides before checking a transverse pair.
+    along_run = np.zeros_like(turning)
+    if order is not None:
+        direction = order[rows, lo]
+        along_run = shared & ~left_turn & ~right_turn & (direction != 0) & (direction == order[rows, hi])
+        rising = np.where(along_run, direction > 0, rising)
     delta = proposed[rows, hi] - proposed[rows, lo]
-    reversed_turn = turning & np.where(rising, delta < 0, delta > 0)
+    reversed_turn = (turning | along_run) & np.where(rising, delta < 0, delta > 0)
     if not reversed_turn.any():
         return
     # A second turn immediately along the other axis supports an oblique
@@ -169,7 +210,7 @@ def _guard_turn_seams(
     other = np.clip(np.where(above, before, after), 0, len(cross_index) - 1)
     adjacent = cross_index[other] == cross_index[rows] + np.where(above, -1, 1)
     straight = (a[other, column] == c[other, column]) & (b[other, column] == d[other, column])
-    reject = reversed_turn & (~adjacent | straight)
+    reject = reversed_turn & (along_run | ~adjacent | straight)
     # Either side can still be guided. Reject only samples beyond the
     # opposite fallback depth, so that interpolating one side cannot
     # leave a smaller reversal against a retained sample on the other.
@@ -193,6 +234,7 @@ def _scanlines(
     colors: tuple[np.ndarray, np.ndarray],
     *,
     check_anchors: bool,
+    order: np.ndarray | None = None,
 ) -> np.ndarray:
     """Test individual scanlines from one native center to its neighbor."""
     a, b, c, d = corners
@@ -213,13 +255,15 @@ def _scanlines(
     # interval has no support. Count bilinear samples after every veto.
     transverse = (a[:, starts] != c[:, starts]) & ~(rising[:, starts] | falling[:, starts])
     if transverse.any():
-        # An unopposed turn next door also rules out a step back over
-        # the shared boundary. Only adjacent native classes can vote,
-        # so a tile halo need not know its neighbor's final selection.
+        # Check adjacent turns and the direction of the complete supported
+        # run. Neither depends on proposals in a distant master tile.
         left, right = np.maximum(starts - 1, 0), np.minimum(ends + 1, len(index) - 1)
         before, after = index[left] + 1 == index[starts], index[right] - 1 == index[ends]
         rise = (before & rising[:, left]) | (after & rising[:, right])
         fall = (before & falling[:, left]) | (after & falling[:, right])
+        if order is not None:
+            rise |= order[:, starts] > 0
+            fall |= order[:, starts] < 0
         climbs = np.logical_or.reduceat(up, starts, axis=1)
         drops = np.logical_or.reduceat(down, starts, axis=1)
         veto |= transverse & ((climbs & drops) | (rise & ~fall & drops) | (fall & ~rise & climbs))
@@ -303,18 +347,29 @@ def guard_continuity(
     x0: np.ndarray,
     guide: np.ndarray,
     colors: tuple[np.ndarray, np.ndarray],
+    order: np.ndarray | None = None,
 ) -> None:
     """Apply the same localized fallback to calibrated and relative selections."""
     a, b, c, d = lower
     # Each phase settles both axes within complete cells. Only the first
     # pass reads original color anchors. Between phases, inspect the
     # resulting shared edges before allowing another cell to participate.
+    vertical = None if order is None else order.T
     exhausted = None
     for phase in range(SEAM_ROUNDS + 1):
         for step in range(_MAX_CONTINUITY_ROUNDS + 1):
             proposed = np.where(accepted, selected, bilinear)
             veto = _scanlines(
-                accepted, proposed, midpoint, (a, b, c, d), x0[0], y0[:, 0], guide, colors, check_anchors=phase == step == 0
+                accepted,
+                proposed,
+                midpoint,
+                (a, b, c, d),
+                x0[0],
+                y0[:, 0],
+                guide,
+                colors,
+                check_anchors=phase == step == 0,
+                order=order,
             )
             veto |= _scanlines(
                 accepted.T,
@@ -326,6 +381,7 @@ def guard_continuity(
                 guide.swapaxes(0, 1),
                 (colors[0].swapaxes(0, 1), colors[1].swapaxes(0, 1)),
                 check_anchors=phase == step == 0,
+                order=vertical,
             ).T
             veto &= accepted
             if not veto.any():
@@ -346,7 +402,7 @@ def guard_continuity(
         if step == _MAX_CONTINUITY_ROUNDS:
             proposed = np.where(accepted, selected, bilinear)
         veto = np.zeros_like(accepted)
-        _guard_turn_seams(veto, accepted, proposed, bilinear, (a, b, c, d), x0[0], y0[:, 0], exhausted)
+        _guard_turn_seams(veto, accepted, proposed, bilinear, (a, b, c, d), x0[0], y0[:, 0], exhausted, order)
         _guard_turn_seams(
             veto.T,
             accepted.T,
@@ -356,6 +412,7 @@ def guard_continuity(
             y0[:, 0],
             x0[0],
             None if exhausted is None else exhausted.T,
+            vertical,
         )
         veto &= accepted
         if not veto.any():

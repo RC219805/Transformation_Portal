@@ -290,8 +290,8 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
         assert "regional_maximum_range" not in guard
         assert guard["regional_support"] == "complete_window_smooth_range_quartile_bands"
         transition = recipe["surface"]["transition_guard"]
-        assert transition["method"] == "ordered_scanlines_connected_edge_assignments_v7"
-        assert transition["transverse_order"] == "reject_returns_and_respect_unopposed_adjacent_turns"
+        assert transition["method"] == "ordered_scanlines_connected_edge_assignments_v8"
+        assert transition["transverse_order"] == "respect_unopposed_supported_native_runs"
         assert transition["mixed_boundary"] == "turn_against_resolved_transverse_neighbor"
         assert transition["seam_rounds"] == 2
         assert transition["anchor_halo_pixels"] == 1

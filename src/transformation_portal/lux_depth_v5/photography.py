@@ -542,6 +542,42 @@ def _guard_surface_transitions(
         accepted &= ~veto[rows, cols]
 
 
+def _surface_groups(
+    samples: np.ndarray, minimum_span: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Use identical two-surface classes on the native grid and master tiles."""
+    low, high = samples.min(axis=0), samples.max(axis=0)
+    span = high - low
+    lower = samples <= low + span * 0.20
+    upper = samples >= high - span * 0.20
+    return low, span, lower, upper, (span >= minimum_span) & (lower | upper).all(axis=0)
+
+
+def _native_order(evidence: DepthEvidence, native: np.ndarray, minimum_span: float, topology: np.ndarray) -> np.ndarray:
+    """Cache connected classes for V8 before processing independent master tiles."""
+    from .surface_continuity import native_run_order
+
+    height, width = topology.shape
+    lower = np.zeros((4, height, width), dtype=bool)
+    valid = evidence.valid_mask
+    topology.fill(0)
+    for base in range(0, topology.size, _MAX_CHUNK_PIXELS):
+        y, x = np.divmod(np.arange(base, min(base + _MAX_CHUNK_PIXELS, topology.size)), width)
+        interior = (y >= 1) & (y + 2 < height) & (x >= 1) & (x + 2 < width)
+        y, x = y[interior], x[interior]
+        available = valid[y, x] & valid[y, x + 1] & valid[y + 1, x] & valid[y + 1, x + 1]
+        y, x = y[available], x[available]
+        samples = np.stack((native[y, x], native[y, x + 1], native[y + 1, x], native[y + 1, x + 1]))
+        _, _, near, _, edge = _surface_groups(samples, minimum_span)
+        if not edge.any():
+            continue
+        rows, cols = y[edge], x[edge]
+        supported = _connected_native_discontinuity_support(evidence, rows, cols)
+        topology[rows, cols] = supported
+        lower[:, rows, cols] = near[:, edge] & supported
+    return native_run_order(lower, _MAX_CHUNK_PIXELS)
+
+
 def _guided_selection(
     evidence: DepthEvidence,
     master: ImageMaster,
@@ -571,16 +607,20 @@ def _guided_selection(
     source_valid = evidence.valid_mask
     height, width = master.shape
     small_height, small_width = proxy.transform.resized_shape
-    # A high-resolution master repeats each native footprint many times. Cache
-    # topology only for visited candidate footprints, on the bounded native grid.
+    # Cache connected support once per native footprint. V8 needs complete
+    # native runs before tiling. Earlier recipes populate the cache lazily.
     native_topology = np.full((small_height, small_width), -1, dtype=np.int8) if require_connected_groups else None
     refined = candidates = ambiguous = 0
     tile_width = min(width, _MAX_CHUNK_PIXELS)
     tile_height = max(1, _MAX_CHUNK_PIXELS // tile_width)
     halo = 0
+    order = None
     if protect_continuity:
         from .surface_continuity import MASTER_HALO, SEAM_ROUNDS, guard_continuity
 
+        if native_topology is None:
+            raise ValueError("Continuity checks require connected native support")
+        order = _native_order(evidence, native, minimum_span, native_topology)
         # Include a full neighbor per seam pass, plus one anchor. This
         # lets the core see the same locally rejected proposals at a seam
         # as an untiled run, even after earlier tiles wrote their output.
@@ -607,16 +647,15 @@ def _guided_selection(
             indices = ((y0, x0), (y0, x1), (y1, x0), (y1, x1))
             samples = np.stack([native[y, x] for y, x in indices])
             available = np.stack([source_valid[y, x] for y, x in indices]).all(axis=0)
-            low, high = samples.min(axis=0), samples.max(axis=0)
-            span = high - low
-            lower = samples <= low + span * 0.20
-            upper = samples >= high - span * 0.20
-            edge = available & valid[top:bottom, left:right] & (span >= minimum_span) & (lower | upper).all(axis=0)
+            low, span, lower, upper, edge = _surface_groups(samples, minimum_span)
+            edge &= available & valid[top:bottom, left:right]
             if edge.any():
                 if native_topology is None:
                     edge &= _native_discontinuity_support(
                         evidence, y0, x0, require_persistent_groups=require_persistent_groups
                     )
+                elif order is not None:
+                    edge &= native_topology[y0, x0] == 1
                 else:
                     footprints = np.unique((y0 * small_width + x0)[edge])
                     rows, columns = np.divmod(footprints, small_width)
@@ -664,6 +703,7 @@ def _guided_selection(
                     x0,
                     guide,
                     (low_color, high_color),
+                    order[y0, x0] if order is not None else None,
                 )
             accepted, selected, destination = accepted[core], selected[core], destination[core]
             refined += int(np.count_nonzero(accepted & (destination != selected)))
