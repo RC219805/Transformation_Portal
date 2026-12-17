@@ -328,6 +328,53 @@ def test_border_step_gain_survives_one_ulp_across_the_coherent_line_threshold(si
         assert np.abs(a - b).max() <= 0.01
 
 
+@pytest.mark.parametrize("size,prefix", [(28, 4), (518, 90), (1008, 177)])
+@pytest.mark.parametrize("turns", [0, 1])
+def test_one_ulp_on_an_intermediate_plateau_cannot_join_two_rises(size, prefix, turns):
+    # Only the second rise has a complete outer flank. Test a whole
+    # scanline and a single sample at the former coherent-line cutoff.
+    border = 2 * max(2, size // 64)
+    depth = np.full((size, size), 20, np.float32)
+    depth[: border - 1] = 10
+    depth[border - 1 : border + 1] = 11
+
+    def render(row, toward, count):
+        raw = depth.copy()
+        raw[row, :count] = np.nextafter(np.float32(11), np.float32(toward))
+        gain, _, aligned = _gain(_scene(np.rot90(raw, turns)))
+        assert aligned.valid_mask.all()
+        return gain
+
+    clean = render(border, 20, 0)
+    assert clean.max() > 18
+    for row, toward in ((border, 20), (border, 10), (border - 1, 10), (border - 1, 20)):
+        whole = render(row, toward, size)
+        before = render(row, toward, prefix)
+        after = render(row, toward, prefix + 1)
+        assert np.abs(clean - whole).max() <= 0.01
+        assert np.abs(before - after).max() <= 0.01
+
+
+def test_interior_rise_gradually_joins_a_ramp_for_both_support_and_veto():
+    # Neither isolated rise dominates the other. A material bridge can
+    # support their union only when both outer flanks are complete.
+    field = np.ones((28, 28), np.float64)
+    field[:5], field[5] = 0, 0.4
+    valid = np.ones_like(field, bool)
+    masked = valid.copy()
+    masked[0] = False
+    scores = []
+    for fraction in np.linspace(0.01, 0.02, 41):
+        field[6] = 0.4 + fraction
+        supported, _, _, _ = _transition_support(field, valid, 1.0)
+        _, _, edge, rejected = _transition_support(field, masked, 1.0)
+        scores.append((supported, rejected, 1 - edge / (0.6 - fraction)))
+    np.testing.assert_allclose(scores[0], 0, atol=1e-12)
+    np.testing.assert_allclose(scores[-1], 1, atol=1e-12)
+    changes = np.diff(scores, axis=0)
+    assert np.all((0 < changes) & (changes < 0.04))
+
+
 def test_incomplete_ramp_cannot_promote_the_remaining_half_line_to_full_strength():
     field = np.ones((56, 56), np.float64)
     field[:5] = 0

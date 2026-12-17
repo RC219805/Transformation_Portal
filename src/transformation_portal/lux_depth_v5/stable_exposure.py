@@ -66,13 +66,14 @@ _QUARTILE_BANDS = ((20, 30), (70, 80))
 def stable_policy() -> dict[str, Any]:
     """Freeze the V8 support, scale, prediction and exposure reference rules."""
     return {
-        "method": "connected_native_stable_exposure_v10",
+        "method": "connected_native_stable_exposure_v11",
         "support": "strict_majority_four_connected_2x2",
         "minimum_samples": regional._MIN_SAMPLES,
         "minimum_coherence": regional._MIN_COHERENCE,
         "minimum_radius": regional._MIN_RADIUS,
         "step_flank": "full_valid_in_frame_window_each_side",
-        "transition": "monotone_run_full_flanks_v2",
+        "transition": "monotone_run_full_flanks_v3",
+        "interior_transition_support": "minimum_interior_rise_fraction_quiet_flank_taper",
         "incomplete_run_veto": "strongest_missing_rise_fraction_quiet_flank_taper",
         "coherent_line": "full_valid_count_retained_jump_moments",
         "maximum_transition_differences": _MAX_TRANSITION_DIFFERENCES,
@@ -335,6 +336,14 @@ def _run_weights(
         # shoulder must still have its own complete in-frame footprint.
         before, after = left[rows, cols], right[rows + end, cols]
         strength = 1 - _taper((before + after) / jump, _FLANK_FRACTION)
+        if end >= 2:
+            # A nearly flat interior separates two rises. Fade the joined
+            # candidate, including its veto, without suppressing fractional
+            # endpoints or the shorter runs on either side of the plateau.
+            slope = np.minimum.reduce([magnitude[rows + k, cols] for k in range(1, end)])
+            strength *= _taper(slope / jump, _QUIET_FLANKS)
+        else:
+            slope = jump / _SHORT_STEP_DIFFERENCES
         # A fractional continuation of a ramp must fade out gradually.
         # Scale the allowance by its smallest increment so a single large
         # jump beside a noisy wall cannot waive the balance requirement.
@@ -353,14 +362,12 @@ def _run_weights(
         if end == 1:
             direct = score * (1 - _taper((jump + before + after) / (jump - smallest), _SHORT_SPAN))
         if end >= 2:
-            slope = np.minimum.reduce([magnitude[rows + k, cols] for k in range(1, end)])
             direct = phase * (1 - _taper((jump + before + after) / slope, _SHORT_SPAN))
             slope = np.minimum(slope, jump / _SHORT_STEP_DIFFERENCES)
         else:
             # One jump and two partial increments can sample the same rise.
             # Without an interior slope, use the two-interval bound only
             # where a parallel scanline corroborates the rise and direction.
-            slope = jump / _SHORT_STEP_DIFFERENCES
             phase *= _parallel_agreement(delta, full, variation, radius, rows, cols, end, jump, smallest)
         for k in range(end + 1):
             index = (rows + k, cols)

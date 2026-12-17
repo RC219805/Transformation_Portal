@@ -267,8 +267,9 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
             altered = {**recipe, key: {**recipe[key], "extra": True}}
             with pytest.raises(ValueError, match="recipe"):
                 GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
-        assert guard["method"] == "connected_native_stable_exposure_v10"
-        assert guard["transition"] == "monotone_run_full_flanks_v2"
+        assert guard["method"] == "connected_native_stable_exposure_v11"
+        assert guard["transition"] == "monotone_run_full_flanks_v3"
+        assert guard["interior_transition_support"] == "minimum_interior_rise_fraction_quiet_flank_taper"
         assert guard["incomplete_run_veto"] == "strongest_missing_rise_fraction_quiet_flank_taper"
         assert guard["coherent_line"] == "full_valid_count_retained_jump_moments"
         assert guard["coherence_balance"] == "energy_weighted_quiet_or_balanced_flanks"
@@ -327,6 +328,7 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
         ("fdf079d4_v8_policy.json", "f36228e59b2f05761526072400d0d1464e537007079112cb6778e6b86f62f12f"),
         ("35026905_v8_policy.json", "795436b15949666c4e09b7fb2bc30bf48945ac664d273a334dc9dba44a3ffda1"),
         ("6855c77e_v8_policy.json", "86a27fb814cad5fed2981cb9c0153e9dfb91cb5c80a857d4a8eef4fce7163bb7"),
+        ("1df711e0_v8_policy.json", "43f2f9b52536d8349addde97dfff4ba1827cd83321c3cdae0a63260038be1529"),
     ],
 )
 def test_archived_v8_policy_is_read_only_even_with_current_processing_hashes(parent, tmp_path, filename, policy_digest):
