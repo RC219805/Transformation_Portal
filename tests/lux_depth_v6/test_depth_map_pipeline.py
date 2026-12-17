@@ -267,7 +267,10 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
             altered = {**recipe, key: {**recipe[key], "extra": True}}
             with pytest.raises(ValueError, match="recipe"):
                 GradePlan(canonicalize_json({**plan, "depth_maps": altered}))
-        assert guard["method"] == "connected_native_stable_exposure_v9"
+        assert guard["method"] == "connected_native_stable_exposure_v10"
+        assert guard["transition"] == "monotone_run_full_flanks_v2"
+        assert guard["incomplete_run_veto"] == "strongest_missing_rise_fraction_quiet_flank_taper"
+        assert guard["coherent_line"] == "full_valid_count_retained_jump_moments"
         assert guard["coherence_balance"] == "energy_weighted_quiet_or_balanced_flanks"
         assert guard["step_confidence"] == "maximum_short_extended_plateau_or_coherent_edge"
         assert guard["fallback_unsupported_energy"] == [0.4, 0.5]
@@ -285,7 +288,9 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
         assert "regional_maximum_range" not in guard
         assert guard["regional_support"] == "complete_window_smooth_range_quartile_bands"
         transition = recipe["surface"]["transition_guard"]
-        assert transition["method"] == "ordered_scanlines_connected_edge_assignments_v4"
+        assert transition["method"] == "ordered_scanlines_connected_edge_assignments_v5"
+        assert transition["final_order"] == "recheck_both_axes_then_bilinear_unresolved_footprints"
+        assert transition["maximum_veto_rounds"] == 4
         assert transition["crossing_guard"] == "four_connected_adjacent_scanline_anchors"
         low, high = guard["prediction_fraction"]
         assert 0 < low < high <= 1
@@ -321,6 +326,7 @@ def test_cli_detail_recipe_binds_surface_and_exposure_through_replay(parent, tmp
         ("fd3b94ed_v8_policy.json", "6c73875a9d5ba2353819e26d81cb79b3c6ef832822f1550ad601b8e1b08f2657"),
         ("fdf079d4_v8_policy.json", "f36228e59b2f05761526072400d0d1464e537007079112cb6778e6b86f62f12f"),
         ("35026905_v8_policy.json", "795436b15949666c4e09b7fb2bc30bf48945ac664d273a334dc9dba44a3ffda1"),
+        ("6855c77e_v8_policy.json", "86a27fb814cad5fed2981cb9c0153e9dfb91cb5c80a857d4a8eef4fce7163bb7"),
     ],
 )
 def test_archived_v8_policy_is_read_only_even_with_current_processing_hashes(parent, tmp_path, filename, policy_digest):

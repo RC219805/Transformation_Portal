@@ -9,7 +9,7 @@ from scipy.ndimage import label
 from transformation_portal.core.depth_evidence import build_depth_evidence
 from transformation_portal.core.image_artifact import ImageMaster, ImageProxy, ProxyTransform
 from transformation_portal.lux_depth_v4.photography import create_proxy
-from transformation_portal.lux_depth_v5 import photography
+from transformation_portal.lux_depth_v5 import photography, surface_continuity
 from transformation_portal.lux_depth_v6.depth_maps import DepthMapRecipe, reconstruct_depth
 
 pytestmark = pytest.mark.unit
@@ -37,6 +37,70 @@ def _scene(rgb, target, native, sky=None):
 
 def _map(scene, recipe="guided_bilinear_v8"):
     return reconstruct_depth(*scene, DepthMapRecipe(recipe))[0]
+
+
+@pytest.mark.parametrize("target", [518, 1008])
+@pytest.mark.parametrize("transpose", [False, True])
+@pytest.mark.parametrize("cuts", [(3, 2, 3, 1), (5, 3, 4, 2, 2, 2)])
+def test_turning_corner_remains_ordered_after_both_axis_vetoes(target, transpose, cuts, monkeypatch):
+    # Displace only the RGB transition inside one right-angle depth footprint.
+    # Rejecting a column used to create a new reversal on the fourth row.
+    scale = len(cuts)
+    start = 6 * scale + scale // 2
+    stop = start + scale
+    native = np.full((14, target), 5, np.float32)
+    native[7:, 7:] = 10
+    rgb = np.full((14 * scale, target * scale, 3), 0.1, np.float32)
+    rgb[7 * scale :, 7 * scale :] = 0.8
+    for row, cut in enumerate(cuts, start):
+        rgb[row, start : start + cut] = 0.1
+        rgb[row, start + cut : stop] = 0.8
+    if transpose:
+        rgb, native = rgb.transpose(1, 0, 2), native.T
+    scene = _scene(rgb, target, native)
+    before = scene[1].content_hash()
+    actual = _map(scene)
+    # Start a tile exactly at the turning footprint on both axes.
+    monkeypatch.setattr(photography, "_MAX_CHUNK_PIXELS", (6 * scale + 2) ** 2)
+    tiled = _map(scene)
+    assert before == scene[1].content_hash() == actual.evidence_content_hash == tiled.evidence_content_hash
+    assert actual.valid_mask.all() and tiled.valid_mask.all()
+    for name, midpoint in (("relative_depth", 0.5), ("metric_map_m", 7.5)):
+        values = getattr(actual, name)
+        np.testing.assert_array_equal(values, getattr(tiled, name))
+        corner = (values.T if transpose else values)[start:stop, start:stop]
+        for axis in (0, 1):
+            assert np.all(np.diff(corner, axis=axis) >= 0)
+        assert np.count_nonzero(np.diff(corner[3] > midpoint)) == 1
+
+
+def test_unresolved_corner_falls_back_only_in_its_own_footprint(monkeypatch):
+    # Exercise exhaustion using one veto round. The second footprint has a
+    # supported straight edge whose selected depths must survive unchanged.
+    monkeypatch.setattr(surface_continuity, "_MAX_CONTINUITY_ROUNDS", 1)
+    y = (np.arange(5)[:, None] + 0.5) / 5
+    x = (np.arange(9)[None, :] + 0.5) / 9
+    corner = x >= np.array([0.8, 0.5, 0.7, 0.3, 0.3])[:, None]
+    selected = np.column_stack((corner, np.broadcast_to(y >= 0.5, corner.shape))).astype(float)
+    bilinear = np.column_stack((x * y, np.broadcast_to(y, corner.shape)))
+    lower = np.zeros((4, *selected.shape), bool)
+    lower[:3, :, :9] = True
+    lower[:2, :, 9:] = True
+    accepted = np.ones_like(selected, bool)
+    rgb = np.repeat(selected[..., None], 3, axis=2)
+    surface_continuity.guard_continuity(
+        accepted,
+        selected,
+        bilinear,
+        lower,
+        np.full_like(selected, 0.5),
+        np.zeros_like(y, int),
+        np.repeat([[0, 1]], 9, axis=1),
+        rgb,
+        (np.zeros_like(rgb), np.ones_like(rgb)),
+    )
+    assert not accepted[:, :9].any()
+    assert accepted[:, 9:].all()
 
 
 def _rails(*, slope=0, width=4, start=504, paint=None, transposed=False, depth=5, repeated=False):

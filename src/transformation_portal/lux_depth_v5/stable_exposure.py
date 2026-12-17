@@ -66,13 +66,15 @@ _QUARTILE_BANDS = ((20, 30), (70, 80))
 def stable_policy() -> dict[str, Any]:
     """Freeze the V8 support, scale, prediction and exposure reference rules."""
     return {
-        "method": "connected_native_stable_exposure_v9",
+        "method": "connected_native_stable_exposure_v10",
         "support": "strict_majority_four_connected_2x2",
         "minimum_samples": regional._MIN_SAMPLES,
         "minimum_coherence": regional._MIN_COHERENCE,
         "minimum_radius": regional._MIN_RADIUS,
         "step_flank": "full_valid_in_frame_window_each_side",
-        "transition": "monotone_run_full_flanks_v1",
+        "transition": "monotone_run_full_flanks_v2",
+        "incomplete_run_veto": "strongest_missing_rise_fraction_quiet_flank_taper",
+        "coherent_line": "full_valid_count_retained_jump_moments",
         "maximum_transition_differences": _MAX_TRANSITION_DIFFERENCES,
         "flank_fraction_interval": list(_FLANK_FRACTION),
         "flank_balance_interval": list(_FLANK_BALANCE),
@@ -309,7 +311,7 @@ def _run_weights(
     short = np.zeros_like(delta)
     correction = np.zeros_like(delta)
     dominant = np.zeros_like(delta)
-    clipped = np.zeros_like(full)
+    retained = np.ones_like(delta)
     # The widest possible run bounds the jump from above. The original
     # window bounds total variation from below for any longer footprint.
     # Eliminate impossible starts before growing the surviving runs.
@@ -317,6 +319,7 @@ def _run_weights(
     bound = ndimage.uniform_filter1d(magnitude, width, axis=0, origin=-(width // 2), mode="constant")
     rows, cols = np.nonzero((magnitude > 0) & (variation <= (1 + _FLANK_FRACTION[1]) * width * bound))
     jump = smallest = magnitude[rows, cols]
+    incomplete = np.where(full[rows, cols], 0.0, jump)
     for end in range(width):
         if end:
             stop = np.minimum(rows + end, len(delta) - 1)
@@ -325,6 +328,7 @@ def _run_weights(
             increment = magnitude[rows + end, cols]
             jump = jump[extend] + increment
             smallest = np.minimum(smallest[extend], increment)
+            incomplete = incomplete[extend] + np.where(full[rows + end, cols], 0.0, increment)
         if not rows.size:
             break
         # Exclude all the differences inside the candidate. Each outer
@@ -336,7 +340,12 @@ def _run_weights(
         # jump beside a noisy wall cannot waive the balance requirement.
         allowance = _RAMP_ALLOWANCE * smallest if end else 0.0
         score = strength * _flank_agreement(jump, before, after, allowance)
-        missing = (strength > 0) & ~(full[rows, cols] & full[rows + end, cols])
+        # An incomplete run cannot earn support. Its incomplete portion
+        # must also be material before it can veto an overlapping, fully
+        # supported step. A one-ULP continuation on a flat shoulder is
+        # quiet, while a genuine split step still needs both full flanks.
+        score[incomplete > 0] = 0.0
+        retention = 1.0 - strength * _taper(incomplete / jump, _QUIET_FLANKS)
         # Where a ramp resolves a full interior increment, divide total
         # variation by the smallest interior slope to include weak tails.
         direct = score
@@ -366,21 +375,27 @@ def _run_weights(
             weights[index] = np.maximum(weights[index], score)
             short[index] = np.maximum(short[index], direct)
             dominant[index] = np.maximum(dominant[index], strength)
-            clipped[index] |= missing
-    weights[clipped] = 0
-    short[clipped] = 0
-    correction[clipped] = 0
-    return weights, short, dominant - weights, clipped, correction
+            retained[index] = np.minimum(retained[index], retention)
+    weights *= retained
+    short *= retained
+    correction *= retained
+    return weights, short, dominant - weights, retained, correction
 
 
-def _coherent_edge(delta: np.ndarray, full: np.ndarray, left: np.ndarray, right: np.ndarray, square: np.ndarray) -> float:
+def _coherent_edge(delta: np.ndarray, full: np.ndarray, left: np.ndarray, right: np.ndarray, retained: np.ndarray) -> float:
     """Return the strongest signed line average, weighted by flank agreement."""
     counts = full.sum(axis=1)
     enough = counts >= max(regional._MIN_SAMPLES, delta.shape[1] // 2)
     if not enough.any():
         return 0.0
     counts = counts[enough]
-    jumps = delta.sum(where=full, axis=1)[enough]
+    # Only validity determines line membership. A vetoed ramp contributes
+    # zero amplitude without shrinking the denominator or dropping a line
+    # below its minimum count. Use the same attenuation in both moments so
+    # a uniformly attenuated line retains its directional agreement.
+    weighted = delta * retained
+    jumps = weighted.sum(where=full, axis=1)[enough]
+    square = np.square(weighted)
     energy = square.sum(where=full, axis=1)[enough]
 
     # Flat areas elsewhere on this line must not count as balanced
@@ -420,7 +435,7 @@ def _transition_support(
         left = ndimage.uniform_filter1d(magnitude, 2 * radius + 1, axis=0, origin=radius, mode="constant")
         left = left * (2 * radius + 1) - magnitude
         right = variation - magnitude - left
-        supported, direct, rejected, clipped, adjusted = _run_weights(delta, magnitude, full, left, right, variation, radius)
+        supported, direct, rejected, retained, adjusted = _run_weights(delta, magnitude, full, left, right, variation, radius)
         # Integrate the supported absolute rise across both axes. Dividing
         # by image length keeps a sampled boundary's contribution stable
         # when its resolution doubles or one jump splits into two.
@@ -435,10 +450,8 @@ def _transition_support(
         stable += float((adjusted * supported).sum())
         short += float((adjusted * direct).sum())
         unsupported += float((adjusted * rejected).sum())
-        # A coherent line of partial steps cannot replace a missing flank.
-        full &= ~clipped
         if sd:
-            edge = max(edge, _coherent_edge(delta, full, left, right, square))
+            edge = max(edge, _coherent_edge(delta, full, left, right, retained))
     if signal is not None:
         signal["short_boundary_density"] = boundary / sum(field.shape)
     if not energy:

@@ -15,13 +15,16 @@ _ANCHOR_MARGIN = 0.03
 _RING_ULPS = 1
 _RING_RGB_CODES = 1
 _MIN_RING_MATCHES = 7
+_MAX_CONTINUITY_ROUNDS = 4
 MASTER_HALO = 1
 
 
 def surface_policy() -> dict[str, Any]:
     """Describe the geometry-only checks independently of exposure."""
     return {
-        "method": "ordered_scanlines_connected_edge_assignments_v4",
+        "method": "ordered_scanlines_connected_edge_assignments_v5",
+        "final_order": "recheck_both_axes_then_bilinear_unresolved_footprints",
+        "maximum_veto_rounds": _MAX_CONTINUITY_ROUNDS,
         "crossing_guard": "four_connected_adjacent_scanline_anchors",
         "master_halo_pixels": MASTER_HALO,
         "anchor_srgb_rms_margin": _ANCHOR_MARGIN,
@@ -116,7 +119,9 @@ def _scanlines(
     index: np.ndarray,
     guide: np.ndarray,
     colors: tuple[np.ndarray, np.ndarray],
-) -> None:
+    *,
+    check_anchors: bool,
+) -> np.ndarray:
     """Test individual scanlines from one native center to its neighbor."""
     a, b, c, d = corners
     rising = (a & ~b) | (c & ~d)
@@ -128,13 +133,17 @@ def _scanlines(
     delta = np.diff(proposed, axis=1)
     conflict[:, :-1] |= same & (((delta < 0) & rising[:, :-1]) | ((delta > 0) & falling[:, :-1]))
     starts = np.r_[0, np.flatnonzero(~same) + 1]
-    ends = np.r_[starts[1:] - 1, len(index) - 1]
     veto = np.logical_or.reduceat(conflict, starts, axis=1)
+    # A smaller master can skip native centers. Address only visited runs.
+    run_ids = np.cumsum(np.r_[False, ~same], dtype=np.intp)
+    if not check_anchors:
+        return veto[:, run_ids]
     # Two same-group corners support a four-connected native edge. In a
     # turning rail only one side may contain that edge. At least one of
     # the two master samples flanking the edge must retain its assignment.
     # Comparing the other pixel's RGB to this cell's colors is insufficient:
     # opposite backgrounds can each look like the rail from the other side.
+    ends = np.r_[starts[1:] - 1, len(index) - 1]
     start_edge = a[:, starts] == c[:, starts]
     end_edge = b[:, starts] == d[:, starts]
     wrong_start = start_edge & ((proposed[:, starts] < midpoint[:, starts]) != a[:, starts])
@@ -171,9 +180,7 @@ def _scanlines(
             middle = midpoint[row, columns]
             retained &= ~shared | np.where(near, across < middle, across > middle)
         veto[lines, runs] |= ~(adjacent & retained & (margin >= _ANCHOR_MARGIN))
-    # A smaller master can skip native centers. Address only visited runs.
-    run_ids = np.cumsum(np.r_[False, ~same], dtype=np.intp)
-    accepted &= ~veto[:, run_ids]
+    return veto[:, run_ids]
 
 
 def guard_continuity(
@@ -188,15 +195,34 @@ def guard_continuity(
     colors: tuple[np.ndarray, np.ndarray],
 ) -> None:
     """Apply the same localized fallback to calibrated and relative selections."""
-    proposed = np.where(accepted, selected, bilinear)
     a, b, c, d = lower
-    _scanlines(accepted, proposed, midpoint, (a, b, c, d), x0[0], guide, colors)
-    _scanlines(
-        accepted.T,
-        proposed.T,
-        midpoint.T,
-        (a.T, c.T, b.T, d.T),
-        y0[:, 0],
-        guide.swapaxes(0, 1),
-        (colors[0].swapaxes(0, 1), colors[1].swapaxes(0, 1)),
-    )
+    # Only the original proposals have complete anchor evidence in the
+    # one-pixel halo. Keep subsequent order checks inside each native cell.
+    # A column veto can introduce a new reversal in a previously ordered row
+    # and vice versa. Check both against the same updated depths each round.
+    for step in range(_MAX_CONTINUITY_ROUNDS + 1):
+        proposed = np.where(accepted, selected, bilinear)
+        veto = _scanlines(accepted, proposed, midpoint, (a, b, c, d), x0[0], guide, colors, check_anchors=step == 0)
+        veto |= _scanlines(
+            accepted.T,
+            proposed.T,
+            midpoint.T,
+            (a.T, c.T, b.T, d.T),
+            y0[:, 0],
+            guide.swapaxes(0, 1),
+            (colors[0].swapaxes(0, 1), colors[1].swapaxes(0, 1)),
+            check_anchors=step == 0,
+        ).T
+        veto &= accepted
+        if not veto.any():
+            return
+        if step == _MAX_CONTINUITY_ROUNDS:
+            # The final check still needs a change. Fall back only in the
+            # unresolved footprints so neither axis can undo the other.
+            rows = np.cumsum(np.r_[False, np.diff(y0[:, 0]) != 0], dtype=np.intp)
+            cols = np.cumsum(np.r_[False, np.diff(x0[0]) != 0], dtype=np.intp)
+            cells = np.zeros((rows[-1] + 1, cols[-1] + 1), dtype=bool)
+            y, x = np.nonzero(veto)
+            cells[rows[y], cols[x]] = True
+            veto = cells[rows[:, None], cols]
+        accepted &= ~veto

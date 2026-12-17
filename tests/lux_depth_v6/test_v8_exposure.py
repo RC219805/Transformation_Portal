@@ -299,6 +299,63 @@ def test_split_step_needs_full_valid_flanks_beyond_both_differences(middle):
         assert not gain.any()
 
 
+@pytest.mark.parametrize("size,turns", [(28, 0), (28, 1), (28, 2), (28, 3), (518, 0), (518, 1), (1008, 0), (1008, 1)])
+def test_border_step_gain_survives_one_ulp_across_the_coherent_line_threshold(size, turns):
+    # One more difference on the near side would lack its own outer
+    # flank. Move just the last near sample toward the far surface.
+    border = 2 * max(2, size // 64) + 1
+    raw = np.full((size, size), 20, np.float32)
+    raw[:border] = 10
+    raised = np.nextafter(np.float32(10), np.float32(20))
+
+    def render(count):
+        raw[border - 1] = 10
+        raw[border - 1, :count] = raised
+        gain, signal, aligned = _gain(_scene(np.rot90(raw, turns)))
+        assert aligned.valid_mask.all()
+        assert signal["step_energy"] == pytest.approx(1)
+        assert signal["unsupported_step_energy"] < 1e-10
+        assert gain.max() > 18
+        return gain, aligned.relative_depth
+
+    clean, _ = render(0)
+    one, _ = render(1)
+    half, first = render(size // 2)
+    extra, second = render(size // 2 + 1)
+    whole, _ = render(size)
+    assert np.count_nonzero(first != second) == 1
+    for a, b in ((clean, one), (clean, whole), (half, extra), (clean, half)):
+        assert np.abs(a - b).max() <= 0.01
+
+
+def test_incomplete_ramp_cannot_promote_the_remaining_half_line_to_full_strength():
+    field = np.ones((56, 56), np.float64)
+    field[:5] = 0
+    for width in (27, 28, 29):
+        # A genuine two-difference ramp lacks the first flank. The other
+        # columns have complete steps. They can contribute at most their
+        # own share of a full line, even at the original count threshold.
+        field[4, :width] = 0.1
+        supported, _, edge, rejected = _transition_support(field, np.ones_like(field, bool), 1.0)
+        assert 0 < supported < 1 and rejected > 0
+        assert 0.4 < edge <= (56 - width) / 56
+
+
+def test_small_incomplete_ramp_fades_without_a_second_coherence_threshold():
+    # The first difference falls outside the flank budget. Increase its
+    # fraction through the quiet-flank interval on an otherwise uniform line.
+    field = np.ones((28, 28), np.float64)
+    field[:5] = 0
+    edges = []
+    for fraction in np.linspace(0.01, 0.02, 41):
+        field[4] = fraction
+        _, _, edge, _ = _transition_support(field, np.ones_like(field, bool), 1.0)
+        edges.append(edge)
+    assert edges[0] == pytest.approx(0.99)
+    assert edges[-1] == 0
+    assert np.all((-0.04 < np.diff(edges)) & (np.diff(edges) < 0))
+
+
 @pytest.mark.parametrize("panels", [2, 3, 7, 14])
 def test_repeated_panels_keep_full_contrast_and_exact_protected_samples(panels):
     y, x = np.indices((168, 168))
