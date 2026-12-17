@@ -120,8 +120,8 @@ def native_run_order(lower: np.ndarray, budget: int) -> np.ndarray:
     """Propagate a supported turn across one contiguous transverse run."""
     # Unsupported footprints have no lower corners. A transverse footprint
     # has only one axis, so both orientations share one signed native byte.
-    result = np.zeros(lower.shape[1:], dtype=np.int8)
     a, b, c, d = lower
+    result = np.zeros_like(a, dtype=np.int8)
     for corners, output in (((a, b, c, d), result), ((a.T, c.T, b.T, d.T), result.T)):
         top, right, bottom, diagonal = corners
         batch = max(1, budget // output.shape[1])
