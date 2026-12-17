@@ -151,9 +151,13 @@ guide colors. Set native depths to 10 and 20 with the far quadrant
 starting at (7, 7). Set bright regions from (27, 28) and (22, 30)
 to the bottom right. In row 27, columns 26–33 should stay below the
 midpoint when the second interval uses interpolation. Row 28 should
-cross once. Repeat with a tile seam at column 30. Move the bright
+cross once. Place a tile seam at column 30 by allowing for the
+two-interval overlap and anchor on each side. Move the bright
 regions to (28, 29) and (24, 30), then check both axes over rows and
 columns 26–33. Interpolating an entire row can reverse a column.
+Repeat with both cells guided and with a first fallback that exposes
+a new backward step. Test wider staircase corners at both resolutions,
+in both orientations and on both depth carriers.
 
 Use a fully valid square depth step from 10 to 20 with 17 near rows at
 518 and 31 at 1008. Raise the first half of the last near row by one
@@ -166,6 +170,13 @@ Repeat with the final two near rows at 11 and compare prefix lengths
 in both directions. Include a whole-row perturbation and count changes
 on unchanged-depth and protected pixels separately.
 Check genuine split ramps and missing outer flanks separately.
+On a neutral 1008-square master, sample depths 10, 10.1, 10.116 and
+11 at normalized cuts 0.0296, 0.031 and 0.032. Compare the first
+15 rows at 518 and 1008, then transpose. Require at most 0.25
+percentage points of drift on this fixed interior. Vary the cuts
+and perturb a whole intermediate row by one float32 step in both
+directions. Require at most 0.01 percentage points for that perturbation.
+Report the wider transition region separately.
 
 Compare two-, three- and four-pixel panel ramps before and after a
 one-pixel shift on both axes. Hold the remote texture fixed within each

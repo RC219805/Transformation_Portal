@@ -466,7 +466,10 @@ retain it with sufficient color agreement. A supported rail can still
 split when adjacent scanlines preserve opposite sides of a native
 edge. V8 checks for an edge-connected crossing and falls back to local
 interpolation where those assignments would touch only at a corner.
-Tiles include one neighboring master pixel on each side.
+Tiles include two native intervals and one master anchor pixel on
+each side. The core shrinks to keep the tile budget unchanged.
+Both tiles read the original interpolation across a seam. V8 releases
+that buffer before building the support map.
 Only the tile interior contributes to the output and pixel counts. A
 conflicting direction or loss of a supported center triggers local
 validity-weighted interpolation in both relative and calibrated depth.
@@ -477,16 +480,18 @@ or a step against an unopposed direction in the immediately adjacent
 native cells. Apply the same rule to columns. At a native turn with
 a fully guided scanline, a retained plateau in the neighboring footprint
 can anchor the shared edge without a second RGB margin test. Straight
-rails still require the margin. The first pass also compares a guided
-turn to an interpolated neighbor across a shared native edge using
-the original one-pixel halo. A backward step there triggers fallback
-only on samples that overshoot the adjacent depth. Rechecking both
-axes protects against moving a reversal onto the other axis.
-A second turn along the other axis can indicate
-an oblique contour, so this check leaves that case to the in-cell tests.
-After each round of replacements, V8 checks both axes on the updated
-depths within each native footprint. After four rounds the final check
-reverts only unresolved footprints to validity-weighted bilinear depth.
+rails still require the margin. First settle both axes within each native
+footprint. After four rounds the final check reverts only unresolved
+footprints to validity-weighted bilinear depth. These exhausted cells
+cannot force a change to a neighboring rail.
+
+Next compare the turn with the resolved neighboring interval, including
+when both intervals still use guidance. A backward step triggers fallback
+on the offending samples. An opposing turn can indicate an oblique contour,
+so the in-cell checks handle that case. V8 repeats the local checks after
+a change, then checks seams once more to catch reversals introduced by
+fallback. Each of the two seam passes can trigger at most one additional
+four-round local check and its final verification.
 This can soften individual edge pixels. It cannot recover a rail missing
 from the native samples.
 
@@ -519,7 +524,9 @@ a partial ramp. Each difference contributes at most once, even when
 several windows cover it. Padding cannot supply a missing flank.
 
 An incomplete run earns no support. Its ability to suppress an overlapping
-complete step depends on the share of its rise that lacks full flanks.
+complete step depends on the rise without full flanks as a share of
+total variation across the run and both shoulders. This keeps overlapping
+runs from penalizing the same rise differently as their endpoints move.
 Up to 1% that share has no effect. From 1% to 2% the penalty grows
 smoothly to the run's strength. The strongest overlapping penalty applies
 once. This keeps a rounding increment beside a supported edge from
@@ -540,6 +547,11 @@ smoothly to full weight at 2%. This scales support, energy correction
 and the penalty for missing flanks together. Shorter runs on either
 side remain eligible on their own. Fractional endpoints do not enter
 this interior test. A missing outer flank still precludes support.
+Runs of three or more differences require the full double radius rounded
+to the nearest sample. For example, a 1008-pixel short side requires
+32 samples instead of twice the truncated radius of 15. When the extra
+samples are missing, a tiny endpoint tapers the penalty on the shorter
+run. Single and split steps keep their original flank requirement.
 
 If the edge is too narrow to resolve an interior slope, one large
 difference and two smaller differences may describe the same transition.
@@ -571,8 +583,11 @@ two nearly flat shoulders appear unbalanced. Each line weights
 flank agreement by squared depth changes. As the balanced
 fraction rises from 40% to 50%, the required signed agreement falls
 from 96% to 50%. Agreement fades below that requirement and vanishes
-at 80% of it. The weighted mean jump earns full confidence at one depth
-standard deviation and none at or below 0.8. This prevents a nearly
+at 80% of it. The weighted mean jump uses a
+ramp from 0.8 to one depth standard deviation. Factor out the surviving
+RMS jump fraction before applying the ramp, then multiply the score by
+that fraction on the same line. This limits confidence even when small
+overall depth variation would amplify a largely unsupported jump. This prevents a nearly
 half-height edge from switching a full-image edit on a rounding tie.
 
 The number of gradients in a distant patch of texture can change
@@ -675,7 +690,7 @@ Old plans remain readable with the
 specific module inventories their writers emitted, including pre-color
 bilinear, guided V3 and V4. Parsing preserves canonical bytes and never
 authorizes work. Execution and replay compare the entire processing identity.
-A change to shared plan code can invalidate a prepared managed job
+A change to shared plan or photography code can invalidate a managed job
 even with the default recipe. Update the API and workers together.
 DA3 runtime identity includes package source, so budget for cold native
 inference even when model weights and inference settings match. A native
