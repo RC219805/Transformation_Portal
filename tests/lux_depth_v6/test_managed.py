@@ -14,6 +14,7 @@ from transformation_portal.core.execution_plan_v2 import digest_payload, parse_e
 from transformation_portal.core.execution_plan_v5 import ENVELOPE_RESERVE, ExecutionPlanV5, stage_output_budget
 from transformation_portal.ingest.canonical_json import canonicalize_json
 from transformation_portal.lux_depth_v6.color import GradeRecipe, RenderRecipe
+from transformation_portal.lux_depth_v6.depth_maps import DepthMapRecipe
 from transformation_portal.lux_depth_v6.managed import ManagedLuxDepthV6Request, prepare, run, verify_managed_evidence
 from transformation_portal.lux_depth_v6.plan import digest
 from transformation_portal.lux_depth_v6.publication import publication_paths
@@ -46,6 +47,17 @@ def test_composite_preparation_freezes_recipes_without_output_or_inference(prepa
     assert source_budget == stage_output_budget(payload["resources"]["max_output_bytes"])
     assert 2 * source_budget + ENVELOPE_RESERVE <= payload["resources"]["max_output_bytes"]
     assert str(prepared.inference.input_root).encode() not in prepared.canonical_plan_bytes
+
+
+def test_stable_recipe_is_rejected_even_in_refingerprinted_managed_plan(prepared):
+    payload = prepared.plan.to_payload()
+    policy = DepthMapRecipe("guided_bilinear_v8").to_payload()
+    assert "transformation_portal.lux_depth_v5.stable_exposure" not in payload["processing"]["modules"]
+    assert "transformation_portal.lux_depth_v5.surface_continuity" not in payload["processing"]["modules"]
+    payload["finishing"]["depth_maps"] = policy
+    with pytest.raises(ExecutionPlanError):
+        ExecutionPlanV5(refingerprint(payload))
+    assert not prepared.output_root.exists()
 
 
 @pytest.mark.parametrize("encoding", ["bytes", "text"])

@@ -61,7 +61,7 @@ def verify_artifacts(
     depth_maps = depth_recipe(payload)
     if payload["source"] != source_binding(source, depth_maps=depth_maps is not None) or payload[
         "processing"
-    ] != processing_identity(depth_maps=depth_maps is not None):
+    ] != processing_identity(depth_maps=depth_maps):
         raise ValueError("V6 source or processing identity differs from the frozen plan")
     maximum_records = (21 if depth_maps is not None else 8) * len(source.images) + 1
     if not isinstance(records, list) or len(records) > maximum_records:
@@ -101,7 +101,7 @@ def verify_artifacts(
         raise ValueError("V6 inventory contains unexpected products")
     checkpoint()
     validate_source(source, cancellation=lambda: _cancelled(checkpoint))
-    if payload["processing"] != processing_identity(depth_maps=depth_maps is not None):
+    if payload["processing"] != processing_identity(depth_maps=depth_maps):
         raise ValueError("V6 processing source changed during verification")
     # Replay and retained-source validation can outlive an earlier product
     # snapshot. Rebind all replayed bytes before authorizing completion so an

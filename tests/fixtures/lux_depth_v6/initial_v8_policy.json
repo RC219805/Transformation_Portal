@@ -1,0 +1,69 @@
+{
+  "exposure": {
+    "full_response_fraction": 0.05,
+    "method": "native_spread_linear_ramp_v1",
+    "noise_fraction": 0.001,
+    "noise_ulps": 8
+  },
+  "refinement": "guided_bilinear_v8",
+  "regional_guard": {
+    "center": "empirical_quantile_integral_v1",
+    "center_percentile_interval": [
+      70,
+      80
+    ],
+    "flank_epsilon": 1.1920928955078125e-07,
+    "gradient_support": "ordered_two_scale_or_short_residual_v1",
+    "lag_divisor": 16,
+    "maximum_flank_fraction": 0.2,
+    "method": "connected_native_stable_exposure_v1",
+    "minimum_coherence": 0.5,
+    "minimum_edge_sd": 1.0,
+    "minimum_flank_balance": 0.2,
+    "minimum_improved_quadrants": 3,
+    "minimum_noise_ratio": 0.5,
+    "minimum_ordered_fraction": 0.99,
+    "minimum_prediction_fraction": 0.3333333333333333,
+    "minimum_radius": 2,
+    "minimum_residual_fraction": 0.25,
+    "minimum_samples": 16,
+    "minimum_step_energy": 0.5,
+    "minimum_tail_extent": 5,
+    "minimum_trend_fraction": 0.3333333333333333,
+    "normalization": "eight_connected_monotone_path_soft_tails_v1",
+    "prediction": "leave_one_quadrant_out_vs_training_mean_v1",
+    "step_flank": "full_valid_in_frame_window_each_side",
+    "support": "strict_majority_four_connected_2x2",
+    "tail_extent": "max_minimum_and_radius_plus_one",
+    "tail_jitter": "minimum_directional_median_absolute_second_difference_at_radius",
+    "tail_jitter_multiplier": 1.5,
+    "uniform_jump_fraction": 0.96,
+    "window_radius_divisor": 64
+  },
+  "schema": "tp.lux.depth_maps.v5",
+  "surface": {
+    "method": "valid_native_bilinear_connected_soft_tails_v1",
+    "minimum_edge_fraction": 0.1,
+    "minimum_span_fraction": 0.05,
+    "percentiles": [
+      1,
+      99
+    ],
+    "transition_guard": {
+      "ambiguous_transition": "valid_weighted_bilinear",
+      "anchor_srgb_rms_margin": 0.03,
+      "impulse_guard": "uniform_valid_ring_across_opposite_plateau_v1",
+      "master_halo_pixels": 1,
+      "method": "ordered_scanlines_shared_native_anchors_v1",
+      "minimum_extreme_ratio": 2.0,
+      "plateau_shape": [
+        2,
+        2
+      ],
+      "uniform_proxy_shape": [
+        3,
+        3
+      ]
+    }
+  }
+}

@@ -21,6 +21,7 @@ from transformation_portal.lux_depth_v4.color_runtime import (
     validate_color_runtime_identity,
 )
 from transformation_portal.lux_depth_v4.io import directory_path
+from transformation_portal.lux_depth_v5.photography import REGIONAL_REFINEMENT, STABLE_REFINEMENT
 from transformation_portal.lux_depth_v5.preview import MAX_PREVIEW_BYTES
 
 from .color import GradeRecipe, RenderRecipe
@@ -29,6 +30,27 @@ from .source import MAX_GRADE_IMAGE_PIXELS, SourceLimits, VerifiedV5Source, prep
 
 PLAN_SCHEMA = "tp.lux.grade.plan.v1"
 DEPTH_PLAN_SCHEMA = "tp.lux.grade.plan.v2"
+# Exact canonical depth_maps payloads for inventory validation only.
+# Execution and replay still require the current closed recipe.
+_INITIAL_V8_POLICY_SHA256 = "a864efb3bf0913583ada95865afa7a19aade91e64f3da9ce04a4c53825eea583"  # b0221b12
+_REVISED_V8_POLICY_SHA256 = "4f63ddd260632042a1d5e88627a719fdec3a94b5e061257a702651f00dc04ad4"  # cddb23b9
+_CONTINUITY_V8_POLICY_SHA256 = "6e3ae7ff43b80e713916e8b39ccd63a75f450a2e0578074e2f54cb684f29c7b6"  # a82691de
+_MIXED_V8_POLICY_SHA256 = "263713925e642c28bfc37ee6de205eed82aab794d14e00a8969191d59bfbfab2"  # ee5a3b89
+_PHASE_V8_POLICY_SHA256 = "a8c09bf7ae4d23ad9d4e166ba0f84f37f410a715a3afa92f9bffd9726131649f"  # 1cf4b8e4
+_EXPOSURE_V8_POLICY_SHA256 = "6c73875a9d5ba2353819e26d81cb79b3c6ef832822f1550ad601b8e1b08f2657"  # fd3b94ed
+_GRID_V8_POLICY_SHA256 = "f36228e59b2f05761526072400d0d1464e537007079112cb6778e6b86f62f12f"  # fdf079d4
+_RESIDUAL_V8_POLICY_SHA256 = "795436b15949666c4e09b7fb2bc30bf48945ac664d273a334dc9dba44a3ffda1"  # 35026905
+_CORNER_V8_POLICY_SHA256 = "86a27fb814cad5fed2981cb9c0153e9dfb91cb5c80a857d4a8eef4fce7163bb7"  # 6855c77e
+_BORDER_V8_POLICY_SHA256 = "43f2f9b52536d8349addde97dfff4ba1827cd83321c3cdae0a63260038be1529"  # 1df711e0
+_TURN_V8_POLICY_SHA256 = "c00022d44c9043f16dc281c53b4a20bd1b14679dc11694373ccc080fd7829050"  # d854a44d
+_SEAM_V8_POLICY_SHA256 = "d6b9a0f9a5244efd3bfd84340a36f27bbdfafd29b8c56fd929c96f8422b54f63"  # 7a20e64a
+_STABLE_MODULES = (
+    "transformation_portal.lux_depth_v5.stable_exposure",
+    "transformation_portal.lux_depth_v5.surface_continuity",
+)
+# The pre-CMS depth plan at 0528cbbc predates every detail recipe.
+_PRE_CMS_REFINEMENTS = frozenset({"bilinear", "guided_bilinear_v3", "guided_bilinear_v4"})
+_REGIONAL_MODULE = "transformation_portal.lux_depth_v5.regional_exposure"
 MAX_PLAN_BYTES = 16 * 1024 * 1024
 _MODULES = (
     "transformation_portal.lux_depth_v6.color",
@@ -53,10 +75,11 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def processing_identity(*, depth_maps: bool = False) -> dict[str, Any]:
+def processing_identity(*, depth_maps: bool | DepthMapRecipe | None = False) -> dict[str, Any]:
     """Bind the implementation and numeric/encoding dependencies used by replay."""
     modules = {}
-    for name in _processing_modules(depth_maps):
+    refinement = depth_maps.refinement if isinstance(depth_maps, DepthMapRecipe) else depth_maps
+    for name in _processing_modules(refinement):
         module = importlib.import_module(name)
         filename = module.__file__
         if filename is None or Path(filename).suffix != ".py":
@@ -69,13 +92,41 @@ def processing_identity(*, depth_maps: bool = False) -> dict[str, Any]:
     }
 
 
-def _processing_modules(depth_maps: bool) -> tuple[str, ...]:
-    return _MODULES + (("transformation_portal.lux_depth_v6.depth_maps",) if depth_maps else ())
+def _processing_modules(refinement: bool | str | None) -> tuple[str, ...]:
+    if not refinement:
+        return _MODULES
+    modules = _MODULES + ("transformation_portal.lux_depth_v6.depth_maps", _REGIONAL_MODULE)
+    if refinement == STABLE_REFINEMENT:
+        return modules + _STABLE_MODULES
+    return modules
 
 
 def depth_recipe(payload: dict[str, Any]) -> DepthMapRecipe | None:
-    """Read the optional recipe only after closed GradePlan validation."""
+    """Require a current executable recipe, even for a readable historical plan."""
     return DepthMapRecipe.from_payload(payload["depth_maps"]) if payload["schema"] == DEPTH_PLAN_SCHEMA else None
+
+
+def _inventory_refinement(payload: dict[str, Any]) -> str | None:
+    """Identify the required modules without upgrading an archived recipe."""
+    if payload["schema"] != DEPTH_PLAN_SCHEMA:
+        return None
+    recorded = payload["depth_maps"]
+    if digest(canonicalize_json(recorded)) in (
+        _INITIAL_V8_POLICY_SHA256,
+        _REVISED_V8_POLICY_SHA256,
+        _CONTINUITY_V8_POLICY_SHA256,
+        _MIXED_V8_POLICY_SHA256,
+        _PHASE_V8_POLICY_SHA256,
+        _EXPOSURE_V8_POLICY_SHA256,
+        _GRID_V8_POLICY_SHA256,
+        _RESIDUAL_V8_POLICY_SHA256,
+        _CORNER_V8_POLICY_SHA256,
+        _BORDER_V8_POLICY_SHA256,
+        _TURN_V8_POLICY_SHA256,
+        _SEAM_V8_POLICY_SHA256,
+    ):
+        return STABLE_REFINEMENT
+    return DepthMapRecipe.from_payload(recorded).refinement
 
 
 @dataclass(frozen=True)
@@ -111,8 +162,7 @@ class GradePlan:
             or payload["pipeline"] != "lux_depth_v6"
         ):
             raise ValueError("Invalid closed V6 grade plan")
-        if has_depth:
-            DepthMapRecipe.from_payload(payload["depth_maps"])
+        refinement = _inventory_refinement(payload)
         if canonicalize_json(payload) != self.canonical_bytes or payload["production_acceptance"] != "not_established":
             raise ValueError("Grade plan must be canonical and cannot authorize production acceptance")
         GradeRecipe.from_payload(payload["grade"])
@@ -173,12 +223,19 @@ class GradePlan:
             {"modules", "dependencies", "color_preparation"},
         ):
             raise ValueError("Invalid V6 processing identity")
-        expected_modules = set(_processing_modules(has_depth))
+        expected_modules = set(_processing_modules(refinement))
+        # Enumerate only inventories emitted by each generation. Runtime
+        # authorization still compares every digest with the current identity.
         if "color_preparation" in processing:
             validate_color_runtime_identity(processing["color_preparation"])
+            inventories = [expected_modules]
+            if refinement is not None and refinement not in (REGIONAL_REFINEMENT, STABLE_REFINEMENT):
+                inventories.append(expected_modules - {_REGIONAL_MODULE})
         else:
-            expected_modules -= COLOR_PROCESSING_MODULES
-        if not isinstance(processing["modules"], dict) or set(processing["modules"]) != expected_modules:
+            if refinement is not None and refinement not in _PRE_CMS_REFINEMENTS:
+                raise ValueError("V6 processing source inventory differs")
+            inventories = [expected_modules - COLOR_PROCESSING_MODULES - {_REGIONAL_MODULE}]
+        if not isinstance(processing["modules"], dict) or set(processing["modules"]) not in inventories:
             raise ValueError("V6 processing source inventory differs")
         for value in processing["modules"].values():
             _require_digest(value)
@@ -225,6 +282,10 @@ def validate_resources(payload: dict[str, Any]) -> None:
             raise ValueError("V6 image exceeds its admitted per-image pixel budget")
         native_pixels = image["native_shape"][0] * image["native_shape"][1] if has_depth else 0
         memory = pixels * (320 if has_depth else 256) + native_pixels * 128 + 256 * 1024**2
+        if has_depth and payload["depth_maps"]["refinement"] == STABLE_REFINEMENT:
+            # Account for a temporary calibrated surface, spatial support
+            # and held-out regression scratch, even for a tiny master.
+            memory += native_pixels * 256 + pixels * 16
         if memory > limits["memory_mib"] * 1024**2:
             raise ValueError("V6 image exceeds conservative reconstruction/replay memory admission")
         reserve += pixels * 48 + MAX_PREVIEW_BYTES + 2 * 1024**2
@@ -304,7 +365,7 @@ def prepare(request: LuxDepthV6Request, *, cancellation: Callable[[], bool] | No
         "grade": request.grade.to_payload(),
         "render": request.render.to_payload(),
         "limits": request.output_limits.to_payload(),
-        "processing": processing_identity(depth_maps=request.depth_maps is not None),
+        "processing": processing_identity(depth_maps=request.depth_maps),
         "production_acceptance": "not_established",
     }
     if request.depth_maps is not None:

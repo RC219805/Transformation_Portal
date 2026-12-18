@@ -123,6 +123,138 @@ restoration helpers also accept a differently sized model array; their initial
 model-to-proxy resize is not permission to bypass the stricter typed depth
 contract.
 
+The [opt-in V8 detail recipe](LUX_DEPTH_V6.md#experimental-v8-continuity-and-exposure)
+checks the proposed depth on both sides of a shared native center.
+Test a sloped rail where a band matches the wall and where the background
+changes tone. Include a genuine gap. Inspect both orientations at
+fractional scale and at tile seams. Require a four-connected path between
+fixed anchors inside the valid reference rail at supported resolutions.
+Report the narrowest row or column, missing pixels and spill in each map.
+Shift a guidance band across a narrow supported rail. Check whether
+adjacent rows share an edge. Counting occupied rows misses diagonal-only
+contact. Confirm that a true gap remains open. Count detached foreground
+pixels separately. The main path can survive while one calibrated sample
+remains disconnected from an oblique rail.
+
+At a right-angle turn, offset the guide across the corner footprint.
+Check the final relative and calibrated depths in both orientations,
+including a tile seam through the turn. Require one monotone crossing
+on the supported transition. Confirm that fallback leaves an unrelated
+straight edge unchanged. Repeat with a turn that reaches the next cell.
+For a 3× master, place the far quadrant at native row and column 7.
+Start the bright quadrant at master row and column 21, moving the first
+bright column to 24, 24 and 23 on rows 20–22. Check row 21 across
+columns 19–26 on both carriers and transpose the scene.
+
+Also test a 4× master where only the first interval has distinct
+guide colors. Set native depths to 10 and 20 with the far quadrant
+starting at (7, 7). Set bright regions from (27, 28) and (22, 30)
+to the bottom right. In row 27, columns 26–33 should stay below the
+midpoint when the second interval uses interpolation. Row 28 should
+cross once. Place a tile seam at column 30 by allowing for the
+two-interval overlap and anchor on each side. Move the bright
+regions to (28, 29) and (24, 30), then check both axes over rows and
+columns 26–33. Interpolating an entire row can reverse a column.
+Repeat with both cells guided and with a first fallback that exposes
+a new backward step. Test wider staircase corners at both resolutions,
+in both orientations and on both depth carriers. Extend the transverse
+run beyond the neighboring cells. Move one guide pixel beside the
+staircase without changing native evidence. Require one monotone
+crossing in each variant, including cuts on either side of the corner.
+Check a genuine opening and opposing turns separately.
+
+Sample a continuous unit rise above depth 10 at native pixel centers,
+starting at 0.032 of the frame, with widths 0.002, 0.003 and 0.004.
+Compare 518 and 1008 on the same 1008-square neutral master at 0.25
+stops with clarity off. At 1008 also move a 0.0028 ramp from 0.03218
+to 0.03222. Test both axes and single-row shifts in both polarities.
+Limit fixed-interior gain drift to 0.25 percentage points and report
+unchanged-depth and whole-frame differences separately. Retain clean
+steps and test invalid samples inside each observed margin.
+
+Use a fully valid square depth step from 10 to 20 with 17 near rows at
+518 and 31 at 1008. Raise the first half of the last near row by one
+float32 increment, then extend that prefix by one pixel. Compare these
+two outputs and repeat after a quarter turn. Also compare the clean row
+with one changed sample and with the entire row raised. Require a retained
+clean response and at most 0.01 percentage points of peak gain drift.
+Repeat with the final two near rows at 11 and compare prefix lengths
+90 and 91 at 518 or 177 and 178 at 1008. Perturb either plateau row
+in both directions. Include a whole-row perturbation and count changes
+on unchanged-depth and protected pixels separately.
+Check genuine split ramps and missing outer flanks separately.
+On a neutral 1008-square master, sample depths 10, 10.1, 10.116 and
+11 at normalized cuts 0.0296, 0.031 and 0.032. Compare the first
+15 rows at 518 and 1008, then transpose. Require at most 0.25
+percentage points of drift on this fixed interior. Vary the cuts
+and perturb a whole intermediate row by one float32 step in both
+directions. Require at most 0.01 percentage points for that perturbation.
+Report the wider transition region separately.
+
+Compare two-, three- and four-pixel panel ramps before and after a
+one-pixel shift on both axes. Hold the remote texture fixed within each
+pair and repeat with different noise seeds. Measure gain differences on
+identical-depth pixels, in the panel interior and over the full image.
+Near full step confidence, change one native sample of a periodic wall
+by one float32 increment. Compare `second_lag_weight`, the smoothed
+sample count and the gain change on the opposite side of the wall.
+
+Perturb one wall sample by one
+float32 step and vary disk occupancy around 25%. Include a slatted
+surface whose local range is close to 10% of the normalized span.
+Measure signed contrast, center gain and the 99th percentile of absolute
+gain differences over common valid pixels at both resolutions. Report
+boundary, textured-band and interior differences separately. Vary the
+share of transition energy on a ramp independently of the surrounding
+texture. Compare the short-step and full-run energy fractions against
+exposure weight. An unchanged depth map can still carry a large gain shift.
+Hold the master fixed across 518 and 1008. Sample the same continuous
+scene at each grid's pixel centers. Keep texture period, amplitude and
+support fixed in master coordinates. Compare center gain and the 99th
+percentile on an interior mask with identical relative depth. Report
+moving boundaries separately. Repeat the one-pixel shift on a rotated
+panel and record positive contrast in both positions. Replace dispersed
+interior samples with the opposite plane and check local depth and gain
+as well as the influence outside their neighborhoods.
+
+Repeat the common-interior test with positive and negative wall slopes
+and fixed remote texture. Compare center gain and interior p99 within
+0.25 percentage points. On a tilted disk and a half-height panel,
+perturb one valid depth sample by one float32 increment. Require a peak
+gain change of at most 0.01 percentage points and verify a positive
+response. Log signed agreement, unsupported energy and both fallback
+and coherent-edge weights to distinguish rounding from missing data.
+Repeat beside a panel boundary with a flat shoulder on one side and
+a one-increment perturbation on the other. Also test a shallow panel
+tilt. Require at least 95% of the clean gain at 518 and 1008.
+
+Add a recessed surface between the foreground and background depths.
+Vary its width, the sign of the wall slope, texture period and sampling
+phase. Apply the same center and interior limits. Verify positive
+separation and at least 95% of the corresponding clean response on
+the texture controls. Report full-frame p99 separately.
+
+For shallow disk gradients and isolated impulses, retain at least 95%
+of clean contrast. Match impulse density across grids. Check partial
+and full depth excursions, horizontal and diagonal pairs, genuine lines
+and pairs separated by one intervening sample. Compare eight-connected
+lines with broken paths. Check an invalid neighborhood independently.
+Record depth hashes and connected-line gain hashes against the prior
+implementation. Measure remote p99 only on unchanged depths outside every
+disturbed 7 × 7 neighborhood. Apply the 0.25 percentage point limit
+there and report the local assignments separately. These synthetic
+limits do not establish photographic quality.
+
+Check isolated extremes separately on the interpolation copy and in
+the exposure fit. Place near and far impulses inside a flat region, then
+compare gain on both sides of a distant step. Repeat with a diagonal
+neighbor at the same depth and with incomplete support. The exposure
+fit tapers an isolated impulse independently of the RGB guide.
+Compare raw samples, relative and calibrated profiles, validity
+and photographic gain separately. Inspect the full rail across tile seams
+and count both splits and completely missing rows. A gain change alone
+does not establish a change in surface geometry.
+
 ## Fail-closed boundaries and legacy blockers
 
 Canonical V5 alignment rejects a different source, native shape, transform,

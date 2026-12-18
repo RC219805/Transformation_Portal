@@ -148,6 +148,65 @@ use a separate V5 generation without Materials if any response was applied.
 Retained finishing requires no neural runtime. `--no-depth-maps` is available
 only on `finish` and preserves the older V1 photographic artifact set.
 
+For a detail comparison, run `infer` once each with `--target-size 518` and
+`--target-size 1008`, holding the original bytes, device, FP32 precision,
+color handling and edit settings fixed. From each retained parent, run
+`finish` into separate new directories, selecting `--depth-refinement`
+with `guided_bilinear_v4` for the default, `guided_bilinear_v7` for
+the original regional exposure guide and `guided_bilinear_v8` for the
+experimental continuity and exposure safeguards. V8 checks shared native
+edges, including turns and changes of side between adjacent scanlines.
+At a corner a scanline can cross an edge even when its native endpoints
+give no direction along that axis. V8 checks for a return across the
+edge and repeats both axis checks after fallback. A supported turn
+can constrain a longer run across tile boundaries. An interruption in
+native support stops that direction. Any conflict after
+four rounds limits interpolation to the affected native footprint.
+V8 reduces the exposure influence of an isolated depth spike when all
+eight neighbors support the opposite side of the depth range. This check
+uses native depth and leaves the exported surface unchanged.
+For isolated returns within the depth range, V8 limits their influence on
+boundary confidence and the exposure reference while retaining local
+offsets. A second check can discount isolated pairs in the exposure fit
+when a complete 5 × 5 neighborhood provides no evidence of a longer line.
+The continuation must reach the next sample through an adjacent return.
+Diagonal paths count. A gap breaks the path.
+
+V8 measures variation within local windows and compares the supported
+boundary length with image dimensions. Quiet windows on intermediate
+surfaces count toward coverage. The nearest and farthest levels still
+need their own support. The edge score uses variation relative to the
+jump so a rounding difference on a flat shoulder has little influence.
+Flat pixels outside the edge carry no weight in its balance score.
+Compare gain at both native sizes using one fixed master and a common
+interior mask.
+
+V8 measures ramps in native intervals. For very narrow transitions, a
+single jump and two partial steps may represent the same edge. V8 limits
+the influence of such a jump when a nearby scanline supports it. Both
+flanks need complete support. Longer ramps need stronger evidence to drive
+exposure across an image. Near a border, the fraction of a rise without
+full support controls its effect on overlapping steps. Rounding at a
+shoulder cannot change the count of fully valid samples on a line.
+A near-flat interior also reduces the weight of a combined rise, so a
+rounding step on a plateau cannot connect two otherwise separate rises.
+Regional confidence fades as the depth range
+within each complete window grows. The wider texture filter also fades
+as direct step confidence approaches full strength. The exposure reference
+averages ranks 70% through 80%. Inspect brightness and contrast separately.
+A smooth or partly visible surface can receive no depth adjustment.
+
+The proposed qualification uses 20 held-out photographs across at least
+five independent properties, 40 FP32 inferences and 120 V4/V7/V8 finishes.
+Reserve development photographs separately. Each diagnostic arm adds one
+finish per parent. Historical controls include `bilinear`, `guided_bilinear_v5`
+for the original detail response and `guided_bilinear_v6` for the same
+geometry with noise-aware exposure.
+Verify each finish against its own plan digest and parent. The
+[detail recipes](LUX_DEPTH_V6.md#experimental-detail-preservation) are
+available only for retained-source finishing. `process` and managed requests
+keep their existing choices.
+
 Depth Pro keeps its separate research acknowledgments and never uses DA3 cache
 identity or automatically performs unsupported depth-driven photographic edits:
 

@@ -183,16 +183,30 @@ def test_infer_materials_plan_run_and_rehashed_verification(request_case, capsys
     assert "lux-depth:" in captured.err
 
 
-@pytest.mark.parametrize("depth_maps", [True, False])
-def test_finish_plans_executes_and_replays_retained_generation(request_case, tmp_path, capsys, depth_maps):
+@pytest.mark.parametrize(
+    "options,refinement",
+    [
+        ([], "guided_bilinear_v4"),
+        (["--no-depth-maps"], None),
+        (["--depth-refinement", "guided_bilinear_v5"], "guided_bilinear_v5"),
+        (["--depth-refinement", "guided_bilinear_v6"], "guided_bilinear_v6"),
+        (["--depth-refinement", "guided_bilinear_v7"], "guided_bilinear_v7"),
+        (["--depth-refinement", "guided_bilinear_v8"], "guided_bilinear_v8"),
+    ],
+)
+def test_finish_plans_executes_and_replays_retained_generation(request_case, tmp_path, capsys, options, refinement):
     parent = v5_fixture.execute(request_case).output_root
     target = tmp_path / "finished"
-    arguments = ["finish", "--input-dir", str(parent), "--output-dir", str(target), "--saturation", "1.1"]
-    if not depth_maps:
-        arguments.append("--no-depth-maps")
+    arguments = ["finish", "--input-dir", str(parent), "--output-dir", str(target), "--saturation", "1.1", *options]
     assert main([*arguments, "--plan"]) == 0
     plan = capsys.readouterr().out.encode()
-    assert json.loads(plan)["schema"] == ("tp.lux.grade.plan.v2" if depth_maps else "tp.lux.grade.plan.v1")
+    payload = json.loads(plan)
+    depth_maps = refinement is not None
+    assert payload["schema"] == ("tp.lux.grade.plan.v2" if depth_maps else "tp.lux.grade.plan.v1")
+    if depth_maps:
+        assert payload["depth_maps"]["refinement"] == refinement
+    else:
+        assert "depth_maps" not in payload
     assert not target.exists()
     assert main(arguments) == 0
     summary = json.loads(capsys.readouterr().out)
@@ -292,6 +306,13 @@ def test_signal_cancellation_restores_handlers_and_refuses_completion(request_ca
     "command,extra",
     [
         ("process", ["--materials-manifest", "unused.json"]),
+        ("process", ["--depth-refinement", "guided_bilinear_v5"]),
+        ("process", ["--depth-refinement", "guided_bilinear_v6"]),
+        ("infer", ["--refinement", "guided_bilinear_v6"]),
+        ("process", ["--depth-refinement", "guided_bilinear_v7"]),
+        ("process", ["--depth-refinement", "guided_bilinear_v8"]),
+        ("infer", ["--refinement", "guided_bilinear_v7"]),
+        ("infer", ["--refinement", "guided_bilinear_v8"]),
         ("infer", ["--exposure-stops", "1"]),
         ("infer", ["--refinement", "guided_bilinear_v4"]),
         ("finish", ["--precision", "fp16"]),

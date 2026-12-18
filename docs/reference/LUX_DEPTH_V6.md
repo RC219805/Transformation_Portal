@@ -344,7 +344,9 @@ PYTHONPATH=src ./.venv/bin/python -m transformation_portal.lux_depth_v6 \
 In Python, set `depth_maps=DepthMapRecipe()` on `LuxDepthV6Request`; import
 `DepthMapRecipe` from `transformation_portal.lux_depth_v6`. The optional
 `--depth-refinement` selector requires `--depth-maps` and accepts `bilinear`,
-`guided_bilinear_v3`, or the default `guided_bilinear_v4`.
+`guided_bilinear_v3`, the default `guided_bilinear_v4`, and the standalone
+experimental recipes `guided_bilinear_v5`, `guided_bilinear_v6`,
+`guided_bilinear_v7` and `guided_bilinear_v8`.
 
 V4 requires each selectable native sample to belong to a connected same-depth
 surface in its complete 4-by-4 native neighborhood. This prevents disconnected
@@ -366,7 +368,7 @@ The additional products are:
 | `depth.json` | Geometry, source hashes, recipe, calibration, validity semantics, and product hashes |
 
 Consult the validity mask: zero may mean either a valid near sample or an invalid
-location. Relative-depth normalization uses float64 arithmetic for a positive
+location. Legacy relative-depth normalization uses float64 arithmetic for a positive
 percentile span that would round to zero in float32; stored depth remains
 float32 and ordinary-depth arithmetic is unchanged. The preview has no photographic gamma/ICC transform. Original-size
 reconstruction increases the sampling grid, not the model's inference resolution
@@ -375,6 +377,340 @@ managed V6 or V5 inference to obtain a denser native grid; retained-only V6
 finishing cannot recover absent detail.
 See the [dated forensic evaluation](../analysis/LUX_DEPTH_V6_DEPTH_MAP_FORENSICS_2026-09-23.md)
 for synthetic regression results and the remaining photographic acceptance work.
+
+### Experimental detail preservation
+
+Use a verified retained V5 parent and a new output directory. The unified
+CLI enables depth maps by default for `finish`.
+
+```bash
+PYTHONPATH=src ./.venv/bin/python -m transformation_portal.lux_depth finish \
+  --input-dir "$TP_V6_PARENT" --output-dir "$TP_V6_OUTPUT" \
+  --depth-refinement guided_bilinear_v5
+```
+
+For guided V5 the V2 grade plan binds `tp.lux.depth_maps.v2` with fixed surface and
+exposure parameters. Earlier recipes retain their V1 depth-map payloads.
+The experimental recipes reconstruct from valid samples before applying a bounded
+relative curve. They retain V4's connected support rule. Values outside
+the usable 1st–99th percentiles approach the limits smoothly, so small
+foreground and background objects can stay distinct. The relative scale
+can change across the entire frame. Compare master-grid pixels using
+`depth-valid.npy`. Only calibrated outputs carry meter estimates.
+
+The experimental exposure guard uses valid, in-frame, non-sky native
+samples. It suppresses depth gain when the percentile span is at most
+the larger of 0.1% of the 99th percentile and eight float32 steps toward
+zero at that value. Gain strength ramps linearly to the requested amount
+at the larger of 5% of the 99th percentile and twice the noise floor.
+These are trial thresholds pending measurements on repeated real scenes.
+Clarity and explicit grading remain independent. Inspect `photograph.json`
+under `reconstruction.native_signal` for the weight and abstention reason
+and `reconstruction.depth_response.strength` for the effective exposure
+setting. Nonopaque inputs retain the separate alpha abstention.
+
+For noise-aware exposure, use `--depth-refinement guided_bilinear_v6` in a
+fresh output directory. The V2 grade plan freezes `tp.lux.depth_maps.v3`
+and its spatial parameters. The v4 reconstruction receipt records the
+original spread weight, spatial weight and smoothing weight when evaluated.
+Median second differences at one pixel and about one seventh of each
+native axis estimate noise while cancelling planar slopes. The spatial
+weight ramps down as estimated noise reaches 50–80% of the percentile span.
+Sparse or unsupported samples can trigger abstention.
+
+For mixed scenes the fraction of variance explained by differences between
+quadrant means can preserve a broad response. In that case only the exposure
+guide is averaged over eligible pixels. Depth products keep guided V5
+geometry. Broad correlated noise can resemble a real surface, and smoothing
+can soften the photographic response near edges.
+
+For the regional experiment use `--depth-refinement guided_bilinear_v7`.
+Its V2 grade plan binds `tp.lux.depth_maps.v4` and the processing source
+for the regional guide. The v5 reconstruction receipt records the support
+and structure measurements when evaluated. RGB can move a supported edge
+between native pixel centers. If a proposed sequence reverses direction
+or the native corners disagree about its direction, both relative and
+calibrated depth retain validity-weighted interpolation for that footprint.
+
+V7 derives signed exposure offsets separately from exported depth. It
+requires a four-connected component covering a strict majority of usable
+samples after excluding locations without a valid 2×2 neighborhood. It
+caps the outermost three values at each end for this exposure calculation
+only. A fitted plane, stable steps or coherent jumps can support a response.
+Overlapping native windows compare local variation to second differences
+and smooth the exposure guide where noise dominates. Other components
+receive zero depth gain. Explicit clarity and grading keep their own rules.
+
+V7 can misinterpret structured noise as a gradient. Its single percentile
+reference can also change abruptly when one surface occupies 75% of a scene.
+
+### Experimental V8 continuity and exposure
+
+Use `--depth-refinement guided_bilinear_v8` on unified `finish` or with
+`--depth-maps` on the standalone retained-parent command. For example,
+
+```bash
+PYTHONPATH=src ./.venv/bin/python -m transformation_portal.lux_depth_v6 \
+  --input-dir "$TP_V6_PARENT" --output-dir "$TP_V6_OUTPUT" \
+  --depth-maps --depth-refinement guided_bilinear_v8 --plan
+```
+
+Remove `--plan` to execute into a new directory. V3 remains the production
+baseline. The default 518 inference, V4 depth maps and managed choices are
+unchanged. All detail experiments remain on hold for photographic qualification.
+
+V8 checks each native edge whose endpoints belong to the same depth
+group. At a bend only one side of the cell may support such an edge.
+If guidance removes that assignment, the neighboring master sample must
+retain it with sufficient color agreement. A supported rail can still
+split when adjacent scanlines preserve opposite sides of a native
+edge. V8 checks for an edge-connected crossing and falls back to local
+interpolation where those assignments would touch only at a corner.
+Tiles include two native intervals and one master anchor pixel on
+each side. The core shrinks to keep the tile budget unchanged.
+Both tiles read the original interpolation across a seam. V8 releases
+that buffer before building the support map.
+Only the tile interior contributes to the output and pixel counts. A
+conflicting direction or loss of a supported center triggers local
+validity-weighted interpolation in both relative and calibrated depth.
+Replacing a column can introduce a reversal along a row or vice versa.
+When both native rows are constant at different depths, a scanline may
+still cross an oblique edge. Reject a turn back within that interval
+or a step against an unopposed turn. Before tiling, V8 records the
+direction along each contiguous run of supported native cells with the
+same split. A gap, invalid support or reversed split breaks the run.
+Opposing turns and continuing oblique contours do not establish a
+direction for the entire run. Apply the same rule to columns. At a native turn with
+a fully guided scanline, a retained plateau in the neighboring footprint
+can anchor the shared edge without a second RGB margin test. Straight
+rails still require the margin. First settle both axes within each native
+footprint. After four rounds the final check reverts only unresolved
+footprints to validity-weighted bilinear depth. These exhausted cells
+cannot force a change to a neighboring rail.
+
+Next compare the turn with the resolved neighboring interval, including
+when both intervals still use guidance. A backward step triggers fallback
+on the offending samples. An opposing turn can indicate an oblique contour,
+so the in-cell checks handle that case. V8 repeats the local checks after
+a change, then checks seams once more to catch reversals introduced by
+fallback. Each of the two seam passes can trigger at most one additional
+four-round local check and its final verification.
+This can soften individual edge pixels. It cannot recover a rail missing
+from the native samples.
+
+V8 keeps the 65,536-pixel guidance tile limit. The halo for two seam
+passes and an anchor on each side must leave room for a full interval.
+At 50× enlargement this leaves 54 pixels along a 256-pixel tile.
+Just above 50× the interval rounds up to 51 and only 50 pixels remain.
+V8 then retains validity-weighted interpolation across the frame.
+Inspect guidance coverage on extreme panoramas before comparing detail.
+
+The impulse check requires a complete valid ring and two distinct flat
+3×3 plateaus. Seven of eight neighbors must agree exactly on depth and
+match the center proxy color. The eighth may differ by one float32 step
+in depth and one code per proxy channel. On the low plateau a singleton
+must reach twice the high level, or on the high plateau fall to half the
+low level. The interpolation copy uses a matching neighbor's depth and
+calibration. Retained evidence stays unchanged. A connected object or
+visible center contrast protects the sample. An indistinguishable real
+singleton can still be suppressed. Inspect the native map alongside
+both derivatives.
+
+Exposure starts from the original valid support. It estimates tail
+levels from contiguous paths with a margin for local scatter. A sample
+outside that range can still look like a step after clipping. When all
+eight neighbors are valid, the exposure fit blends the clipped extreme
+toward the closest neighbor in depth. The blend rises smoothly as the
+ratio beyond the limit grows from one to two and the separation grows
+from half to all of the supported range. The ratio is sample over upper
+limit for a far spike and lower limit over sample for a near spike.
+A neighbor at the same extreme, even diagonally, prevents this correction.
+The fit uses no RGB evidence and leaves native and exported depth intact.
+
+A step can span up to five consecutive nonzero differences in the same direction.
+Both outer flanks need full in-frame support. The score tapers with flank
+variation and imbalance. The smallest increment bounds the allowance for
+a partial ramp. Each difference contributes at most once, even when
+several windows cover it. Padding cannot supply a missing flank.
+
+An incomplete run earns no support. Its ability to suppress an overlapping
+complete step depends on the rise without full flanks as a share of
+total variation across the run and both shoulders. This keeps overlapping
+runs from penalizing the same rise differently as their endpoints move.
+Up to 1% that share has no effect. From 1% to 2% the penalty grows
+smoothly to the run's strength. The strongest overlapping penalty applies
+once. This keeps a rounding increment beside a supported edge from
+discarding the entire step while retaining the check on split ramps.
+
+A short linear ramp can occupy two native intervals but produce three
+differences when the endpoints fall between samples. V8 estimates the
+width from the total change and the smallest interior increment. It
+tapers short-step support over two to three native intervals. A partial
+endpoint can lose squared energy when sampled between pixels. V8 adjusts
+its contribution using the interior slope, with less adjustment as flank
+variation grows. Overlapping runs cannot add the same correction twice.
+
+When a run has at least three differences, its smallest interior
+increment controls how strongly the two sides act as a single rise.
+The combined weight is zero at or below 1% of the total jump and rises
+smoothly to full weight at 2%. This scales support, energy correction
+and the penalty for missing flanks together. Shorter runs on either
+side remain eligible on their own. Fractional endpoints do not enter
+this interior test. A missing outer flank still precludes support.
+All runs require the full window on both sides at twice the truncated
+radius. For three or more differences, also check the margin out to
+the nearest double radius (32 instead of 30 samples at 1008). A hole
+in the observed margin invalidates that support. At the image boundary,
+a fractional endpoint up to one interior increment is consistent with
+a sampled ramp. Taper support and veto together for the excess beyond
+that increment, fading the penalty when either endpoint vanishes.
+Single and split steps keep their original flank requirement.
+
+If the edge is too narrow to resolve an interior slope, one large
+difference and two smaller differences may describe the same transition.
+V8 limits the estimated slope to half the jump. For one or two differences,
+the adjustment needs a similar rise in the same direction on a parallel
+scanline one window radius away. V8 checks the same position and both
+diagonal displacements of one radius. Both endpoints and the intervening
+scanlines need valid support. The score fades with disagreement. A
+dominant sample can only lose excess energy, while a partial sample can
+recover energy. This bound protects exposure against sampling position.
+It cannot recover the original width of an undersampled feature.
+
+V8 compares the energy share supported by short steps with the share
+supported by all runs. The first score rises from zero to full
+confidence over 50–75% support. The wider
+search can include unrelated texture, so its score rises over 75–100%
+support. For a jump spanning 75–90% of the normalized range, V8 gradually
+admits a quiet flank even if its opposite side is perfectly flat. This
+allowance fades as the shoulders' combined variation rises from 1% to
+2% of the jump. Both sides still need complete valid samples.
+
+A coherent cross-frame jump contributes a separate score. Only full valid
+windows count toward the minimum line length. Each jump contributes its
+retained amplitude to the signed sum and its squared retained amplitude
+to the energy. Attenuation leaves the sample count unchanged. Individual
+steps and coherent lines share the quiet-flank allowance above. This
+keeps a single float32 increment beside a strong edge from making
+two nearly flat shoulders appear unbalanced. Each line weights
+flank agreement by squared depth changes. As the balanced
+fraction rises from 40% to 50%, the required signed agreement falls
+from 96% to 50%. Agreement fades below that requirement and vanishes
+at 80% of it. The weighted mean jump uses a
+ramp from 0.8 to one depth standard deviation. Factor out the surviving
+RMS jump fraction before applying the ramp, then multiply the score by
+that fraction on the same line. This limits confidence even when small
+overall depth variation would amplify a largely unsupported jump. This prevents a nearly
+half-height edge from switching a full-image edit on a rounding tie.
+
+The number of gradients in a distant patch of texture can change
+with resolution even when the foreground depth stays fixed. V8 measures
+total supported short-step variation along both axes, divided by the sum of
+image height and width. A complete signed change across the window must
+cover a substantial part of the depth range. Small stripes cannot stand
+in for a larger boundary that lacks both flanks.
+
+V8 estimates the near level from ranks 1–4% of window maxima and the far
+level from ranks 96–99% of window minima. Missing samples and borders
+disqualify the affected windows. Each endpoint needs 5–7.5% coverage for
+the score to rise to full strength. Partly covered windows contribute
+gradually. At least half of each credited area must have little internal
+variation. Local stability fades as the window's range increases from
+1% to 5% of the separation between levels. A gently sloping wall can
+therefore contribute away from its extreme. Membership fades between
+20% and 30% distance from the level, measured against that separation.
+Total coverage counts each supported window once, weighted by local
+stability. For example, a recessed wall midway between a column and a
+distant surface can contribute without matching either endpoint. Both
+endpoints must still qualify separately. The total coverage contribution
+rises from zero at 62.5% to full strength at 75%.
+Mean excursions beyond the two levels fade this score to zero between
+1% and 2% of their separation. The strongest applicable score controls
+step confidence. Inspect `short_boundary_density`, `plateau_weight`,
+`plateau_span` and both energy fractions when comparing grids.
+
+This response compensates for depth range outside the two levels while
+preserving order in the tails. For an omitted fraction `t` of the unit
+range, the two linear segments meet at magnitude `1 − t` and output
+`1 − t³` at full strength. Isolated samples inside the supported range
+contribute less to confidence and to the common exposure reference when
+all eight valid neighbors lie far on the opposite side. For the exposure
+fit, V8 also evaluates isolated single and paired returns on complete
+5 × 5 neighborhoods. Two agreeing immediate neighbors can support a
+line. At an endpoint, a return in the outer ring must connect through
+an immediate neighbor. Each step can be horizontal, vertical or diagonal.
+The weaker of the two samples limits support along that path. A missing
+or invalid sample anywhere in the window disables this correction.
+Without connected support, the fit discounts an excursion progressively
+between 10% and 25% of the normalized range. A genuine two-sample feature
+may carry less influence on global confidence. Local guidance and exported
+depth retain their separate sampling rules.
+
+V8 compares affine and quadratic predictions on withheld spatial
+blocks. Ordered change, local linearity and residual variation help
+grade confidence near a decision boundary. A separate response for
+well-separated stable regions requires complete local windows and
+supporting transitions. Each complete window contributes fully at a
+normalized depth range up to 0.08. Its weight fades smoothly to zero at
+0.12. This prevents a single normalization increment from adding or
+removing an entire repeated surface at 0.10. An incomplete window still
+contributes nothing. To measure separation, V8 averages native depths
+over ranks 20–30% and 70–80%. A gradual weight around each level keeps a
+tied wall from changing membership all at once. The transition width uses
+the largest of the noise floor, local jitter margin and 10% of the full
+response span, capped at half the separation. Regional confidence is
+capped at half strength. As it increases, V8 blends in a second noise
+estimate sampled two native pixels apart. This wider check requires
+valid support across its own stencil and only affects samples that
+the one-pixel check left untouched. Its blend starts at twice the regional
+weight after applying the fallback factor. Once direct step confidence
+exceeds the regional cap of 0.5,
+a smoothstep reduces the blend to zero at 1. Inspect `second_lag_weight`
+in the active native signal alongside `smoothed_samples`. The count alone
+cannot tell how strongly the wider filter affected the result.
+
+The recorded `step_weight` is the maximum of the short-step, extended
+ramp, plateau and coherent-edge scores. The plateau score fades over
+0–50% unsupported transition energy. Regional and trend scores share
+a `fallback_weight` that fades from one to zero over 40–50% unsupported
+energy. The strongest remaining score scales the native spread response.
+Inspect `coherent_weight` and `fallback_weight` alongside `step_weight`
+when comparing adjacent float32 inputs.
+
+The response weight controls the photographic edit only. Smooth
+correlated error can still look like geometry, and complex slopes can
+receive no edit. Check both genuine slopes and noise-only controls.
+
+V8 averages the empirical quantile function between 70% and 80%, including
+fractional endpoint weights. A change of the common exposure reference can
+change absolute gain and the linear gain difference even if a clean step's
+brightness ratio is preserved. Compare neutral walls, highlights and water
+in matched 1:1 crops before drawing photographic conclusions.
+
+The V2 grade plan binds `tp.lux.depth_maps.v5`, the continuity and exposure
+modules and their frozen policies. The photographic reconstruction receipt is
+`tp.lux.depth_reconstruction.v6`. Active offsets are included in the alignment
+hash. Direct export checks the alignment method, refinement and policy
+even if a caller recomputes an alignment digest. Verify the complete
+generation before trusting external evidence.
+
+Only V8 binds the continuity and stable exposure modules. The previous
+V8 policies from `b0221b12`, `cddb23b9`, `a82691de`, `ee5a3b89`,
+`1cf4b8e4`, `fd3b94ed`, `fdf079d4`, `35026905`, `6855c77e`, `1df711e0`,
+`d854a44d` and `7a20e64a` are readable by their exact canonical digests. Replay each in its original environment.
+Current preparation records the revised policy and source identities.
+Old plans remain readable with the
+specific module inventories their writers emitted, including pre-color
+bilinear, guided V3 and V4. Parsing preserves canonical bytes and never
+authorizes work. Execution and replay compare the entire processing identity.
+A change to shared plan or photography code can invalidate a managed job
+even with the default recipe. Update the API and workers together.
+DA3 runtime identity includes package source, so budget for cold native
+inference even when model weights and inference settings match. A native
+cache hit does not authorize reuse of a derived finish.
+Keep complete original parents, sources and dependencies. A compatible
+verified native parent may supply a newly prepared finish. Derived artifacts
+and receipts cannot be exchanged between recipes.
 
 ## Color controls
 
@@ -475,6 +811,15 @@ system component, or numerical kernel. Matching version strings alone do not
 prove equivalence across different binary builds or hosts; independently verify
 the products in the intended environment before claiming equivalence.
 
+Keep each frozen plan with its matching source, dependencies and retained
+inputs. A processing change can invalidate historical replay even when
+the same recipe produces identical pixels. Verify the old plan in its
+original environment or prepare a separate new generation. Never rewrite
+the old digest. Within a matching environment, downstream finishing can
+reuse a verified parent. The [native cache identity](EXECUTION_PLAN_V4.md#native-inference-identity)
+still binds the source and runtime closure. Changes to either can cause
+a cold miss even when the model and input bytes match.
+
 For retained-V5 finishing, keep the complete V5 parent alongside the V6 result;
 the result does not replace its upstream provenance bundle. An `ImageMaster` returned by
 `render_master` is marked `color_domain="display_linear_srgb"`; passing it back
@@ -488,8 +833,8 @@ an immutable master and a measured receipt.
 Retained-V5 standalone defaults are 64 GiB retained input, 64 GiB output, 100 million pixels per image,
 16 GiB admitted memory, and 3600 seconds execution time. The conservative V6
 memory admission is `pixels * 256 + 256 MiB` per image without depth products,
-or `pixels * 320 + native_pixels * 128 + 256 MiB` with depth products; the
-upstream verification also accounts for its proxy and ICC storage. Output
+with the depth-enabled bounds below applying when maps are requested.
+Upstream verification also accounts for proxy and ICC storage. Output
 admission reserves every float product, TIFF, bounded PNG, metadata, plan, and completion before writing.
 These ceilings are frozen and rechecked by plan parsing and source admission.
 The 100-million-pixel per-image ceiling is fixed for retained-V5 grading:
@@ -503,7 +848,9 @@ These checks are cooperative: they do not preempt an individual NumPy/SciPy or
 encoding operation in progress, and are not a hard process-isolation deadline.
 
 Depth-enabled plans also bind the verified native dimensions. Their per-image
-memory admission is `master_pixels * 320 + native_pixels * 128 + 256 MiB`.
+memory admission is `master_pixels * 320 + native_pixels * 128 + 256 MiB`
+through V7. V8 reserves `master_pixels * 336 + native_pixels * 384 + 256 MiB`
+for temporary calibrated reconstruction, native support and spatial fitting.
 Additional output admission reserves `native_pixels * 7 + master_pixels * 18 +
 12 MiB`, including an enforced 8 MiB combined depth-preview ceiling, headers,
 and metadata. Products are streamed before grade/display masters are allocated.

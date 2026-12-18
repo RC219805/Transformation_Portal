@@ -199,12 +199,13 @@ def test_unknown_sky_exports_explicit_placeholder_and_no_usable_surface(calibrat
 
 
 @pytest.mark.parametrize("alpha_value", [0, 0.5, np.nextafter(np.float32(1), np.float32(0))])
-def test_any_nonopaque_alpha_abstains_globally_and_preserves_calibrated_native_evidence(alpha_value):
+@pytest.mark.parametrize("recipe", [DepthMapRecipe("bilinear"), DepthMapRecipe("guided_bilinear_v8")])
+def test_any_nonopaque_alpha_abstains_globally_and_preserves_calibrated_native_evidence(alpha_value, recipe):
     alpha = np.ones((56, 112), np.float32)
     alpha[0, 0] = alpha_value
     master, evidence, proxy = scene(alpha=alpha, calibrated=True)
     before = evidence.content_hash()
-    aligned, receipt, outputs, descriptor = products(master, evidence, proxy)
+    aligned, receipt, outputs, descriptor = products(master, evidence, proxy, recipe)
     assert receipt["alpha_abstention"]
     assert receipt["reason"] == "alpha_unaware_upstream_proxy"
     assert not aligned.valid_mask.any()
@@ -215,6 +216,86 @@ def test_any_nonopaque_alpha_abstains_globally_and_preserves_calibrated_native_e
     assert evidence.content_hash() == before
     assert array(outputs["native-depth.npy"]).tobytes() == evidence.native_depth.tobytes()
     assert descriptor["metric"]["usable_pixels"] == 0
+
+
+@pytest.mark.parametrize(
+    "refinement, method",
+    [
+        ("bilinear", "valid_bilinear_v1"),
+        ("guided_bilinear_v3", "bounded_two_surface_rgb_selection_v3"),
+        ("guided_bilinear_v4", "bounded_two_surface_rgb_selection_v4"),
+        ("guided_bilinear_v5", "bounded_two_surface_rgb_selection_v5"),
+        ("guided_bilinear_v6", "bounded_two_surface_rgb_selection_v5"),
+        ("guided_bilinear_v7", "bounded_two_surface_rgb_selection_v6"),
+        ("guided_bilinear_v8", "bounded_two_surface_rgb_selection_v7"),
+    ],
+)
+def test_export_rejects_rehashed_wrong_or_missing_alignment_method_before_first_product(refinement, method):
+    master, evidence, proxy = scene()
+    aligned, receipt, _, descriptor = products(master, evidence, proxy, DepthMapRecipe(refinement))
+    assert descriptor["aligned_evidence"]["metadata"]["recipe"] == method
+
+    metadata = dict(aligned.metadata)
+    del metadata["recipe"]
+    other = (
+        "bounded_two_surface_rgb_selection_v6"
+        if refinement == "guided_bilinear_v8"
+        else "bounded_two_surface_rgb_selection_v7"
+    )
+    for changed in ({**metadata, "recipe": other}, metadata):
+        forged = replace(aligned, metadata=changed)
+        rehashed = dict(receipt, aligned_content_sha256=forged.content_hash())
+        with pytest.raises(ValueError, match="method"):
+            next(depth_map_products(evidence, forged, rehashed, "input-0000"))
+
+
+@pytest.mark.parametrize(
+    "old,new,copy_policy",
+    [
+        ("v5", "v6", False),
+        ("v6", "v5", False),
+        ("v7", "v8", False),
+        ("v8", "v7", False),
+        ("v7", "v8", True),
+        ("v8", "v7", True),
+    ],
+)
+def test_rehashed_alignment_cannot_be_relabeled_as_a_different_recipe(old, new, copy_policy):
+    master, evidence, proxy = scene()
+    aligned, receipt = reconstruct_depth(master, evidence, proxy, DepthMapRecipe("guided_bilinear_" + old))
+    recipe = DepthMapRecipe("guided_bilinear_" + new)
+    metadata = {**aligned.metadata, "refinement": recipe.refinement}
+    if copy_policy:
+        target, _ = reconstruct_depth(master, evidence, proxy, recipe)
+        metadata["policy"] = target.metadata["policy"]
+    forged = replace(aligned, metadata=metadata)
+    changed = dict(receipt, aligned_content_sha256=forged.content_hash(), recipe=recipe.to_payload())
+    with pytest.raises(ValueError, match="method differs" if copy_policy else "policy differs"):
+        next(depth_map_products(evidence, forged, changed, "input-0000"))
+
+
+@pytest.mark.parametrize("abstain", [False, True])
+def test_legacy_and_alpha_abstention_exports_reject_injected_detail_policy(abstain):
+    alpha = np.zeros((56, 112), np.float32) if abstain else None
+    master, evidence, proxy = scene(alpha=alpha)
+    recipe = DepthMapRecipe("guided_bilinear_v8" if abstain else "guided_bilinear_v4")
+    aligned, receipt = reconstruct_depth(master, evidence, proxy, recipe)
+    forged = replace(aligned, metadata={**aligned.metadata, "policy": {}})
+    rehashed = dict(receipt, aligned_content_sha256=forged.content_hash())
+    with pytest.raises(ValueError, match="policy"):
+        next(depth_map_products(evidence, forged, rehashed, "input-0000"))
+
+
+@pytest.mark.parametrize("abstain", [True, False])
+def test_stable_receipt_cannot_exchange_alpha_abstention_and_unknown_sky(abstain):
+    alpha = np.zeros((56, 112), np.float32) if abstain else None
+    master, evidence, proxy = scene(alpha=alpha, sky_known=False)
+    aligned, receipt = reconstruct_depth(master, evidence, proxy, DepthMapRecipe("guided_bilinear_v8"))
+    assert not aligned.valid_mask.any()
+    assert receipt["alpha_abstention"] is abstain
+    changed = dict(receipt, alpha_abstention=not abstain, reason=None if abstain else "alpha_unaware_upstream_proxy")
+    with pytest.raises(ValueError, match="bound source or reconstruction"):
+        list(depth_map_products(evidence, aligned, changed, "input-0000"))
 
 
 def test_opaque_alpha_does_not_abstain_and_calibration_is_explicit_not_measured_accuracy():

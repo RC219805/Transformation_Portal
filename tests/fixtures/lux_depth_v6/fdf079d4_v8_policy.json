@@ -1,0 +1,199 @@
+{
+  "exposure": {
+    "full_response_fraction": 0.05,
+    "method": "native_spread_linear_ramp_v1",
+    "noise_fraction": 0.001,
+    "noise_ulps": 8
+  },
+  "refinement": "guided_bilinear_v8",
+  "regional_guard": {
+    "center": "empirical_quantile_integral_v1",
+    "center_percentile_interval": [
+      70,
+      80
+    ],
+    "extended_ramp_energy": [
+      0.75,
+      1.0
+    ],
+    "flank_balance_interval": [
+      0.1,
+      0.3
+    ],
+    "flank_epsilon": 1.1920928955078125e-07,
+    "flank_fraction_interval": [
+      0.1,
+      0.3
+    ],
+    "full_ordered_fraction": 0.98,
+    "full_step_energy": 0.75,
+    "gradient_support": "smoothstep_ordered_quadratic_or_predictive_residual",
+    "isolated_in_range": "complete_eight_neighbors_step_and_center_only",
+    "isolated_tail": "complete_eight_neighbors_opposite_plane_smoothstep_v1",
+    "lag_divisor": 16,
+    "linear_relative_tolerance": 0.02,
+    "linear_variation_fraction": [
+      0.3333333333333333,
+      0.6666666666666666
+    ],
+    "maximum_flank_fraction": 0.2,
+    "maximum_transition_differences": 5,
+    "method": "connected_native_stable_exposure_v7",
+    "minimum_coherence": 0.5,
+    "minimum_edge_sd": 1.0,
+    "minimum_flank_balance": 0.2,
+    "minimum_improved_fraction": 0.75,
+    "minimum_noise_ratio": 0.5,
+    "minimum_ordered_fraction": 0.9,
+    "minimum_radius": 2,
+    "minimum_samples": 16,
+    "minimum_step_energy": 0.5,
+    "minimum_tail_extent": 5,
+    "noisy_trend_scale": "one_minus_regional_weight",
+    "normalization": "eight_connected_monotone_path_soft_tails_v1",
+    "phase_energy": "bounded_fractional_endpoints_minimum_interior_slope_v2",
+    "phase_flank_to_smallest_increment": [
+      0.0,
+      1.0
+    ],
+    "phase_short_support": "signed_parallel_axial_and_diagonal_one_radius_complete_flanks",
+    "plateau_bands": [
+      [
+        1,
+        4
+      ],
+      [
+        96,
+        99
+      ]
+    ],
+    "plateau_boundary_density": [
+      0.125,
+      0.25
+    ],
+    "plateau_compensation": "piecewise_linear_cubic_headroom",
+    "plateau_excess_fraction": [
+      0.01,
+      0.02
+    ],
+    "plateau_level_tolerance": [
+      0.01,
+      0.05
+    ],
+    "plateau_membership": "fractional_window_limited_to_twice_quiet_area",
+    "plateau_minimum_coverage": [
+      0.05,
+      0.075
+    ],
+    "plateau_span": [
+      0.5,
+      0.75
+    ],
+    "plateau_support": "two_quiet_interiors_signed_flank_total_variation_v1",
+    "plateau_total_coverage": [
+      0.625,
+      0.75
+    ],
+    "prediction": "leave_one_block_out_affine_2x2_quadratic_4x4_vs_training_mean",
+    "prediction_fraction": [
+      0.3333333333333333,
+      0.375
+    ],
+    "predictive_residual": [
+      0.05,
+      0.08
+    ],
+    "quadratic_prediction": [
+      0.995,
+      0.999
+    ],
+    "ramp_minimum_increment_allowance": 0.1,
+    "regional_coverage": [
+      0.05,
+      0.125
+    ],
+    "regional_membership": "smoothstep_native_noise_jitter_or_stable_range",
+    "regional_membership_span": 0.1,
+    "regional_percentile_intervals": [
+      [
+        20,
+        30
+      ],
+      [
+        70,
+        80
+      ]
+    ],
+    "regional_range_interval": [
+      0.08,
+      0.12
+    ],
+    "regional_response_cap": 0.5,
+    "regional_separation_full_spans": [
+      1.0,
+      2.0
+    ],
+    "regional_step_energy": [
+      0.01,
+      0.05
+    ],
+    "regional_support": "complete_window_smooth_range_quartile_bands",
+    "regional_texture": "second_difference_lag_two_regional_confidence_with_step_fade",
+    "second_lag_step_fade": [
+      0.5,
+      1.0
+    ],
+    "short_span_native_intervals": [
+      2,
+      3
+    ],
+    "short_step_differences": 2,
+    "step_confidence": "maximum_short_or_extended",
+    "step_flank": "full_valid_in_frame_window_each_side",
+    "support": "strict_majority_four_connected_2x2",
+    "tail_extent": "max_minimum_and_radius_plus_one",
+    "tail_jitter": "minimum_directional_median_absolute_second_difference_at_radius",
+    "tail_jitter_multiplier": 1.5,
+    "tail_ratio": [
+      1.0,
+      2.0
+    ],
+    "tail_separation_fraction": [
+      0.5,
+      1.0
+    ],
+    "transition": "monotone_run_full_flanks_v1",
+    "uniform_jump_fraction": 0.96,
+    "window_radius_divisor": 64
+  },
+  "schema": "tp.lux.depth_maps.v5",
+  "surface": {
+    "method": "valid_native_bilinear_connected_soft_tails_v1",
+    "minimum_edge_fraction": 0.1,
+    "minimum_span_fraction": 0.05,
+    "percentiles": [
+      1,
+      99
+    ],
+    "transition_guard": {
+      "ambiguous_transition": "valid_weighted_bilinear",
+      "anchor_srgb_rms_margin": 0.03,
+      "crossing_guard": "four_connected_adjacent_scanline_anchors",
+      "impulse_guard": "consensus_valid_ring_across_opposite_plateau_v2",
+      "master_halo_pixels": 1,
+      "maximum_ring_deviation_ulps": 1,
+      "maximum_ring_rgb_code_deviation": 1,
+      "method": "ordered_scanlines_connected_edge_assignments_v4",
+      "minimum_exact_ring_matches": 7,
+      "minimum_extreme_ratio": 2.0,
+      "plateau_shape": [
+        3,
+        3
+      ],
+      "proxy_ring_shape": [
+        3,
+        3
+      ]
+    }
+  }
+}
