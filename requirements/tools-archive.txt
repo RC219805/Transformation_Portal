@@ -38,11 +38,11 @@ pycparser==3.12
     # via
     #   -c all.txt
     #   cffi
-python-dateutil==2.9.0.post0
+python-dateutil==4.0.0
     # via
     #   -c all.txt
     #   pandas
-pyyaml==6.0.4
+pyyaml==6.0.5
     # via
     #   -c all.txt
     #   -r tools-archive.in
@@ -56,11 +56,11 @@ rpds-py==2026.9.1
     #   -c all.txt
     #   jsonschema
     #   referencing
-six==1.17.0
-    # via
-    #   -c all.txt
-    #   python-dateutil
 typing-extensions==4.16.0
     # via
     #   -c all.txt
     #   referencing
+tzdata==2026.6
+    # via
+    #   -c all.txt
+    #   python-dateutil
