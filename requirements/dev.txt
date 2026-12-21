@@ -12,7 +12,7 @@ ast-serialize==0.13.1
     # via
     #   -c all.txt
     #   mypy
-astroid==4.4.1
+astroid==4.4.2
     # via
     #   -c all.txt
     #   pylint
@@ -29,11 +29,11 @@ black==26.10.1
     # via
     #   -c all.txt
     #   -r dev.in
-boto3==1.44.23
+boto3==1.45.5
     # via
     #   -c all.txt
     #   moto
-botocore==1.44.23
+botocore==1.45.5
     # via
     #   -c all.txt
     #   boto3
@@ -90,7 +90,7 @@ execnet==2.1.2
     # via
     #   -c all.txt
     #   pytest-xdist
-filelock==4.5.2
+filelock==4.7.0
     # via
     #   -c all.txt
     #   python-discovery
@@ -111,7 +111,7 @@ httpx==0.29.0
     # via
     #   -c all.txt
     #   -r dev.in
-hypothesis==6.173.2
+hypothesis==6.177.1
     # via
     #   -c all.txt
     #   -r dev.in
@@ -151,7 +151,7 @@ jsonschema-specifications==2025.9.1
     # via
     #   -c all.txt
     #   jsonschema
-libcst==1.9.0
+libcst==1.10.0
     # via
     #   -c all.txt
     #   -r dev.in
@@ -173,7 +173,7 @@ moto[s3]==5.2.7
     # via
     #   -c all.txt
     #   -r dev.in
-mypy==2.4.1
+mypy==2.5.0
     # via
     #   -c all.txt
     #   -r dev.in
@@ -199,7 +199,7 @@ pathspec==1.1.1
     #   -c all.txt
     #   black
     #   mypy
-platformdirs==4.14.10
+platformdirs==4.16.0
     # via
     #   -c all.txt
     #   black
@@ -238,7 +238,7 @@ pygments==2.21.0
     #   -c all.txt
     #   diff-cover
     #   pytest
-pylint==4.2.0
+pylint==4.2.1
     # via
     #   -c all.txt
     #   -r dev.in
@@ -276,11 +276,11 @@ pytest-xdist==3.9.0
     # via
     #   -c all.txt
     #   -r dev.in
-python-dateutil==2.9.0.post0
+python-dateutil==4.0.0
     # via
     #   -c all.txt
     #   botocore
-python-discovery==1.9.12
+python-discovery==1.9.15
     # via
     #   -c all.txt
     #   virtualenv
@@ -288,7 +288,7 @@ pytokens==0.4.1
     # via
     #   -c all.txt
     #   black
-pyyaml==6.0.4
+pyyaml==6.0.5
     # via
     #   -c all.txt
     #   libcst
@@ -314,14 +314,10 @@ rpds-py==2026.9.1
     #   -c all.txt
     #   jsonschema
     #   referencing
-s3transfer==0.19.3
+s3transfer==0.19.4
     # via
     #   -c all.txt
     #   boto3
-six==1.17.0
-    # via
-    #   -c all.txt
-    #   python-dateutil
 sortedcontainers==2.4.0
     # via
     #   -c all.txt
@@ -330,7 +326,7 @@ tomlkit==0.15.3
     # via
     #   -c all.txt
     #   pylint
-types-pyyaml==6.0.12.20261206
+types-pyyaml==6.0.12.20261220
     # via
     #   -c all.txt
     #   -r dev.in
@@ -341,13 +337,17 @@ typing-extensions==4.16.0
     #   mypy
     #   pytest-asyncio
     #   referencing
-urllib3==2.8.0
+tzdata==2026.6
+    # via
+    #   -c all.txt
+    #   python-dateutil
+urllib3==2.8.1
     # via
     #   -c all.txt
     #   botocore
     #   requests
     #   responses
-virtualenv==21.17.5
+virtualenv==21.19.0
     # via
     #   -c all.txt
     #   -r dev.in

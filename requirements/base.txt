@@ -35,11 +35,11 @@ attrs==26.1.0
     #   -c all.txt
     #   jsonschema
     #   referencing
-boto3==1.44.23
+boto3==1.45.5
     # via
     #   -c all.txt
     #   -r base.in
-botocore==1.44.23
+botocore==1.45.5
     # via
     #   -c all.txt
     #   boto3
@@ -98,7 +98,7 @@ mako==1.4.3
     #   -c all.txt
     #   -r base.in
     #   alembic
-markdown-it-py==4.3.0
+markdown-it-py==4.4.0
     # via
     #   -c all.txt
     #   -r base.in
@@ -132,7 +132,7 @@ opencv-python-headless==4.14.0.94 ; platform_system == "Linux"
     # via
     #   -c all.txt
     #   -r base.in
-opentelemetry-api==1.46.1
+opentelemetry-api==1.46.2
     # via
     #   -c all.txt
     #   fastapi
@@ -154,7 +154,7 @@ pygments==2.21.0
     # via
     #   -c all.txt
     #   rich
-python-dateutil==2.9.0.post0
+python-dateutil==4.0.0
     # via
     #   -c all.txt
     #   botocore
@@ -176,7 +176,7 @@ rpds-py==2026.9.1
     #   -c all.txt
     #   jsonschema
     #   referencing
-s3transfer==0.19.3
+s3transfer==0.19.4
     # via
     #   -c all.txt
     #   boto3
@@ -193,10 +193,6 @@ shellingham==1.5.4
     # via
     #   -c all.txt
     #   typer
-six==1.17.0
-    # via
-    #   -c all.txt
-    #   python-dateutil
 sqlalchemy[asyncio]==2.1.10
     # via
     #   -c all.txt
@@ -216,11 +212,11 @@ tifffile==2026.3.3
     # via
     #   -c all.txt
     #   -r base.in
-tqdm==4.70.1
+tqdm==4.70.2
     # via
     #   -c all.txt
     #   -r base.in
-typer==0.29.3
+typer==0.29.5
     # via
     #   -c all.txt
     #   -r base.in
@@ -242,7 +238,11 @@ typing-inspection==0.4.5
     #   -c all.txt
     #   fastapi
     #   pydantic
-urllib3==2.8.0
+tzdata==2026.6
+    # via
+    #   -c all.txt
+    #   python-dateutil
+urllib3==2.8.1
     # via
     #   -c all.txt
     #   -r base.in

@@ -22,7 +22,7 @@ cyclonedx-python-lib==11.14.0
     # via pip-audit
 defusedxml==0.7.1
     # via py-serializable
-filelock==4.5.2
+filelock==4.7.0
     # via
     #   -r security.in
     #   cachecontrol
@@ -30,7 +30,7 @@ idna==3.22
     # via requests
 license-expression==30.4.4
     # via cyclonedx-python-lib
-markdown-it-py==4.3.0
+markdown-it-py==4.4.0
     # via
     #   -r security.in
     #   rich
@@ -52,15 +52,15 @@ pip-audit==2.10.1
     # via -r security.in
 pip-requirements-parser==32.0.1
     # via pip-audit
-platformdirs==4.14.10
+platformdirs==4.16.0
     # via pip-audit
 py-serializable==2.2.0
     # via cyclonedx-python-lib
 pygments==2.21.0
     # via rich
-pyparsing==3.3.3
+pyparsing==3.3.4
     # via pip-requirements-parser
-pyyaml==6.0.4
+pyyaml==6.0.5
     # via bandit
 requests==2.34.2
     # via
@@ -80,7 +80,7 @@ tomli-w==1.2.0
     # via pip-audit
 typing-extensions==4.16.0
     # via cyclonedx-python-lib
-urllib3==2.8.0
+urllib3==2.8.1
     # via
     #   -r security.in
     #   requests
