@@ -80,7 +80,7 @@ ml-core = [
     "torch>=2.13.0",
     "torchvision>=0.28.0",
     "diffusers>=0.38.0,<1",
-    "transformers>=5.10.1,<5.11",
+    "transformers>=5.10.1,<5.26",
     "huggingface-hub>=0.19",
     "accelerate>=0.20",
 ]
@@ -102,7 +102,7 @@ ml = [
     "torch>=2.13.0",
     "torchvision>=0.28.0",
     "diffusers>=0.38.0,<1",
-    "transformers>=5.10.1,<5.11",
+    "transformers>=5.10.1,<5.26",
     "rawpy>=0.18.0",
 ]
 # Spatial AI research pipeline (Phase 2) — SAM2 + NVDiffRec + 3DGS
