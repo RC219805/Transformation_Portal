@@ -45,7 +45,7 @@ pillow==13.0.0
 propcache==0.5.4
 protobuf==7.36.2
 pyaml==26.7.0
-pyarrow==25.0.1
+pyarrow==26.0.1
 pydantic==2.13.4
 pydantic_core==2.46.4
 pydub==0.25.1
